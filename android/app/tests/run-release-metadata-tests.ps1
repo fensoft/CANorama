@@ -14,7 +14,9 @@ try {
     $metadata=Get-Content (Join-Path $fixture 'update.json') -Raw | ConvertFrom-Json
     $expected='versionName,versionCode,packageName,minSdk,apkUrl,sha256,sizeBytes,releaseUrl'
     if(($metadata.PSObject.Properties.Name -join ',') -cne $expected){throw 'FAIL metadata schema'}
-    if($metadata.versionCode -isnot [int] -or $metadata.versionCode -ne 19 -or $metadata.versionName -cne '2.3.4' -or $metadata.minSdk -ne 23 -or $metadata.packageName -cne 'com.fensoft.c4'){throw 'FAIL typed manifest metadata'}
+    # Windows PowerShell reads small JSON integers as Int32; PowerShell 7 uses Int64.
+    foreach($field in @('versionCode','minSdk','sizeBytes')){if($metadata.$field -isnot [int] -and $metadata.$field -isnot [long]){throw "FAIL JSON integer field: $field"}}
+    if($metadata.versionCode -ne 19 -or $metadata.versionName -cne '2.3.4' -or $metadata.minSdk -ne 23 -or $metadata.packageName -cne 'com.fensoft.c4'){throw 'FAIL typed manifest metadata'}
     if($metadata.apkUrl -cne 'https://github.com/fensoft/CANorama/releases/download/v2.3.4/canorama-2.3.4.apk' -or $metadata.releaseUrl -cne 'https://github.com/fensoft/CANorama/releases/tag/v2.3.4'){throw 'FAIL release URLs'}
     $hash=(Get-FileHash $apk -Algorithm SHA256).Hash.ToLowerInvariant()
     if($metadata.sha256 -cne $hash -or $metadata.sha256 -cnotmatch '^[a-f0-9]{64}$' -or $metadata.sizeBytes -ne 5){throw 'FAIL exact artifact digest/length'}
