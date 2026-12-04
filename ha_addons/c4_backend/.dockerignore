@@ -1,0 +1,11 @@
+*
+!requirements.txt
+!requirements.lock
+!app/
+!app/**
+!integration/
+!integration/**
+app/**/__pycache__/
+app/**/*.pyc
+integration/**/__pycache__/
+integration/**/*.pyc

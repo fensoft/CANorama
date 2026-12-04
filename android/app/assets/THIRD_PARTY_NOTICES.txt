@@ -1,0 +1,21 @@
+CANorama original code
+Licence: MIT, included as licenses/CANorama-MIT.txt.
+Third-party components retain the licenses listed below.
+
+PSA-RE
+https://github.com/prototux/PSA-RE
+Revision: 67f7581e7622410efdbb29c7eda3b86982b9b450
+Licence: Apache License 2.0; original LICENCE is included in psa-re.zip.
+The source archive is unchanged. Generated DBCs are derived references:
+ambiguous CAN IDs are omitted and source provenance comments are added.
+
+SnakeYAML 2.7
+https://bitbucket.org/snakeyaml/snakeyaml
+https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.7/
+Licence: Apache License 2.0, included as licenses/snakeyaml-Apache-2.0.txt.
+The Java library is used without modification.
+
+Lucide / Feather icons
+https://lucide.dev/
+Licence: ISC, with the original Feather MIT attribution, included as lucide/LICENSE.
+Selected SVG icons are bundled; adapted Android vector drawables are in res/drawable.

@@ -1,0 +1,357 @@
+(function () {
+  'use strict';
+  const { createApp } = Vue;
+  const clone = value => JSON.parse(JSON.stringify(value));
+  const emptyFrames = () => ({ rows: [], markers: [], total: 0, marker_total: 0, has_more: false });
+  const initial = () => ({
+    connected: false, tokenInput: '', busy: false, pendingTasks: 0, error: '', notice: '', tab: 'editor',
+    projects: [], dumps: [], trips: [], project: null, draft: null, history: [],
+    messageIndex: 0, signalIndex: 0, messageFilter: '', newOpen: false,
+    newProject: { title: '', bus: '', source: '' }, dbcFile: null,
+    manualUploadOpen: false, dump: null, dumpFile: null, dumpFormat: 'auto', dumpSource: 'unverified', rawConsent: false,
+    channel: '', selectedStat: null, frames: emptyFrames(), frameOffset: 0,
+    preview: null, previewOffset: 0, plotSignal: '', invalidFields: [],
+    bindings: [], decoded: null, decoderError: '', decoderLoading: false, decoderSaving: false,
+    listsSequence: 0, bindingSequence: 0,
+    projectSequence: 0, dumpSequence: 0, frameSequence: 0, previewSequence: 0,
+  });
+  let vm;
+  const session = new C4Session(reason => { if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
+  const app = createApp({
+    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
+    computed: {
+      dirty() { return !!this.project && (JSON.stringify(this.draft) !== JSON.stringify(this.project.definition) || this.invalidFields.some(e => this.draft.messages.some(m => m.signals.includes(e.object)))); },
+      message() { return this.draft?.messages[this.messageIndex] || null; },
+      signal() { return this.message?.signals[this.signalIndex] || null; },
+      filteredMessages() {
+        const q = this.messageFilter.trim().toLowerCase();
+        return (this.draft?.messages || []).map((m, i) => ({
+          m, i, matchedSignal: q ? m.signals.findIndex(s => s.name.toLowerCase().includes(q)) : -1,
+        })).filter(({ m, matchedSignal }) => !q || m.name.toLowerCase().includes(q) ||
+          this.hex(m.frame_id).toLowerCase().includes(q) || String(m.frame_id).includes(q) || matchedSignal >= 0);
+      },
+      activeBinding() { return this.bindings.find(b => b.channel === this.channel) || null; },
+      decoderProjects() {
+        const logical = bus => ['confort', 'chargeur cd', 'ls.conf'].includes(String(bus).trim().toLowerCase()) ? 'LS.CONF' : bus;
+        return this.projects.filter(p => logical(p.bus) === logical(this.channel));
+      },
+      channelStats() { return (this.dump?.stats || []).filter(s => s.bus === this.channel); },
+      bitOwners() {
+        const owners = Array.from({ length: 64 }, () => []);
+        for (const [i, signal] of (this.message?.signals || []).entries()) {
+          let bit = Number(signal.start);
+          for (let n = 0; n < Math.min(64, Number(signal.length)); n++) {
+            if (Number.isInteger(bit) && bit >= 0 && bit < 64) owners[bit].push(i);
+            bit = signal.byte_order === 'little_endian' ? bit + 1 : bit % 8 === 0 ? bit + 15 : bit - 1;
+          }
+        }
+        return owners;
+      },
+      plot() {
+        const rows = this.preview?.rows || [], numeric = rows.filter(r => typeof r.values[this.plotSignal] === 'number' && Number.isFinite(r.values[this.plotSignal]));
+        if (!numeric.length) return { points: [], min: '', max: '', axis: '' };
+        const times = numeric.every(r => typeof r.time_ms === 'number' && Number.isFinite(r.time_ms));
+        const x = r => times ? r.time_ms : r.index;
+        const xs = numeric.map(x), ys = numeric.map(r => r.values[this.plotSignal]);
+        const xmin = Math.min(...xs), xmax = Math.max(...xs), ymin = Math.min(...ys), ymax = Math.max(...ys);
+        const points = [], segment = [];
+        let previous = null;
+        for (const r of rows) {
+          const value = r.values[this.plotSignal];
+          if (typeof value !== 'number' || !Number.isFinite(value)) { if (segment.length) points.push(segment.splice(0).join(' ')); previous = null; continue; }
+          const sessionChanged = previous && (previous.session ?? null) !== (r.session ?? null);
+          const timeDecreased = previous && Number.isFinite(previous.time_ms) && Number.isFinite(r.time_ms) && r.time_ms < previous.time_ms;
+          if ((sessionChanged || timeDecreased) && segment.length) points.push(segment.splice(0).join(' '));
+          segment.push((45 + ((x(r) - xmin) / (xmax - xmin || 1)) * 700).toFixed(2) + ',' + (150 - (value - ymin) / (ymax - ymin || 1) * 130).toFixed(2));
+          previous = r;
+        }
+        if (segment.length) points.push(segment.join(' '));
+        return { points, min: this.number(ymin, ''), max: this.number(ymax, ''), axis: (times ? 'Temps (ms)' : 'Index de trame') + ' · ' + xmin + ' → ' + xmax };
+      },
+    },
+    watch: {
+      draft: { deep: true, handler() { this.preview = null; this.previewOffset = 0; this.previewSequence++; } },
+    },
+    methods: {
+      async task(fn) {
+        const generation = session.generation; this.pendingTasks++; this.busy = true; this.error = ''; this.notice = '';
+        try { await fn(generation); }
+        catch (error) { if (error.name !== 'AbortError' && generation === session.generation) this.error = error.message || String(error); }
+        finally { if (generation === session.generation) { this.pendingTasks--; this.busy = this.pendingTasks > 0; } }
+      },
+      async login() {
+        const token = this.tokenInput.trim(); if (!token || this.busy) return;
+        this.busy = true; this.error = ''; this.tokenInput = '';
+        const operation = session.login(token), generation = session.generation;
+        try {
+          await operation; session.assert(generation); this.connected = true; await this.reload();
+        } catch (error) { if (generation === session.generation && error.name !== 'AbortError') { session.token = ''; this.connected = false; this.error = error.message || String(error); } }
+        finally { if (generation === session.generation) this.busy = this.pendingTasks > 0; }
+      },
+      logout() { session.clear(); },
+      async lists(generation) {
+        const sequence = ++this.listsSequence;
+        const result = await Promise.all([session.request('editor/dbcs'), session.request('editor/dumps'), session.request('trips'), session.request('editor/decoder')]);
+        session.assert(generation);
+        if (sequence === this.listsSequence) { [this.projects, this.dumps, this.trips] = result; this.bindings = result[3].bindings; }
+      },
+      async reload() {
+        await this.task(async generation => {
+          await this.lists(generation); session.assert(generation);
+          await this.refreshSelectedDump(generation); session.assert(generation);
+          this.notice = this.dirty ? 'Données rechargées. Votre brouillon est conservé.' : 'Données rechargées.';
+          const latest = this.projects.find(p => p.id === this.project?.id);
+          if (latest && latest.revision !== this.project.revision) this.notice += ' Une nouvelle révision existe sur le serveur ; ouvrez la base pour la charger.';
+        });
+      },
+      async refreshSelectedDump(generation) {
+        if (!this.dump) return;
+        const id = this.dump.id, sequence = ++this.dumpSequence;
+        if (!this.dumps.some(d => d.id === id)) { this.clearDump(); return; }
+        const dump = await session.request('editor/dumps/' + encodeURIComponent(id)); session.assert(generation);
+        if (sequence !== this.dumpSequence || this.dump?.id !== id) return;
+        const key = this.statKey(this.selectedStat);
+        this.dump = dump;
+        if (!dump.channels.includes(this.channel)) { this.channel = dump.channels[0] || ''; this.frameOffset = 0; }
+        this.selectedStat = this.channelStats.find(s => this.statKey(s) === key) || null;
+        if (key && !this.selectedStat) this.frameOffset = 0;
+        this.preview = null; this.previewSequence++;
+        await this.loadFrames();
+      },
+      allowDiscard() { return !this.dirty || window.confirm('Le brouillon contient des modifications non enregistrées. Les abandonner ?'); },
+      adopt(project) {
+        this.project = project; this.draft = clone(project.definition); this.messageIndex = 0; this.signalIndex = 0;
+        this.messageFilter = '';
+        this.history = []; this.invalidFields = []; this.preview = null; this.previewOffset = 0;
+      },
+      chooseMessage(index) {
+        const item = this.filteredMessages.find(item => item.i === index);
+        if (!item) return;
+        this.messageIndex = index; this.signalIndex = Math.max(0, item.matchedSignal);
+      },
+      revealMessage() {
+        this.messageFilter = '';
+        this.$nextTick(() => this.$refs.messageList?.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }));
+      },
+      async selectProject(id) {
+        if (this.busy) return;
+        if (!this.allowDiscard()) return;
+        const sequence = ++this.projectSequence;
+        if (!id) { this.project = null; this.draft = null; this.preview = null; this.previewOffset = 0; return; }
+        await this.task(async generation => {
+          const project = await session.request('editor/dbcs/' + encodeURIComponent(id)); session.assert(generation);
+          if (sequence === this.projectSequence) this.adopt(project);
+        });
+      },
+      async createProject() {
+        if (!this.allowDiscard()) return;
+        const fields = clone(this.newProject), file = this.dbcFile;
+        await this.task(async generation => {
+          if (!fields.title.trim() || !fields.bus.trim()) throw Error('Titre et réseau requis.');
+          if (file) {
+            if (file.size > 1048576) throw Error('Le DBC dépasse 1 Mio.');
+            fields.dbc_text = await file.text(); session.assert(generation);
+          }
+          const project = await session.request('editor/dbcs', { method: 'POST', body: JSON.stringify(fields) }); session.assert(generation);
+          this.adopt(project); this.newOpen = false; this.dbcFile = null; this.newProject = { title: '', bus: '', source: '' };
+          await this.lists(generation); session.assert(generation); this.notice = 'Base créée.';
+        });
+      },
+      validate() {
+        const relevant = this.invalidFields.filter(e => (this.draft?.messages || []).some(m => m.signals.includes(e.object)));
+        if (relevant.length) throw Error(relevant.map(e => e.error).join(' · '));
+        const names = new Set(), ids = new Set(), identifier = /^[A-Za-z_][A-Za-z0-9_]*$/;
+        if (!this.draft.title.trim() || !this.draft.bus.trim()) throw Error('Titre et réseau requis.');
+        for (const m of this.draft.messages) {
+          if (!identifier.test(m.name) || names.has(m.name)) throw Error('Nom de message invalide ou dupliqué : ' + m.name);
+          names.add(m.name);
+          const key = m.frame_id + ':' + m.extended;
+          if (ids.has(key)) throw Error('Identifiant CAN dupliqué : ' + key); ids.add(key);
+          if (!Number.isInteger(m.frame_id) || m.frame_id < 0 || m.frame_id > (m.extended ? 0x1fffffff : 0x7ff)) throw Error('Identifiant CAN invalide : ' + m.name);
+          if (!Number.isInteger(m.length) || m.length < 0 || m.length > 8) throw Error('DLC attendu de 0 à 8 : ' + m.name);
+          const signals = new Set();
+          for (const s of m.signals) {
+            if (!identifier.test(s.name) || signals.has(s.name)) throw Error('Nom de signal invalide ou dupliqué : ' + s.name); signals.add(s.name);
+            if (!Number.isInteger(s.start) || s.start < 0 || s.start > 63 || !Number.isInteger(s.length) || s.length < 1 || s.length > 64) throw Error('Géométrie invalide : ' + s.name);
+            for (const field of ['scale', 'offset']) if (typeof s[field] !== 'number' || !Number.isFinite(s[field])) throw Error('Nombre invalide : ' + s.name + ' / ' + field);
+            for (const field of ['minimum', 'maximum']) if (s[field] !== null && (typeof s[field] !== 'number' || !Number.isFinite(s[field]))) throw Error('Borne invalide : ' + s.name);
+          }
+        }
+      },
+      async save() {
+        if (!this.project) return;
+        await this.task(async generation => {
+          this.validate(); const id = this.project.id, snapshot = JSON.stringify(this.draft);
+          const project = await session.request('editor/dbcs/' + id, { method: 'PUT', body: JSON.stringify({ base_revision: this.project.revision, definition: JSON.parse(snapshot) }) }); session.assert(generation);
+          if (this.project?.id === id) { this.project = project; if (JSON.stringify(this.draft) === snapshot) this.draft = clone(project.definition); this.history = []; this.preview = null; this.previewOffset = 0; }
+          await this.lists(generation); session.assert(generation); await this.loadFrames(); session.assert(generation); this.notice = 'Révision ' + project.revision + ' enregistrée.';
+        });
+      },
+      async loadHistory(event) {
+        if (!this.project || (event && !event.target.open)) return;
+        const id = this.project.id;
+        await this.task(async generation => { const history = await session.request('editor/dbcs/' + id + '/history'); session.assert(generation); if (this.project?.id === id) this.history = history; });
+      },
+      async restore(revision) {
+        if (!this.project || !this.allowDiscard() || !window.confirm('Restaurer la révision ' + revision + ' dans une nouvelle révision ?')) return;
+        await this.task(async generation => {
+          const id = this.project.id;
+          const project = await session.request('editor/dbcs/' + id + '/restore', { method: 'POST', body: JSON.stringify({ base_revision: this.project.revision, revision }) }); session.assert(generation);
+          if (this.project?.id === id) this.adopt(project);
+          await this.lists(generation); session.assert(generation); this.notice = 'Révision ' + revision + ' restaurée dans la révision ' + project.revision + '.';
+        });
+      },
+      addMessage() {
+        if (!this.draft) return;
+        let n = 1; while (this.draft.messages.some(m => m.name === 'Message_' + n)) n++;
+        let id = 0; while (this.draft.messages.some(m => !m.extended && m.frame_id === id)) id++;
+        this.draft.messages.push({ name: 'Message_' + n, original_name: null, frame_id: id, extended: false, length: 8, cycle_time: null, comment: '', signals: [] });
+        this.messageIndex = this.draft.messages.length - 1; this.signalIndex = 0;
+        this.revealMessage();
+      },
+      removeMessage() { if (window.confirm('Supprimer ce message et ses signaux du brouillon ?')) { this.draft.messages.splice(this.messageIndex, 1); this.messageIndex = 0; this.signalIndex = 0; } },
+      addSignal() {
+        if (!this.message) return;
+        let n = 1; while (this.message.signals.some(s => s.name === 'Signal_' + n)) n++;
+        this.message.signals.push({ name: 'Signal_' + n, original_name: null, start: 0, length: 8, byte_order: 'little_endian', is_signed: false, scale: 1, offset: 0, minimum: null, maximum: null, unit: '', comment: '', choices: {}, is_float: false, is_multiplexer: false, multiplexer_signal: null, multiplexer_ids: null, confidence: 'unknown', source: '' });
+        this.signalIndex = this.message.signals.length - 1;
+      },
+      setFieldError(field, error) {
+        this.invalidFields = this.invalidFields.filter(e => e.object !== this.signal || e.field !== field);
+        if (error) { this.invalidFields.push({ object: this.signal, field, error }); this.error = error; } else this.error = '';
+      },
+      setMuxIds(value) {
+        const entries = value.trim() ? value.split(',').map(s => s.trim()) : [];
+        if (entries.length > 1024 || entries.some(v => !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)))) { this.setFieldError('mux', 'Valeurs du sélecteur : entiers positifs séparés par des virgules (1 024 maximum).'); return; }
+        this.signal.multiplexer_ids = entries.length ? [...new Set(entries.map(Number))] : null; this.setFieldError('mux', '');
+      },
+      setChoices(value) {
+        try {
+          const choices = JSON.parse(value || '{}');
+          if (!choices || Array.isArray(choices) || typeof choices !== 'object' || Object.entries(choices).some(([k, v]) => !/^-?\d+$/.test(k) || typeof v !== 'string')) throw Error();
+          this.signal.choices = choices; this.setFieldError('choices', '');
+        } catch (_) { this.setFieldError('choices', 'Énumérations : objet JSON attendu, clés entières et libellés texte.'); }
+      },
+      async importDump() {
+        if (!this.rawConsent) return;
+        const file = this.dumpFile, format = this.dumpFormat, source = this.dumpSource;
+        await this.task(async generation => {
+          if (!file) throw Error('Choisissez un fichier.'); if (file.size > 8 * 1048576) throw Error('Le dump dépasse 8 Mio.');
+          const content = await file.text(); session.assert(generation);
+          const dump = await session.request('editor/dumps/import', { method: 'POST', body: JSON.stringify({ filename: file.name, format, source, content, raw_consent: true }) }); session.assert(generation);
+          this.adoptDump(dump); this.rawConsent = false; await this.lists(generation); session.assert(generation);
+          this.notice = 'Dump importé : ' + dump.frame_count + ' trames.'; await this.loadFrames();
+        });
+      },
+      openTab(tab) { if (tab === 'dumps') this.backToDumps(); this.tab = tab; },
+      backToDumps() {
+        this.dumpSequence++; this.bindingSequence++; this.decoderSaving = false;
+        this.clearDump(); window.scrollTo(0, 0);
+      },
+      clearDump() {
+        this.dump = null; this.channel = ''; this.selectedStat = null; this.frameOffset = 0;
+        this.frames = emptyFrames(); this.decoded = null; this.decoderError = ''; this.decoderLoading = false;
+        this.preview = null; this.previewOffset = 0; this.frameSequence++; this.previewSequence++;
+      },
+      adoptDump(dump) { this.clearDump(); this.dump = dump; this.channel = dump.channels[0] || ''; },
+      async selectDump(id) {
+        const sequence = ++this.dumpSequence;
+        this.clearDump();
+        if (!id) return;
+        await this.task(async generation => { const dump = await session.request('editor/dumps/' + encodeURIComponent(id)); session.assert(generation); if (sequence === this.dumpSequence) { this.adoptDump(dump); window.scrollTo(0, 0); await this.loadFrames(); } });
+      },
+      channelChanged() { this.selectedStat = null; this.frameOffset = 0; this.preview = null; this.previewOffset = 0; this.previewSequence++; this.loadFrames(); },
+      statKey(stat) { return stat ? stat.can_id + ':' + stat.extended : ''; },
+      chooseStat(key) { this.selectedStat = this.channelStats.find(s => this.statKey(s) === key) || null; this.frameOffset = 0; this.preview = null; this.previewOffset = 0; this.previewSequence++; this.loadFrames(); },
+      async setDecoder(projectId) {
+        if (!this.dump || !projectId || this.decoderSaving) return;
+        const channel = this.channel, sequence = ++this.bindingSequence, frameSequence = ++this.frameSequence;
+        this.decoderSaving = true; this.decoded = null; this.decoderError = '';
+        await this.task(async generation => {
+          try {
+            const binding = await session.request('editor/decoder', { method: 'PUT', body: JSON.stringify({ channel, project_id: projectId }) }); session.assert(generation);
+            if (sequence !== this.bindingSequence) return;
+            this.bindings = this.bindings.filter(b => b.channel !== channel).concat(binding);
+            if (this.channel === channel && this.dump) await this.loadFrames();
+          } finally { if (generation === session.generation && sequence === this.bindingSequence) { this.decoderSaving = false; if (frameSequence === this.frameSequence) this.decoderLoading = false; } }
+        });
+      },
+      async loadFrames() {
+        if (!this.dump) return;
+        const sequence = ++this.frameSequence, id = this.dump.id;
+        const body = { channel: this.channel, limit: 200, offset: this.frameOffset };
+        if (this.selectedStat) { body.frame_id = this.selectedStat.can_id; body.extended = this.selectedStat.extended; }
+        const query = new URLSearchParams(body);
+        this.frames = emptyFrames(); this.decoded = null; this.decoderError = ''; this.decoderLoading = true;
+        await this.task(async generation => {
+          const results = await Promise.allSettled([
+            session.request('editor/dumps/' + encodeURIComponent(id) + '/frames?' + query),
+            session.request('editor/dumps/' + encodeURIComponent(id) + '/decode', { method: 'POST', body: JSON.stringify(body) }),
+          ]);
+          session.assert(generation);
+          if (sequence !== this.frameSequence || this.dump?.id !== id) return;
+          this.decoderLoading = false;
+          if (results[0].status === 'fulfilled') this.frames = results[0].value;
+          else if (results[0].reason.name !== 'AbortError') this.error = results[0].reason.message;
+          if (results[1].status === 'fulfilled') this.decoded = results[1].value;
+          else if (results[1].reason.name !== 'AbortError') this.decoderError = results[1].reason.message;
+        });
+      },
+      async linkDump() {
+        if (!this.project || !this.dump || this.dirty) return;
+        const id = this.dump.id;
+        const body = { project_id: this.project.id, revision: this.project.revision, channel: this.channel };
+        await this.task(async generation => {
+          await session.request('editor/dumps/' + id + '/link', { method: 'POST', body: JSON.stringify(body) }); session.assert(generation);
+          const dump = await session.request('editor/dumps/' + id); session.assert(generation); if (this.dump?.id === id) this.dump = dump;
+          await this.lists(generation); session.assert(generation); this.notice = 'Canal associé à la révision ' + body.revision + '.';
+        });
+      },
+      async deleteDump() {
+        if (!this.dump || !window.confirm('Supprimer définitivement ce dump, ses payloads et ses associations ?')) return;
+        const id = this.dump.id;
+        await this.task(async generation => {
+          await session.request('editor/dumps/' + id, { method: 'DELETE' }); session.assert(generation);
+          if (this.dump?.id === id) { this.dumpSequence++; this.clearDump(); }
+          await this.lists(generation); session.assert(generation); this.notice = 'Dump supprimé.';
+        });
+      },
+      async runPreview() {
+        if (!this.project || !this.dump || !this.selectedStat) return;
+        const sequence = ++this.previewSequence;
+        await this.task(async generation => {
+          this.validate();
+          const body = { project_id: this.project.id, base_revision: this.project.revision, definition: clone(this.draft), dump_id: this.dump.id, channel: this.channel, frame_id: this.selectedStat.can_id, extended: this.selectedStat.extended, limit: 2000, offset: this.previewOffset };
+          const preview = await session.request('editor/preview', { method: 'POST', body: JSON.stringify(body) }); session.assert(generation);
+          if (sequence === this.previewSequence) { this.preview = preview; if (!preview.signal_names.includes(this.plotSignal)) this.plotSignal = preview.signal_names[0] || ''; }
+        });
+      },
+      blobDownload(blob, filename) {
+        const url = URL.createObjectURL(blob), a = document.createElement('a'); a.href = url; a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+      },
+      exportDraft() { this.blobDownload(new Blob([JSON.stringify({ base_revision: this.project.revision, definition: this.draft }, null, 2)], { type: 'application/json' }), 'brouillon-dbc.json'); },
+      async download(path, filename) { await this.task(async generation => { const blob = await session.request(path, { raw: true }); session.assert(generation); this.blobDownload(blob, filename); }); },
+      bitConflict(bit) {
+        const signals = this.bitOwners[bit].map(i => this.message.signals[i]);
+        return signals.some((a, i) => signals.slice(i + 1).some(b => {
+          // Disjoint branches of the same selector never occupy a bit together.
+          const sameSelector = a.multiplexer_signal && a.multiplexer_signal === b.multiplexer_signal;
+          if (sameSelector && a.multiplexer_ids?.length && b.multiplexer_ids?.length) {
+            return a.multiplexer_ids.some(id => b.multiplexer_ids.includes(id));
+          }
+          return true;
+        }));
+      },
+      bitClass(bit) { const owners = this.bitOwners[bit]; return { used: owners.length, chosen: owners.includes(this.signalIndex), overlap: this.bitConflict(bit), outside: bit >= this.message.length * 8 }; },
+      bitTitle(bit) { return 'Bit ' + bit + ' : ' + (this.bitOwners[bit].map(i => this.message.signals[i].name).join(', ') || 'libre'); },
+      nullable(value) { return value === '' ? null : Number(value); },
+      hex(value) { return '0x' + Number(value).toString(16).toUpperCase(); },
+      spaced(value) { return (value.match(/.{1,2}/g) || []).join(' '); },
+      date(value) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; },
+      number(value, unit) { return value == null ? 'Indisponible' : Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 3 }) + (unit ? ' ' + unit : ''); },
+      projectName(id) { return this.projects.find(p => p.id === id)?.title || id; },
+    },
+    mounted() { const remembered = session.remembered(); if (remembered) { this.tokenInput = remembered; this.login(); } },
+  });
+  vm = app.mount('#app');
+})();

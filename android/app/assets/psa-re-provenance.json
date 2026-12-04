@@ -1,0 +1,15 @@
+{
+  "repository": "https://github.com/prototux/PSA-RE",
+  "commit": "67f7581e7622410efdbb29c7eda3b86982b9b450",
+  "archive": "psa-re.zip",
+  "sha256": "405cf360b4fcef85391caffd2a142769b4394ef82dc4ad2f7f879ca36717d951",
+  "scope": "Complete GitHub source archive at the pinned commit, without Git history",
+  "bus": "LS.CONF",
+  "embedded_dbc": "dbc/comfort-embedded.dbc",
+  "embedded_dbc_sha256": "f6292fdf45e234c314e55259cfe17f49bb2ae6649a8b2f815e7cb562b300391f",
+  "yaml_library": {
+    "version": "2.7",
+    "url": "https://repo.maven.apache.org/maven2/org/yaml/snakeyaml/2.7/snakeyaml-2.7.jar",
+    "sha256": "2e194eba45a67dee19a4e272f4a04b18de8054e9f598b094382f6dae0b0e4b5e"
+  }
+}

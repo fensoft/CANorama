@@ -1,0 +1,159 @@
+name: Signed Android release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: canorama-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  validate:
+    runs-on: windows-2022
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Validate release version and tests before signing secrets
+        run: |
+          $ErrorActionPreference='Stop'
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          if($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -cne ('v'+$version.VersionName)){throw 'Run this workflow on the tag matching AndroidManifest.xml.'}
+          if(!(Test-Path "android/app/RELEASE_NOTES_$($version.VersionName).md")){throw 'Version release notes missing.'}
+          ./android/app/tests/run-release-metadata-tests.ps1
+          ./android/app/tests/run-release-workflow-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/run-update-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/test-release-signing.ps1
+      - name: Install explicit Android toolchain
+        run: |
+          & "$env:ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager.bat" --sdk_root="$env:ANDROID_SDK_ROOT" 'platforms;android-29' 'build-tools;35.0.0'
+          if($LASTEXITCODE -ne 0){throw 'Android SDK installation failed'}
+      - name: Compile complete app without release credentials
+        run: |
+          ./android/app/build.ps1 -BuildOnly -JdkPath $env:JAVA_HOME -AndroidJar "$env:ANDROID_SDK_ROOT/platforms/android-29/android.jar" -BuildToolsPath "$env:ANDROID_SDK_ROOT/build-tools/35.0.0" -BuildDirectory "$env:RUNNER_TEMP/canorama-validation"
+
+  release:
+    needs: validate
+    runs-on: windows-2022
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install explicit Android toolchain
+        run: |
+          & "$env:ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager.bat" --sdk_root="$env:ANDROID_SDK_ROOT" 'platforms;android-29' 'build-tools;35.0.0'
+          if($LASTEXITCODE -ne 0){throw 'Android SDK installation failed'}
+      - name: Refuse published release and nonmonotonic version code
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          if($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -cne ('v'+$version.VersionName)){throw 'Tag must match manifest version.'}
+          $releases=& gh api --paginate --slurp "repos/$env:GITHUB_REPOSITORY/releases?per_page=100"
+          if($LASTEXITCODE -ne 0){throw 'Cannot inspect existing releases'}
+          $pages=($releases -join "`n") | ConvertFrom-Json -NoEnumerate
+          foreach($release in @($pages | ForEach-Object {foreach($entry in $_){$entry}})){
+            if($release.tag_name -ceq $env:GITHUB_REF_NAME){
+              if(!$release.draft){throw 'Published releases are immutable; bump the version.'}
+              continue
+            }
+            if($release.draft){continue}
+            $previous=& gh release download $release.tag_name --repo $env:GITHUB_REPOSITORY --pattern update.json --output "$env:RUNNER_TEMP/previous-update.json" --clobber 2>&1
+            if($LASTEXITCODE -ne 0){throw 'Cannot verify prior release versionCode (missing update.json).'}
+            $metadata=Get-Content "$env:RUNNER_TEMP/previous-update.json" -Raw | ConvertFrom-Json
+            if($null -eq $metadata.versionCode -or $version.VersionCode -le [int]$metadata.versionCode){throw 'Manifest versionCode must exceed every published release.'}
+          }
+      - name: Sign release using ephemeral keystore
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          CANORAMA_STORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          CANORAMA_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $key=Join-Path $env:RUNNER_TEMP ('canorama-'+[guid]::NewGuid().ToString('N')+'.p12')
+          try {
+            if(!$env:ANDROID_KEYSTORE_BASE64 -or !$env:CANORAMA_STORE_PASSWORD -or !$env:CANORAMA_KEY_ALIAS){throw 'Required signing secrets are missing.'}
+            [IO.File]::WriteAllBytes($key,[Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
+            $env:ANDROID_KEYSTORE_BASE64=$null
+            $env:CANORAMA_KEYSTORE=$key
+            ./android/app/build.ps1 -Release -BuildOnly -JdkPath $env:JAVA_HOME -AndroidJar "$env:ANDROID_SDK_ROOT/platforms/android-29/android.jar" -BuildToolsPath "$env:ANDROID_SDK_ROOT/build-tools/35.0.0" -BuildDirectory "$env:RUNNER_TEMP/canorama-release"
+          } finally {
+            if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force}
+            $env:CANORAMA_KEYSTORE=$null
+            $env:CANORAMA_STORE_PASSWORD=$null
+            $env:ANDROID_KEYSTORE_BASE64=$null
+          }
+      - name: Verify production identity and exact release artifacts
+        run: |
+          $ErrorActionPreference='Stop'
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          $directory="$env:RUNNER_TEMP/canorama-release"
+          $apk=Join-Path $directory "canorama-$($version.VersionName).apk"
+          $report=(& "$env:ANDROID_SDK_ROOT/build-tools/35.0.0/apksigner.bat" verify --verbose --print-certs $apk) -join "`n"
+          if($LASTEXITCODE -ne 0){throw 'APK signature verification failed'}
+          $digests=@([regex]::Matches($report,'Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})') | ForEach-Object {$_.Groups[1].Value.ToLowerInvariant()})
+          if($digests.Count -ne 1 -or $digests[0] -cne '18f9e8ccebcabc014d2e78d5359c7f736021afd3e85863f8296c4424054c6438'){throw 'APK is not signed with the production identity.'}
+          foreach($scheme in @(1,2,3)){if($report -notmatch "Verified using v$scheme scheme .*: true"){throw "Signature v$scheme missing"}}
+          $badging=(& "$env:ANDROID_SDK_ROOT/build-tools/35.0.0/aapt.exe" dump badging $apk) -join "`n"
+          if($LASTEXITCODE -ne 0 -or !$badging.Contains("package: name='com.fensoft.c4' versionCode='$($version.VersionCode)' versionName='$($version.VersionName)'")){throw 'Signed APK version/package mismatch'}
+          if($badging -notmatch "sdkVersion:'23'"){throw 'Signed APK minSdk mismatch'}
+          # Regenerate from the verified signed bytes, immediately before upload.
+          Write-CanoramaReleaseMetadata -ManifestPath ./android/app/AndroidManifest.xml -ApkPath $apk
+      - name: Upload complete draft then publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $ErrorActionPreference='Stop'
+          $PSNativeCommandUseErrorActionPreference=$false
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          $tag='v'+$version.VersionName
+          $apk="$env:RUNNER_TEMP/canorama-release/canorama-$($version.VersionName).apk"
+          $metadata="$env:RUNNER_TEMP/canorama-release/update.json"
+          $existing=& gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName,isDraft
+          if($LASTEXITCODE -ne 0){throw 'Cannot inspect release state'}
+          $match=@(($existing | ConvertFrom-Json) | Where-Object tagName -CEQ $tag)
+          if($match.Count -gt 0){
+            if(!$match[0].isDraft){throw 'Refusing to overwrite published release'}
+          } else {
+            & gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title "CANorama $($version.VersionName)" --notes-file "android/app/RELEASE_NOTES_$($version.VersionName).md"
+            if($LASTEXITCODE -ne 0){throw 'Draft release creation failed'}
+          }
+          & gh release upload $tag $apk ($apk+'.sha256') $metadata --repo $env:GITHUB_REPOSITORY --clobber
+          if($LASTEXITCODE -ne 0){throw 'Draft asset upload failed; draft retained for retry'}
+          $state=& gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,assets
+          if($LASTEXITCODE -ne 0){throw 'Cannot verify uploaded assets'}
+          $state=$state | ConvertFrom-Json
+          if(!$state.isDraft){throw 'Release state changed unexpectedly'}
+          foreach($file in @($apk,($apk+'.sha256'),$metadata)){
+            $asset=@($state.assets | Where-Object name -CEQ ([IO.Path]::GetFileName($file)))
+            if($asset.Count -ne 1 -or $asset[0].size -ne (Get-Item -LiteralPath $file).Length){throw 'Incomplete release assets; draft retained'}
+          }
+          & gh release edit $tag --repo $env:GITHUB_REPOSITORY --draft=false --latest
+          if($LASTEXITCODE -ne 0){throw 'Release publication failed'}

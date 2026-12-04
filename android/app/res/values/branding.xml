@@ -1,0 +1,4 @@
+<resources>
+    <string name="app_name">CANorama</string>
+    <color name="canorama_background">#080F28</color>
+</resources>
