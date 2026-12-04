@@ -1,5 +1,9 @@
 # Bilan Android avant diffusion 0.1
 
+Ce bilan décrit la préparation locale de 0.1.0. La version suivante **0.1.1 (2)**
+ajoute l'updater et la publication GitHub Actions : voir ses
+[notes de version](RELEASE_NOTES_0.1.1.md) et la [procédure CI](GITHUB_RELEASES.md).
+
 Date : 4 décembre 2026. **Les corrections et la préparation demandées sont réalisées
 pour une distribution APK expérimentale 0.1.0 (1).** Aucun code ni APK n'a été publié
 sur GitHub dans cette passe. Les essais physiques ont été explicitement écartés ;
