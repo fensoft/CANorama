@@ -1,0 +1,370 @@
+#include "bridge.hpp"
+#include "driver/gpio.h"
+#include "driver/usb_serial_jtag.h"
+#include "esp_event.h"
+#include "esp_heap_caps.h"
+#include "esp_http_server.h"
+#include "esp_littlefs.h"
+#include "esp_log.h"
+#include "esp_netif.h"
+#include "esp_psram.h"
+#include "esp_random.h"
+#include "esp_timer.h"
+#include "esp_wifi.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+#include "nvs_flash.h"
+#include "soc/uart_pins.h"
+#include <algorithm>
+#include <atomic>
+#include <cstring>
+#include <memory>
+using namespace canbridge;
+namespace {
+const char *Tag = "can-bridge";
+std::unique_ptr<Bridge> engine;
+SemaphoreHandle_t mutex;
+std::atomic<bool> ready{false};
+bool filesystemReady = false;
+size_t initialFreeSpiram = 0, ringBytes = 0;
+const int keyPins[4] = {CONFIG_CAN_KEY_GPIO0, CONFIG_CAN_KEY_GPIO1,
+                        CONFIG_CAN_KEY_GPIO2, CONFIG_CAN_KEY_GPIO3};
+bool pinsReady = false;
+struct Lock {
+  Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGive(mutex); }
+};
+void setupPins() {
+  if (!keyPinsAllowed({keyPins[0], keyPins[1], keyPins[2], keyPins[3]}))
+    return;
+  for (int i = 0; i < 4; i++) {
+    int pin = keyPins[i];
+    if (pin < 0 || !GPIO_IS_VALID_OUTPUT_GPIO(pin) || pin == 13 || pin == 14 ||
+        pin == 27 || pin == 28 || pin == U0TXD_GPIO_NUM ||
+        pin == U0RXD_GPIO_NUM)
+      return;
+    for (int j = 0; j < i; j++)
+      if (keyPins[j] == pin)
+        return;
+  }
+  // Board-specific flash/PSRAM/strap assignments must also be checked in
+  // menuconfig.
+  gpio_config_t c{};
+  for (int pin : keyPins)
+    c.pin_bit_mask |= 1ULL << pin;
+  c.mode = GPIO_MODE_OUTPUT;
+  c.pull_up_en = GPIO_PULLUP_DISABLE;
+  c.pull_down_en = GPIO_PULLDOWN_ENABLE;
+  c.intr_type = GPIO_INTR_DISABLE;
+  for (int pin : keyPins)
+    gpio_set_level(gpio_num_t(pin), 0);
+  if (gpio_config(&c) == ESP_OK)
+    pinsReady = true;
+}
+bool outputKeys(uint8_t mask) {
+  if (!pinsReady)
+    return mask == 0;
+  for (int i = 0; i < 4; i++)
+    if (gpio_set_level(gpio_num_t(keyPins[i]), (mask >> i) & 1) != ESP_OK)
+      return false;
+  return true;
+}
+void usbTask(void *) {
+  while (!ready.load())
+    vTaskDelay(pdMS_TO_TICKS(10));
+  Session session;
+  LineFramer lines;
+  std::string pending;
+  uint64_t lastInput = 0;
+  for (;;) {
+    char in[512];
+    int n = usb_serial_jtag_read_bytes(in, sizeof(in), pdMS_TO_TICKS(5));
+    if (n > 0) {
+      lastInput = uint64_t(esp_timer_get_time());
+      for (auto &line : lines.feed(std::string(in, size_t(n)))) {
+        bool newHello = false;
+        try {
+          newHello = Json(line).text("type") == "hello";
+        } catch (...) {
+        }
+        std::string answer;
+        {
+          Lock lock;
+          if (newHello) {
+            engine->disconnect(session);
+            pending.clear();
+          }
+          answer = engine->command(session, line);
+        }
+        if (!answer.empty())
+          pending += answer + "\n";
+      }
+    }
+    auto now = uint64_t(esp_timer_get_time());
+    if (session.connected &&
+        (!usb_serial_jtag_is_connected() || now - lastInput > 15000000)) {
+      Lock lock;
+      engine->disconnect(session);
+      pending.clear();
+      lines = LineFramer{};
+    }
+    if (pending.size() < 4096) {
+      std::vector<std::string> events;
+      {
+        Lock lock;
+        events = engine->poll(session, 8);
+      }
+      for (auto &line : events)
+        pending += line + "\n";
+    }
+    if (!pending.empty()) {
+      int written = usb_serial_jtag_write_bytes(
+          pending.data(), std::min(pending.size(), size_t(1024)), 0);
+      if (written > 0)
+        pending.erase(0, size_t(written));
+    }
+    if (pending.size() > 32768) {
+      Lock lock;
+      engine->disconnect(session);
+      pending.clear();
+    }
+    vTaskDelay(pdMS_TO_TICKS(1));
+  }
+}
+extern const unsigned char webIndex[] asm("_binary_index_html_start");
+extern const unsigned char webIndexEnd[] asm("_binary_index_html_end");
+extern const unsigned char webStyle[] asm("_binary_style_css_start");
+extern const unsigned char webStyleEnd[] asm("_binary_style_css_end");
+extern const unsigned char webApp[] asm("_binary_app_js_start");
+extern const unsigned char webAppEnd[] asm("_binary_app_js_end");
+extern const unsigned char webDbc[] asm("_binary_dbc_js_start");
+extern const unsigned char webDbcEnd[] asm("_binary_dbc_js_end");
+esp_err_t webHandler(httpd_req_t *req) {
+  if (!ready.load()) {
+    httpd_resp_set_status(req, "503 Service Unavailable");
+    return httpd_resp_sendstr(req, "Initialisation du tampon CAN");
+  }
+  std::string method = req->method == HTTP_GET ? "GET" : "POST", url = req->uri,
+              path = url.substr(0, url.find('?'));
+  if (method == "GET") {
+    const unsigned char *start = nullptr, *end = nullptr;
+    const char *type = nullptr;
+    if (path == "/" || path == "/index.html") {
+      start = webIndex;
+      end = webIndexEnd;
+      type = "text/html; charset=utf-8";
+    } else if (path == "/style.css") {
+      start = webStyle;
+      end = webStyleEnd;
+      type = "text/css; charset=utf-8";
+    } else if (path == "/app.js") {
+      start = webApp;
+      end = webAppEnd;
+      type = "text/javascript; charset=utf-8";
+    } else if (path == "/dbc.js") {
+      start = webDbc;
+      end = webDbcEnd;
+      type = "text/javascript; charset=utf-8";
+    }
+    if (start) {
+      httpd_resp_set_type(req, type);
+      httpd_resp_set_hdr(req, "Cache-Control", "no-cache");
+      return httpd_resp_send(req, reinterpret_cast<const char *>(start),
+                             end - start);
+    }
+  }
+  try {
+    if (req->content_len > MaxGzipSize) {
+      httpd_resp_set_status(req, "413 Content Too Large");
+      return httpd_resp_sendstr(req, "Corps trop volumineux");
+    }
+    std::string body(req->content_len, '\0');
+    size_t received = 0;
+    while (received < body.size()) {
+      int n = httpd_req_recv(req, &body[received],
+                             std::min(body.size() - received, size_t(4096)));
+      if (n <= 0) {
+        httpd_resp_set_status(req, "408 Request Timeout");
+        return httpd_resp_sendstr(req, "Requête interrompue");
+      }
+      received += size_t(n);
+    }
+    std::map<std::string, std::string> headers;
+    for (auto name : {"X-DBC-Hash", "X-DBC-Size"}) {
+      size_t n = httpd_req_get_hdr_value_len(req, name);
+      if (n > 0) {
+        if (n > 80)
+          throw std::runtime_error("En-tête trop long");
+        std::string value(n + 1, '\0');
+        if (httpd_req_get_hdr_value_str(req, name, &value[0], value.size()) ==
+            ESP_OK) {
+          value.resize(n);
+          headers[std::strcmp(name, "X-DBC-Hash") == 0 ? "x-dbc-hash"
+                                                       : "x-dbc-size"] = value;
+        }
+      }
+    }
+    HttpResponse response;
+    {
+      Lock lock;
+      response = engine->http(method, url, body, headers);
+    }
+    if (path == "/api/status" && response.status == 200) {
+      Json s(response.body);
+      s.put("filesystem_ready", filesystemReady);
+      s.put("spiram_free_at_allocation", initialFreeSpiram);
+      s.put("ring_bytes", ringBytes);
+      s.put("keys_configured", pinsReady);
+      if (!filesystemReady)
+        s.put("storage_error", "LittleFS non monte : initialiser explicitement storage.bin");
+      response.body = s.dump();
+    }
+    std::string status = std::to_string(response.status) +
+                         (response.status == 200 ? " OK" : " Error");
+    httpd_resp_set_status(req, status.c_str());
+    httpd_resp_set_type(req, response.type.c_str());
+    httpd_resp_set_hdr(req, "Cache-Control", "no-store");
+    for (auto &h : response.headers)
+      httpd_resp_set_hdr(req, h.first.c_str(), h.second.c_str());
+    if (!response.file.empty()) {
+      FILE *f = std::fopen(response.file.c_str(), "rb");
+      if (!f) {
+        httpd_resp_set_status(req, "500 Storage Error");
+        return httpd_resp_sendstr(req, "Archive indisponible");
+      }
+      char buffer[2048];
+      size_t n;
+      esp_err_t rc = ESP_OK;
+      while ((n = std::fread(buffer, 1, sizeof(buffer), f)) && rc == ESP_OK)
+        rc = httpd_resp_send_chunk(req, buffer, n);
+      bool failed = std::ferror(f);
+      std::fclose(f);
+      if (rc != ESP_OK || failed)
+        return ESP_FAIL;
+      return httpd_resp_send_chunk(req, nullptr, 0);
+    }
+    return httpd_resp_send(req, response.body.data(), response.body.size());
+  } catch (const std::exception &e) {
+    httpd_resp_set_status(req, "400 Bad Request");
+    return httpd_resp_sendstr(req, e.what());
+  }
+}
+void startNetwork() {
+  ESP_ERROR_CHECK(esp_netif_init());
+  ESP_ERROR_CHECK(esp_event_loop_create_default());
+  esp_netif_create_default_wifi_ap();
+  wifi_init_config_t init = WIFI_INIT_CONFIG_DEFAULT();
+  ESP_ERROR_CHECK(esp_wifi_init(&init));
+  ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
+  wifi_config_t ap{};
+  std::strncpy(reinterpret_cast<char *>(ap.ap.ssid), CONFIG_CAN_WIFI_SSID,
+               sizeof(ap.ap.ssid) - 1);
+  ap.ap.ssid_len = std::strlen(CONFIG_CAN_WIFI_SSID);
+  ap.ap.channel = 6;
+  ap.ap.max_connection = 2;
+  const char *password = CONFIG_CAN_WIFI_PASSWORD;
+  std::strncpy(reinterpret_cast<char *>(ap.ap.password), password,
+               sizeof(ap.ap.password) - 1);
+  ap.ap.authmode =
+      std::strlen(password) >= 8 ? WIFI_AUTH_WPA2_PSK : WIFI_AUTH_OPEN;
+  ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
+  ESP_ERROR_CHECK(esp_wifi_set_config(WIFI_IF_AP, &ap));
+  ESP_ERROR_CHECK(esp_wifi_start());
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  config.stack_size = 12288;
+  config.max_uri_handlers = 2;
+  config.max_open_sockets = 3;
+  config.recv_wait_timeout = 5;
+  config.send_wait_timeout = 5;
+  config.lru_purge_enable = true;
+  httpd_handle_t http = nullptr;
+  ESP_ERROR_CHECK(httpd_start(&http, &config));
+  httpd_uri_t get{};
+  get.uri = "/*";
+  get.method = HTTP_GET;
+  get.handler = webHandler;
+  ESP_ERROR_CHECK(httpd_register_uri_handler(http, &get));
+  httpd_uri_t post = get;
+  post.method = HTTP_POST;
+  ESP_ERROR_CHECK(httpd_register_uri_handler(http, &post));
+}
+} // namespace
+extern "C" void app_main() {
+  auto nvs = nvs_flash_init();
+  if (nvs != ESP_OK) {
+    ESP_LOGE(Tag, "NVS indisponible: %s (aucun effacement automatique)",
+             esp_err_to_name(nvs));
+    return;
+  }
+  esp_vfs_littlefs_conf_t fs{};
+  fs.base_path = "/storage";
+  fs.partition_label = "storage";
+  fs.format_if_mount_failed = false;
+  fs.dont_mount = false;
+  auto mounted = esp_vfs_littlefs_register(&fs);
+  filesystemReady = mounted == ESP_OK;
+  if (!filesystemReady)
+    ESP_LOGE(Tag,
+             "LittleFS non monte: %s. Initialiser explicitement l'image "
+             "storage.bin.",
+             esp_err_to_name(mounted));
+  mutex = xSemaphoreCreateMutex();
+  if (!mutex) {
+    ESP_LOGE(Tag, "Mutex indisponible");
+    return;
+  }
+  setupPins();
+  char boot[24];
+  std::snprintf(boot, sizeof(boot), "%08lx%08lx",
+                static_cast<unsigned long>(esp_random()),
+                static_cast<unsigned long>(esp_random()));
+  engine.reset(new Bridge("/storage", boot));
+  engine->setGpio(outputKeys);
+  usb_serial_jtag_driver_config_t usb{};
+  usb.tx_buffer_size = 8192;
+  usb.rx_buffer_size = 4096;
+  ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
+  startNetwork();
+  if (xTaskCreate(usbTask, "can-usb", 12288, nullptr, 5, nullptr) != pdPASS) {
+    ESP_LOGE(Tag, "Tache USB indisponible");
+    return;
+  }
+  // All persistent services, driver queues and task stacks exist before this
+  // sample.
+  initialFreeSpiram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
+  size_t capacity = (initialFreeSpiram / 2) / sizeof(Frame);
+  Frame *memory = nullptr;
+  if (capacity)
+    memory = static_cast<Frame *>(heap_caps_malloc(
+        capacity * sizeof(Frame), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+  if (!memory) {
+    ESP_LOGE(
+        Tag,
+        "Allocation SPIRAM impossible (libre=%u); repli RAM interne explicite",
+        unsigned(initialFreeSpiram));
+    capacity = 256;
+    memory = static_cast<Frame *>(heap_caps_malloc(
+        capacity * sizeof(Frame), MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (!memory) {
+    ESP_LOGE(Tag, "Aucun tampon disponible");
+    return;
+  }
+  ringBytes = capacity * sizeof(Frame);
+  engine->initRing(memory, capacity);
+  engine->tick(uint64_t(esp_timer_get_time()));
+  ready.store(true);
+  ESP_LOGI(Tag,
+           "CAN simule: tampon %u trames / %u octets. Web http://192.168.4.1/ "
+           "; USB JSON uniquement",
+           unsigned(capacity), unsigned(ringBytes));
+  for (;;) {
+    {
+      Lock lock;
+      engine->tick(uint64_t(esp_timer_get_time()));
+    }
+    vTaskDelay(pdMS_TO_TICKS(5));
+  }
+}

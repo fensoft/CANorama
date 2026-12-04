@@ -1,0 +1,119 @@
+VERSION "CDCEmu-derived PSA CD changer CAN subset"
+
+NS_ :
+    NS_DESC_
+    CM_
+    BA_DEF_
+    BA_
+    VAL_
+    CAT_DEF_
+    CAT_
+    FILTER
+    BA_DEF_DEF_
+    EV_DATA_
+    ENVVAR_DATA_
+    SGTYPE_
+    SGTYPE_VAL_
+    BA_DEF_SGTYPE_
+    BA_SGTYPE_
+    SIG_TYPE_REF_
+    VAL_TABLE_
+    SIG_GROUP_
+    SIG_VALTYPE_
+    SIGTYPE_VALTYPE_
+    BO_TX_BU_
+    BA_DEF_REL_
+    BA_REL_
+    BA_DEF_DEF_REL_
+    BU_SG_REL_
+    BU_EV_REL_
+    BU_BO_REL_
+    SG_MUL_VAL_
+
+BS_:
+
+BU_: Radio CDCEmu BSI
+
+BO_ 54 BSI_Ignition: 8 BSI
+ SG_ Economy_Mode : 23|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Dashboard_Brightness : 24|4@1+ (1,0) [0|15] "level" CDCEmu
+ SG_ Disable_Dark_Mode : 28|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Dashboard_Lighting_Enabled : 29|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Ignition_Mode_Raw : 32|3@1+ (1,0) [0|7] "" CDCEmu
+
+BO_ 305 CDC_Command: 8 Radio
+ SG_ Fast_Forward_Backward_Direction : 0|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Radio_Playing : 1|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Intro_Mode : 2|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Go_To_Start : 3|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Next_Track : 5|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Previous_Track : 6|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Radio_Enabled : 7|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Random_Mode : 8|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Repeat_Mode : 15|1@1+ (1,0) [0|1] "" CDCEmu
+ SG_ Disk_Number_Command : 16|8@1+ (1,0) [0|255] "disk" CDCEmu
+ SG_ Track_Number_Command : 32|8@1+ (1,0) [0|255] "track" CDCEmu
+
+BO_ 354 CDC_Status: 7 CDCEmu
+ SG_ Radio_Enabled : 7|1@1+ (1,0) [0|1] "" Radio
+ SG_ CDC_Source_Playing : 8|1@1+ (1,0) [0|1] "" Radio
+ SG_ Status_Icon_Bits_1_2 : 9|2@1+ (1,0) [0|3] "" Radio
+ SG_ Please_Wait : 15|1@1+ (1,0) [0|1] "" Radio
+ SG_ Disk_Number : 24|4@1+ (1,0) [0|15] "disk" Radio
+
+BO_ 418 CDC_Track_Count: 5 CDCEmu
+ SG_ Track_Count : 0|8@1+ (1,0) [0|255] "tracks" Radio
+
+BO_ 482 CDC_Current_Track: 7 CDCEmu
+ SG_ Track_Number : 0|8@1+ (1,0) [0|255] "track" Radio
+ SG_ Track_Minute : 24|8@1+ (1,0) [0|255] "min" Radio
+ SG_ Track_Second : 32|7@1+ (1,0) [0|127] "s" Radio
+
+BO_ 416 CDC_Mode_Status: 2 CDCEmu
+ SG_ Intro_Mode_Status : 5|1@1+ (1,0) [0|1] "" Radio
+ SG_ Random_Mode_Status : 2|1@1+ (1,0) [0|1] "" Radio
+ SG_ Repeat_Mode_Status : 15|1@1+ (1,0) [0|1] "" Radio
+
+BO_ 1329 CDC_Unknown_Status: 8 CDCEmu
+ SG_ Raw_Byte_0 : 0|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_1 : 8|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_2 : 16|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_3 : 24|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_4 : 32|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_5 : 40|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_6 : 48|8@1+ (1,0) [0|255] "" Radio
+ SG_ Raw_Byte_7 : 56|8@1+ (1,0) [0|255] "" Radio
+
+BO_ 226 CDC_Disk_Status_Unknown: 8 CDCEmu
+ SG_ Unknown_Byte_0 : 0|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_1 : 8|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_2 : 16|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_3_Low : 24|4@1+ (1,0) [0|15] "" Radio
+ SG_ Disk_Number_High_Nibble : 28|4@1+ (1,0) [0|15] "disk" Radio
+ SG_ Unknown_Byte_4 : 32|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_5 : 40|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_6 : 48|8@1+ (1,0) [0|255] "" Radio
+ SG_ Unknown_Byte_7 : 56|8@1+ (1,0) [0|255] "" Radio
+
+CM_ BO_ 54 "BSI ignition frame documented in CDCEmu src/can.cpp. Firmware default CAN bitrate is 125 kbit/s (Kconfig), but it is configurable.";
+CM_ SG_ 54 Economy_Mode "CDCEmu reads this bit and suppresses ignition while economy mode is active.";
+CM_ SG_ 54 Ignition_Mode_Raw "The firmware masks cmd[4] with 0x03: 0=OFF, 1=ON, 2=power saving, 3=ON first packet only. Bit 2 is included because the source comment shows a 3-bit field; firmware does not use it.";
+CM_ BO_ 305 "Radio-to-CD-changer command frame decoded by CDCEmu. Signal meanings follow src/can.cpp comments and cdc_command_t.";
+CM_ SG_ 305 Fast_Forward_Backward_Direction "Direction bit decoded but currently unused; related handling is commented out in CDCEmu.";
+CM_ SG_ 305 Intro_Mode "Decoded; contributes to CDCEmu's radio-playing state, while dedicated intro handling is commented out.";
+CM_ SG_ 305 Go_To_Start "CDCEmu resets its simulated elapsed track time; no external rewind action is generated.";
+CM_ SG_ 305 Next_Track "Triggers radio_next() and the configured track-next callback.";
+CM_ SG_ 305 Previous_Track "Triggers radio_previous() and the configured track-previous callback.";
+CM_ SG_ 305 Random_Mode "Decoded, but the random-mode handler is commented out in CDCEmu.";
+CM_ SG_ 305 Repeat_Mode "Decoded, but the repeat-mode handler is commented out in CDCEmu.";
+CM_ SG_ 305 Disk_Number_Command "Absolute requested disk number; CDCEmu updates its simulated disk and track state.";
+CM_ SG_ 305 Track_Number_Command "Absolute requested track number; CDCEmu compares it with the current track and invokes next/previous handling.";
+CM_ BO_ 354 "CDCEmu transmits this status frame every 100 ms while ignition is enabled.";
+CM_ SG_ 354 CDC_Source_Playing "CDCEmu places its radio-playing state in this bit.";
+CM_ BO_ 418 "CDCEmu transmits the configured track count; current source sets it to TRACK_MAX=99.";
+CM_ BO_ 482 "CDCEmu transmits current track number and simulated elapsed time. During switching it emits special marker values documented in src/can.cpp.";
+CM_ BO_ 416 "Mode status frame template is fixed to 0x92 0x00 in current CDCEmu; intro/random/repeat status bits are therefore not dynamically updated.";
+CM_ BO_ 1329 "Frame template is fixed to 09 00 00 00 00 00 00 00 in current CDCEmu; semantics otherwise undocumented.";
+CM_ BO_ 226 "Frame template is 00 00 00 00 00 03 33 33 with current disk number inserted in the high nibble of byte 3. Other semantics undocumented.";
+
+VAL_ 54 Ignition_Mode_Raw 0 "OFF" 1 "ON" 2 "Power saving" 3 "ON first packet only";

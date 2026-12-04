@@ -1,0 +1,302 @@
+# Installation sur HAOS
+
+## Navigation DBC depuis 0.5.2
+
+La liste des messages dispose de son propre défilement. La recherche accepte
+les noms de messages, les identifiants CAN hexadécimaux ou décimaux et les
+noms de signaux. Cliquer sur un résultat de signal ouvre son message et ce
+signal. Le compteur indique le nombre de messages trouvés. Sur mobile, la
+liste compacte se place au-dessus du détail. Un filtre qui masque le message
+ouvert conserve son détail ; le bouton de rappel permet de le retrouver.
+
+
+## DBC générées sur Android depuis 0.5.0
+
+Après mise à jour du backend, redémarrer l'application HAOS puis **redémarrer
+Home Assistant** pour charger la nouvelle route de l'intégration 0.4.0.
+Le relais reçoit désormais les DBC sur `/api/c4_vts/dbcs` et les transmet à
+`/api/v1/dbcs`. Aucun nouveau port ni nouveau jeton n'est nécessaire.
+
+La génération ou la restauration d'un profil véhicule PSA-RE sur Android place
+sa DBC dans une file durable. L'envoi utilise l'adresse HTTPS des trajets et le
+jeton C4 existants ; le chemin `/trips` devient automatiquement `/dbcs`. Les
+échecs restent en attente et sont réessayés avec la synchronisation périodique.
+Android n'acquitte l'envoi qu'après réception du bon identifiant et SHA-256.
+
+Dans **Dumps CAN**, recharger les données, ouvrir un dump puis sélectionner la
+référence reçue dans **DBC enregistrée active**. S'il n'existe qu'une référence
+compatible, le décodage la choisit automatiquement. Les noms de canaux
+Confort, Chargeur CD et LS.CONF sont compatibles ; un choix manuel existant
+reste conservé. Le dépôt PSA-RE n'est pas envoyé : seul le fichier DBC généré
+et sa provenance sont transmis.
+
+Un même fichier renvoyé ne crée pas de doublon, et ne remplace jamais les
+révisions éditées dans le viewer. La provenance du projet indique l'appareil
+Android et la révision PSA-RE ; les signaux restent au niveau de confiance
+« candidate ». L'enregistrement local et les générations restent possibles
+sans connexion réseau.
+
+## HTTPS habituel de Home Assistant — installation groupée depuis 0.2.0
+
+L'app contient maintenant l'intégration `C4 VTS Backend`. Laisser
+`install_integration: true` dans sa configuration. Au premier démarrage, elle
+copie ses fichiers gérés dans le dossier des intégrations personnalisées de HA,
+puis annonce sa présence au Supervisor. **Redémarrer Home Assistant une fois**
+si l'intégration n'est pas encore chargée. La découverte crée automatiquement
+une entrée unique dans **Paramètres → Appareils et services**.
+
+Si la découverte n'a pas terminé après le redémarrage, utiliser **Ajouter une
+intégration → C4 VTS Backend**, puis valider le formulaire sans champs. Ce secours
+vise le backend local ; aucune copie de fichier ni clé administrateur HA requise.
+
+Exemple d'URL de réception Android (remplacer le domaine par le vôtre) :
+
+`https://ha.example.org/api/c4_vts/trips`
+
+Elle utilise le HTTPS déjà en service, sans nouveau port ni modification de NPM.
+Android conserve son jeton C4, y compris `test` pour les essais explicitement
+demandés. Le relais transmet les POST de trajets et, depuis 0.3.0, les captures
+vers `/api/c4_vts/captures` : il ne publie pas les
+routes de lecture, export ou suppression du backend. L'interface de consultation
+reste accessible via Ingress dans HA.
+
+Le relais attend l'enregistrement avant un succès 200/201. Une panne backend,
+un faux accusé, une redirection ou une intégration déchargée produit une erreur,
+afin qu'Android garde le trajet en attente. Limites : 2 Mio par requête,
+64 Kio par réponse, 8 envois simultanés, 10 secondes de réception du corps et
+6 secondes d'attente backend après réception.
+
+L'app a accès en écriture au dossier de configuration HA uniquement pour installer
+et mettre à jour son intégration. Elle n'édite pas les YAML HA ou son stockage
+privé. Un marqueur d'empreintes identifie ses fichiers ; toute modification locale
+inattendue bloque leur écrasement. Les versions remplacées sont sauvegardées dans
+`/data/integration_backups/`. Une mise à jour des fichiers de l'intégration peut
+demander un nouveau redémarrage de HA ; l'app ne le déclenche jamais automatiquement.
+La désinstallation de l'app ne supprime pas automatiquement l'intégration : la
+retirer dans Appareils et services et supprimer ses fichiers gérés si souhaité.
+
+## Installation locale
+
+1. Copier **le dossier complet `c4_backend`** dans `/addons/` sur HAOS. Les fichiers
+   `config.yaml` et `Dockerfile` doivent donc être dans `/addons/c4_backend/`.
+   L'archive produite par `package.ps1` contient déjà ce dossier parent.
+2. Dans **Paramètres → Applications → Installer une application**, utiliser
+   **Rechercher des mises à jour** ou recharger le magasin si l'application locale
+   n'apparaît pas. Ouvrir **C4 VTS Backend** et choisir **Installer**.
+3. Dans sa configuration, définir `api_token` avec un secret aléatoire privé
+   d'au moins 32 caractères. Ne pas utiliser le jeton administrateur HA.
+   Pour en générer un sur une machine disposant de Python :
+   `python -c "import secrets; print(secrets.token_urlsafe(32))"`.
+   Le conserver dans un gestionnaire de mots de passe et le saisir aussi dans Android.
+   Pour les essais, la version 0.1.1 accepte aussi exactement `test`, à la demande
+   du propriétaire. Ne pas conserver ce jeton prévisible pour une API exposée à Internet.
+4. Laisser `mqtt_enabled: true` pour utiliser le Mosquitto HAOS. Ses identifiants
+   sont demandés au Supervisor ; aucun mot de passe MQTT à recopier dans le projet.
+5. Démarrer l'application, puis ouvrir son interface web. Saisir le jeton pour
+   consulter les données. Le jeton est conservé dans ce navigateur jusqu’au bouton
+   **Se déconnecter**. **Recharger les données** actualise les listes sans le redemander.
+
+Le backend écoute en HTTP sur son réseau interne, port **8099**. Aucun port de
+l'hôte n'est publié par défaut. L'interface Ingress seule ne constitue pas une
+URL d'API stable pour Android.
+
+## Save Android et décodage automatique (0.4.0)
+
+Dans le logger Android, **Sauvegarder et envoyer** fige les nouvelles entrées et
+lance leur envoi HTTPS immédiatement. La capture peut continuer. Chaque Save
+est transmis en blocs de 250 entrées avec une identité stable ; la file locale
+conserve les blocs tant que le serveur n’a pas confirmé leur enregistrement.
+Un réseau indisponible laisse le Save en attente et la synchronisation le reprend.
+L’export CSV reste disponible séparément.
+
+Les Save apparaissent directement dans **Dumps CAN**, avec l’appareil source et
+la progression de réception. Aucun import ni bouton de conversion nécessaire.
+**Recharger les données** actualise aussi le dump ouvert. Les blocs reçus avant
+une interruption sont conservés ; un rejeu ne crée pas un nouveau dump.
+
+Choisir un canal affiche son décodage avec la **DBC enregistrée active** pour
+ce canal. Si une seule base correspond exactement au bus, elle est choisie par
+défaut ; sinon utiliser le sélecteur. Les sauvegardes suivantes de la base sont
+prises en compte au rechargement. La révision utilisée est affichée. Les messages
+inconnus et les DLC incorrects restent visibles sans valeurs inventées.
+Le brouillon de l’éditeur reste réservé à l’aperçu d’expérimentation.
+
+Supprimer un Save reçu efface également les captures brutes qui le composent.
+La suppression reste mémorisée pour qu’un retry après perte d’accusé ne le recrée pas.
+
+## Éditeur DBC (0.3.0)
+
+Dans **DBC**, créer une base pour un bus logique, ou importer un fichier `.dbc`.
+Sélectionner un message puis un signal pour éditer son placement dans la grille
+de bits, son ordre Intel/Motorola, son signe, facteur, offset, unité, valeurs
+énumérées et multiplexage. Les noms suivent la syntaxe DBC. Une sauvegarde crée
+une révision immuable ; restaurer une version crée une nouvelle révision.
+L’export DBC conserve les attributs importés. L’archive JSON contient aussi les
+notes de source/confiance et l’historique.
+
+Dans **Dumps CAN**, importer un CSV exporté par Android ou un fichier candump
+classique après consentement au stockage brut. Les captures déjà synchronisées
+s’ouvrent aussi depuis **Trajets**. Choisir explicitement le canal ; un même ID
+sur deux canaux ou en standard/étendu reste distinct. Associer le dump à une
+révision pour retrouver la référence utilisée. L’aperçu applique le brouillon
+courant sans le sauvegarder et présente les erreurs de DLC/multiplexage.
+
+Limites : DBC 1 Mio / 1 000 messages, CAN classique 0–8 octets ; dumps 8 Mio /
+100 000 enregistrements / 32 canaux. CAN FD et RTR sont refusés explicitement.
+Les listes de trames et aperçus sont paginés, avec le total affiché.
+Le multiplexage à un niveau est pris en charge ; les sélecteurs imbriqués sont
+refusés avant construction des décodeurs.
+Les données simulées et les hypothèses de signaux ne constituent pas une
+validation sur véhicule. Aucune commande CAN n’est émise.
+
+Projets et révisions sont dans SQLite ; sources et trames normalisées des dumps
+dans `/data/editor/dumps/`. Les sauvegardes HA de l’app les incluent. La suppression
+d’un dump efface réellement ses fichiers ; si le stockage est verrouillé, elle
+reste en attente et reprend au redémarrage. Cette version inclut aussi les
+fichiers du relais de captures Android : l’intégration passe aussi en 0.3.0.
+Un redémarrage de Home Assistant charge la nouvelle route de réception.
+
+Toutes les routes `api/v1/editor/` restent privées dans Ingress, avec le jeton C4.
+Le relais HTTPS public des trajets reste inchangé.
+
+## Autre possibilité : accès HTTPS avec Nginx Proxy Manager
+
+Cette alternative n'est pas nécessaire avec l'intégration groupée décrite ci-dessus.
+
+Vérifier d'abord la configuration de l'instance : la présence de Nginx Proxy Manager
+ne prouve pas qu'il termine déjà le HTTPS de `ha.example.org`.
+
+Deux possibilités, à choisir selon le routage existant :
+
+- Hôte dédié, par exemple `canorama.example.org` **si son DNS et son certificat sont
+  configurés** : router vers l'adresse interne du backend et le port 8099.
+  Le nom Supervisor attendu pour une installation locale est
+  `local-c4-vts-backend` ; vérifier qu'il est résolu depuis Nginx Proxy Manager.
+- Route dédiée sur le domaine existant, par exemple `/c4/` : retirer ce préfixe
+  avant transmission au backend. Préserver les routes existantes de HA.
+
+Configurer TLS avec certificat valide et une limite de corps au moins égale à
+`2m`. Transmettre l'en-tête `Authorization` et ne pas activer de cache pour l'API.
+Le backend limite lui-même le corps à **2 Mio**, même sans Content-Length.
+Ne pas exposer directement le port HTTP sur Internet.
+
+Si le proxy ne peut pas résoudre le conteneur, un port hôte peut être configuré
+dans la section Réseau de l'application et ciblé depuis le réseau local. Cette
+option élargit l'accès réseau : ne l'activer qu'après vérification du routage et
+du pare-feu. Le jeton reste requis même en HTTP interne et via Ingress.
+
+## Réglage Android
+
+Dans **Réglages → Configurer la synchronisation HTTPS**, saisir :
+
+- le préfixe HTTPS de Home Assistant, par exemple `https://ha.example.org`, ou
+  `https://ha.example.org/c4` si le routage de l'intégration utilise ce préfixe ;
+- le jeton privé de cette application HAOS.
+
+Android construit les suffixes `/api/c4_vts/trips`, `/api/c4_vts/captures` et
+`/api/c4_vts/dbcs`. Ne pas saisir une route interne `/api/v1/` : elle appartient
+au backend, derrière le relais de l'intégration. L'ancienne adresse complète
+finissant par `/api/c4_vts/trips` reste acceptée.
+
+L'application Android envoie les trajets terminés en attente toutes les 30 secondes
+environ. Sans réseau ou en cas d'erreur, ils restent dans SQLite sur Android.
+Le backend déduplique par `(device_id, id)` même après redémarrage. Un rejeu identique
+répond 200 ; une création 201 ; un contenu différent pour le même identifiant 409.
+Android n'efface l'état « en attente » qu'après un code 2xx.
+
+**Les trajets actuels viennent du simulateur**, et sont publiés comme tels.
+Le champ `source: vehicle`, lorsqu'il sera envoyé par une future acquisition réelle,
+reste une déclaration de l'émetteur, pas une validation du décodage CAN.
+
+## API v1
+
+Toutes les routes `/api/` exigent `Authorization: Bearer <jeton>`. Il n'existe
+aucun contournement par les en-têtes Ingress. `/health` ne révèle que version/état,
+et `/` sert l'interface vide. Les réponses ne sont pas mises en cache.
+
+| Méthode | Route | Fonction |
+|---|---|---|
+| POST | `/api/v1/trips` | Recevoir un trajet Android |
+| GET | `/api/v1/trips?limit=100&offset=0` | Trajets, plus récents d'abord |
+| POST | `/api/v1/captures` | Statistiques CAN, échantillons facultatifs |
+| GET | `/api/v1/captures?limit=20&offset=0` | Captures paginées |
+| POST | `/api/v1/captures/{device_id}/{id}/annotations` | Annoter une capture |
+| GET | `/api/v1/export` | Toutes les données et annotations en JSON |
+| DELETE | `/api/v1/trips/{device_id}/{id}` | Supprimer un trajet |
+| DELETE | `/api/v1/captures/{device_id}/{id}` | Supprimer capture, fichier et annotations |
+
+Si un fichier est verrouillé ou inaccessible pendant une suppression, l'API
+répond **503** et conserve une intention de suppression durable. Réessayer la même
+requête après avoir rétabli l'accès au stockage ; le redémarrage tente aussi de
+terminer les suppressions interrompues. Les captures en cours de suppression ne
+sont plus proposées à la lecture/export, mais leurs fichiers peuvent encore être
+présents jusqu'à réussite. Un **204** confirme la suppression effective du fichier.
+
+Format Android accepté (timestamps Unix en **millisecondes**) :
+
+```json
+{"device_id":"radio-123","id":7,"started":1796166000000,"ended":1796169600000,"distance_km":50.0,"fuel_litres":3.5,"complete":true}
+```
+
+L'en-tête facultatif `Idempotency-Key` doit être exactement `device_id-id`, comme
+dans le client Android existant. Les identifiants d'appareil acceptent seulement
+lettres ASCII, chiffres, tirets et underscores, sur 1 à 64 caractères.
+Les champs inconnus, nombres négatifs/non finis et temps inversés sont rejetés.
+Distance, carburant et période estimée sont bornés à un milliard dans leur unité.
+Un résultat dérivé non représentable est signalé comme indisponible.
+
+Exemple de capture statistique :
+
+```json
+{"device_id":"radio-123","id":3,"started":1796166000000,"ended":1796169600000,"frames":[{"bus":"Confort","can_id":416,"extended":false,"dlc":4,"count":100,"period_ms":100.0}]}
+```
+
+CAN classique, au plus 10 000 statistiques par capture, DLC 0–8 ; identifiants
+11 bits ou 29 bits si `extended: true`. Pour ajouter `samples: ["01020304"]`,
+inclure explicitement `raw_consent: true` à la racine. Chaque échantillon doit
+contenir exactement DLC octets hexadécimaux ; 16 échantillons maximum par signature.
+Le consentement n'est jamais déduit de la présence des données.
+
+Annotation : `{"text":"Bouton volume observé","confidence":"candidate"}`.
+Les niveaux sont `observation`, `candidate`, `confirmed` ; ce sont des libellés
+manuels. Le backend ne déclare pas de correspondance CAN automatiquement.
+
+## Capteurs Home Assistant
+
+Activer l'intégration MQTT et sa découverte. Les capteurs du premier appareil
+apparaissent après son premier trajet reçu : distance, carburant, durée, vitesse
+moyenne, consommation, date de fin et **source** du dernier trajet.
+Ils décrivent le dernier trajet chronologique, pas la dernière requête reçue.
+Une consommation/vitesse moyenne incomplète ou sans distance/durée est indisponible.
+Les capteurs ne sont pas des compteurs kilométriques cumulés.
+
+Topics retained : `homeassistant/sensor/c4_vts_<appareil>/.../config`,
+`c4_vts/<appareil>/last_trip`, `c4_vts/backend/availability`.
+La disponibilité concerne le backend, **pas la présence du véhicule**.
+Republication toutes les 30 secondes et après reconnexion ; les trajets reçus
+restent stockés même si MQTT est en panne. Après suppression, l'état retained
+est recalculé au prochain cycle, et devient inconnu si aucun trajet ne reste.
+L'identifiant de l'appareil est conservé dans une petite table technique pour
+permettre cette remise à zéro. Les sauvegardes HA et l'historique déjà enregistré
+par Recorder ne sont pas effacés par l'API du backend.
+Si les identifiants ou l'adresse du broker changent, redémarrer le backend pour
+redemander sa configuration au Supervisor.
+
+## Sauvegarde et jeton
+
+Les données sont dans `/data/c4.sqlite3` et `/data/captures/*.json`, inclus dans
+les sauvegardes de l'application. `backup: cold` demande au Supervisor d'arrêter
+l'application pendant la sauvegarde pour assurer la cohérence fichiers/base.
+
+Changer `api_token`, enregistrer et redémarrer l'application révoque immédiatement
+l'ancien jeton après le redémarrage ; mettre aussi à jour Android. Ce backend
+personnel n'offre pas de comptes ou permissions par appareil. Aucune valeur de
+jeton ni d'identifiant MQTT n'est écrite dans les journaux applicatifs.
+
+## Périmètre de cette livraison
+
+Ni éditeur DBC, ni apprentissage statistique, ni transfert automatique CAN depuis
+Android. Les routes de captures permettent déjà une ingestion volontaire via API.
+Aucune commande CAN, aucun VIN/GPS/audio requis. La validation sur la voiture,
+la construction du conteneur sur HAOS et le test HTTPS distant restent nécessaires
+avant de considérer l'installation comme opérationnelle.

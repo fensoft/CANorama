@@ -1,0 +1,7 @@
+{
+  "title": "C4 VTS Backend",
+  "config": {
+    "step": {"user": {"title": "C4 VTS Backend", "description": "Connect the local C4 VTS add-on. Android upload URL: /api/c4_vts/trips. Use the same C4 bearer token as the backend."}},
+    "abort": {"already_configured": "C4 VTS Backend is already configured.", "invalid_discovery": "This discovery does not match the C4 VTS add-on."}
+  }
+}

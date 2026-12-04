@@ -1,0 +1,48 @@
+# Local toolchains and reverse-engineered vendor applications are not source releases.
+/tools/
+/android/reverse_ing/
+/testtmp*/
+# Unrelated legacy prototypes (including nested repositories) need a separate review.
+/tests/gbs-control-lite/
+/tests/test_zigbee/
+/zigbee.cpp
+# Superseded local image reference, not part of the public source package.
+/android/app/assets/car-reference.png
+
+# Generated builds, emulator/browser profiles, screenshots and caches.
+**/build/
+/esp/build-*/
+**/__pycache__/
+*.py[cod]
+.pytest_cache/
+.gradle/
+.idea/
+.vscode/
+local.properties
+*.log
+
+# Credentials, signing material and local user data. Never commit release keys.
+.env
+.env.*
+!.env.example
+*.keystore
+*.jks
+*.p12
+*.pfx
+*.dpapi
+*.pem
+*.key
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
+*.sqlite3
+*.sqlite3-*
+*.apk
+*.apk.idsig
+*.aab
+
+# Private working notes and research require a separate publication review.
+/docs/superpowers/
+/spec/*
+!/spec/*.dbc

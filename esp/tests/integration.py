@@ -1,0 +1,138 @@
+"""Real Windows TCP/HTTP integration; no dependencies, no attached hardware."""
+import base64, gzip, hashlib, http.client, io, json, os, socket, subprocess, tempfile, time, unittest
+from pathlib import Path
+ESP=Path(__file__).resolve().parents[1]
+DBC=b'VERSION "test"\nBO_ 54 BUTTON: 2 BSI\n SG_ VALUE : 0|8@1+ (1,0) [0|255] "" XXX\n'
+
+class Integration(unittest.TestCase):
+    def setUp(self):
+        self.tmp=tempfile.TemporaryDirectory(prefix='can-bridge-')
+        self.start()
+    def start(self):
+        self.proc=subprocess.Popen([str(ESP/'build-native/can-bridge.exe'),'--data',self.tmp.name,'--web','0','--tcp','0','--capacity','8','--bind','127.0.0.1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        line=self.proc.stdout.readline()
+        self.assertTrue(line, self.proc.stderr.read() if self.proc.poll() is not None else 'No startup line')
+        self.ports=json.loads(line)
+    def stop(self):
+        self.proc.terminate();self.proc.communicate(timeout=10)
+    def tearDown(self):
+        self.stop();self.tmp.cleanup()
+    def http(self,method,path,body=None,headers=None):
+        conn=http.client.HTTPConnection('127.0.0.1',self.ports['http'],timeout=5)
+        if body is not None and not isinstance(body,bytes):body=json.dumps(body).encode()
+        conn.request(method,path,body,headers or {})
+        r=conn.getresponse();data=r.read();result=(r.status,data,dict(r.getheaders()));conn.close();return result
+    def getjson(self,path):
+        code,data,_=self.http('GET',path);self.assertEqual(code,200,data);return json.loads(data)
+    def connect(self,after='0',boot=''):
+        s=socket.create_connection(('127.0.0.1',self.ports['tcp']),timeout=5)
+        f=s.makefile('rwb',buffering=0)
+        f.write((json.dumps(dict(type='hello',version=1,boot=boot,after=after))+'\n').encode())
+        hello=json.loads(f.readline());self.assertEqual(hello['type'],'hello');return s,f,hello
+    def test_ring_backlog_dates_gap_and_keys(self):
+        for n in range(12):
+            code,_,_=self.http('POST','/api/send',dict(bus='Confort',id=54,extended=False,dlc=2,data=f'{n:02X}AB'))
+            self.assertEqual(code,200)
+        s,f,h=self.connect();self.assertEqual(h['oldest'],'5');self.assertEqual(h['lost'],'4')
+        frames=[]
+        while True:
+            msg=json.loads(f.readline())
+            if msg['type']=='ready':break
+            if msg['type']=='can':frames.append(msg)
+        self.assertEqual([x['seq'] for x in frames],list(map(str,range(5,13))))
+        self.assertTrue(all(x['historical'] for x in frames))
+        self.assertTrue(all(int(h['clock_us'])>=int(x['timestamp_us']) for x in frames))
+        f.write(b'{"type":"received","seq":"12"}\n{"type":"keys","rid":"k","value":15}\n')
+        self.assertEqual(json.loads(f.readline())['value'],15)
+        f.close();s.close()
+        for _ in range(30):
+            if self.getjson('/api/status')['keys']==0:break
+            time.sleep(.02)
+        self.assertEqual(self.getjson('/api/status')['keys'],0)
+        s,f,h2=self.connect('12',h['boot']);self.assertEqual(json.loads(f.readline())['type'],'ready');f.close();s.close()
+    def test_dbc_gzip_hash_transfer_integrity_and_restart(self):
+        zipped=gzip.compress(DBC,mtime=123);digest=hashlib.sha256(DBC).hexdigest()
+        code,data,_=self.http('POST','/api/dbc',zipped,{'X-DBC-Hash':digest,'X-DBC-Size':str(len(DBC))})
+        self.assertEqual(code,200,data)
+        s,f,h=self.connect();self.assertEqual(h['dbc']['hash'],digest)
+        while json.loads(f.readline())['type']!='ready':pass
+        f.write(b'{"type":"dbc_get","rid":"get","offset":0,"length":768}\n')
+        chunk=json.loads(f.readline());self.assertEqual(base64.b64decode(chunk['data']),zipped)
+        f.write((json.dumps(dict(type='dbc_begin',rid='b',hash='0'*64,size=len(DBC),compressed=len(zipped)))+'\n').encode());self.assertEqual(json.loads(f.readline())['type'],'ack')
+        f.write((json.dumps(dict(type='dbc_chunk',rid='c',offset=0,data=base64.b64encode(zipped[:10]).decode()))+'\n').encode());self.assertEqual(json.loads(f.readline())['offset'],10)
+        f.close();s.close();time.sleep(.05)
+        self.assertEqual(self.getjson('/api/status')['dbc']['hash'],digest)
+        corrupted=zipped[:-8]+b'\0'*8
+        self.assertEqual(self.http('POST','/api/dbc',corrupted,{'X-DBC-Hash':digest,'X-DBC-Size':str(len(DBC))})[0],400)
+        self.assertEqual(self.http('POST','/api/dbc',zipped,{'X-DBC-Hash':'0'*64,'X-DBC-Size':str(len(DBC))})[0],400)
+        code,data,_=self.http('GET','/api/dbc');self.assertEqual(code,200);self.assertEqual(data,zipped)
+        self.stop();self.start();self.assertEqual(self.getjson('/api/status')['dbc']['hash'],digest)
+    def test_presets_atomic_restart_and_periodic_stop(self):
+        models=[dict(name='Button',bus='Chargeur CD',id=688,extended=False,dlc=4,data='10000000')]
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        persisted=json.loads((Path(self.tmp.name)/'presets.json').read_text(encoding='utf-8'))
+        self.assertEqual(persisted.get('version') if isinstance(persisted,dict) else None,1)
+        self.assertEqual(self.http('POST','/api/presets',[dict(name='bad')])[0],400)
+        self.assertEqual(self.getjson('/api/presets'),models)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,period_ms=20))[0],200)
+        time.sleep(.09);self.assertGreater(int(self.getjson('/api/status')['latest']),1)
+        self.http('POST','/api/replay',dict(stop=True));n=self.getjson('/api/status')['latest'];time.sleep(.06);self.assertEqual(self.getjson('/api/status')['latest'],n)
+        self.stop();self.start();self.assertEqual(self.getjson('/api/presets'),models);self.assertFalse(self.getjson('/api/status')['periodic'])
+    def test_fragmentation_invalid_frames_and_oversize(self):
+        s,f,h=self.connect()
+        while json.loads(f.readline())['type']!='ready':pass
+        f.write(b'{"type":"pi');f.write(b'ng","rid":"p"}\n')
+        self.assertEqual(json.loads(f.readline())['type'],'pong')
+        f.write(b'x'*2100+b'\n{"type":"ping","rid":"p2"}\n')
+        msg=json.loads(f.readline())
+        if msg['type']=='error':msg=json.loads(f.readline())
+        self.assertEqual(msg['type'],'pong')
+        self.assertEqual(self.http('POST','/api/keys',dict(value=True))[0],400)
+        f.close();s.close()
+    def test_failed_storage_does_not_replace_active_presets(self):
+        original=self.getjson('/api/presets')
+        (Path(self.tmp.name)/'presets.json.tmp').mkdir()
+        model=[dict(name='valid',bus='Confort',id=1,extended=False,dlc=0,data='')]
+        self.assertEqual(self.http('POST','/api/presets',model)[0],500)
+        self.assertEqual(self.getjson('/api/presets'),original)
+    def test_failed_manifest_same_content_different_gzip_preserves_old_archive(self):
+        zipped=gzip.compress(DBC,mtime=1);digest=hashlib.sha256(DBC).hexdigest()
+        headers={'X-DBC-Hash':digest,'X-DBC-Size':str(len(DBC))}
+        self.assertEqual(self.http('POST','/api/dbc',zipped,headers)[0],200)
+        (Path(self.tmp.name)/'dbc.json.tmp').mkdir()
+        out=io.BytesIO()
+        with gzip.GzipFile(filename='long-name.dbc',fileobj=out,mode='wb',mtime=2) as f:f.write(DBC)
+        different=out.getvalue();self.assertNotEqual(len(zipped),len(different))
+        self.assertNotEqual(self.http('POST','/api/dbc',different,headers)[0],200)
+        self.assertEqual(self.http('GET','/api/dbc')[1],zipped)
+        self.stop();self.start();self.assertEqual(self.getjson('/api/status')['dbc']['hash'],digest)
+    def test_unknown_storage_version_is_reported_without_rewrite(self):
+        self.stop()
+        unknown='{"version":99,"presets":[]}'
+        (Path(self.tmp.name)/'presets.json').write_text(unknown,encoding='utf-8')
+        self.start();self.assertTrue(self.getjson('/api/status')['storage_error'])
+        self.assertEqual((Path(self.tmp.name)/'presets.json').read_text(encoding='utf-8'),unknown)
+
+    def test_controlled_periodic_random_runs_on_source_and_stops(self):
+        preset=dict(name='controlled',bus='Confort',id=42,extended=False,dlc=2,data='64A5',signal='Wanted',dbc_hash='a'*64)
+        self.assertEqual(self.http('POST','/api/presets',[preset])[0],200)
+        bounds=dict(bits=list(range(8)),signed=False,min='90',max='110')
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,period_ms=20,variations=[bounds]))[0],200)
+        time.sleep(.25)
+        self.assertTrue(self.getjson('/api/status')['periodic_random'])
+        frames=self.getjson('/api/frames?after=0&limit=8')['frames']
+        self.assertGreaterEqual(len(frames),3)
+        values=[int(f['data'][:2],16) for f in frames]
+        self.assertTrue(all(90<=v<=110 for v in values))
+        self.assertGreater(len(set(values)),1)
+        self.assertTrue(all(f['data'][2:]=='A5' for f in frames))
+        self.assertEqual(self.http('POST','/api/replay',dict(stop=True))[0],200)
+        last=self.getjson('/api/status')['latest'];time.sleep(.07)
+        self.assertEqual(self.getjson('/api/status')['latest'],last)
+        self.stop();self.start()
+        self.assertFalse(self.getjson('/api/status')['periodic'])
+        self.assertEqual(self.getjson('/api/presets')[0]['data'],'64A5')
+        self.assertEqual(self.getjson('/api/presets')[0]['signal'],'Wanted')
+        self.assertEqual(self.getjson('/api/presets')[0]['dbc_hash'],'a'*64)
+
+if __name__=='__main__':unittest.main(verbosity=2)

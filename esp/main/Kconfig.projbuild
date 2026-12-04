@@ -1,0 +1,24 @@
+menu "CAN bridge"
+    config CAN_WIFI_SSID
+        string "Wi-Fi access point SSID"
+        default "RT3-CAN"
+    config CAN_WIFI_PASSWORD
+        string "Wi-Fi AP password (8+ characters; empty for open network)"
+        default "rt3-can-setup"
+    config CAN_KEY_GPIO0
+        int "KEY mask bit 0 GPIO (-1 disables outputs)"
+        range -1 28
+        default -1
+    config CAN_KEY_GPIO1
+        int "KEY mask bit 1 GPIO"
+        range -1 28
+        default -1
+    config CAN_KEY_GPIO2
+        int "KEY mask bit 2 GPIO"
+        range -1 28
+        default -1
+    config CAN_KEY_GPIO3
+        int "KEY mask bit 3 GPIO"
+        range -1 28
+        default -1
+endmenu

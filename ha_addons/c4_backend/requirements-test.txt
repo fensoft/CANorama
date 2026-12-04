@@ -1,0 +1,7 @@
+-r requirements.lock
+httpx==0.29.0
+httpx2==2.17.0
+pytest==9.2.0
+pyyaml==6.0.4
+aiohttp==3.14.5
+pytest-asyncio==1.5.0

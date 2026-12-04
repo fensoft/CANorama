@@ -1,0 +1,9 @@
+* text=auto eol=lf
+# Preserve fingerprints of pinned reference data and binary dependencies.
+*.dbc -text -whitespace
+*.zip binary
+*.jar binary
+*.png binary
+*.pdf binary
+# Keep upstream vendored sources verbatim rather than rewriting their formatting.
+esp/third_party/** -whitespace

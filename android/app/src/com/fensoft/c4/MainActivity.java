@@ -1,0 +1,422 @@
+package com.fensoft.c4;
+
+import android.app.Activity;
+import android.os.Bundle;
+import android.app.AlertDialog;
+import android.os.Handler;
+import android.graphics.Color;
+import android.view.View;
+import android.widget.*;
+
+
+
+import org.json.JSONObject;
+import java.io.*;
+import java.net.*;
+
+import java.util.*;
+import java.util.concurrent.*;
+
+public class MainActivity extends Activity implements VehicleDbc.Listener {
+    @Override public void onDbcChanged(){showScreen();}
+    @Override public void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); applyFullscreen();
+        android.content.Intent service = new android.content.Intent(this, SimulationService.class);
+        if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
+        vehicleStore=new VehicleStore(this);
+        loadData();
+        settingsState.category=getPreferences(MODE_PRIVATE).getString("settings_category","can");
+        settingsState.restore(saved);
+        if(saved!=null&&"Réglages".equals(saved.getString("settings.screen")))page="Réglages";
+        vehicleDbc=VehicleDbc.getInstance(this);
+        showScreen();
+        vehicleDbc.restore(this,()->showScreen());
+        handler.post(tick);
+        updater=new AppUpdater(this);handler.post(()->updater.check(false));
+        if(!getPreferences(MODE_PRIVATE).getBoolean("home_prompt_shown",false)){getPreferences(MODE_PRIVATE).edit().putBoolean("home_prompt_shown",true).apply();new AlertDialog.Builder(this).setTitle("Écran d’accueil par défaut").setMessage("Utiliser CANorama comme écran d’accueil de l’autoradio ? Android vous proposera de choisir l’application par défaut.").setNegativeButton("Plus tard",null).setPositiveButton("Choisir",(dialog,which)->openHomeSettings()).show();}
+    }
+    private void openHomeSettings(){try{if(android.os.Build.VERSION.SDK_INT>=29){android.app.role.RoleManager roles=(android.app.role.RoleManager)getSystemService(ROLE_SERVICE);if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)){if(roles.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)){Toast.makeText(this,"CANorama est déjà l’écran d’accueil",Toast.LENGTH_SHORT).show();return;}startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME),1001);return;}}startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS));}catch(RuntimeException e){Toast.makeText(this,"Ouvrez les paramètres Android pour choisir l’écran d’accueil",Toast.LENGTH_LONG).show();}}
+    private void applyFullscreen(){getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_LAYOUT_STABLE | View.SYSTEM_UI_FLAG_LAYOUT_FULLSCREEN | View.SYSTEM_UI_FLAG_LAYOUT_HIDE_NAVIGATION);}
+    @Override public void onWindowFocusChanged(boolean hasFocus){super.onWindowFocusChanged(hasFocus);if(hasFocus)applyFullscreen();}
+    private final Handler handler = new Handler();
+    private String page = "Trajet", bus = "Confort";
+    private boolean capture = false, paused = false;
+    private static volatile boolean savingCapture;
+    private static volatile boolean mutatingCaptures;
+    private TextView captureStatus;
+    private String pausedLog = "";
+    private long tripStart = 0, lastTick = System.currentTimeMillis(), tripRecordId = 0;
+    private VehicleStore vehicleStore; private VehicleDbc vehicleDbc; private boolean tripDataComplete=true;
+    private double distance = 0, litres = 0;
+    private final ArrayList<String> frames = new ArrayList<>(), markers = new ArrayList<>(), definitions = new ArrayList<>(), mappings = new ArrayList<>(), trips = new ArrayList<>();
+    private LinearLayout body;
+    private LinearLayout screenRoot;
+    private View shortcutView;
+    private String renderedShortcuts="";
+    private SettingsPanel settingsPanel;
+    private final SettingsPanel.State settingsState=new SettingsPanel.State();
+    private TextView trash;
+    private final ArrayList<String> shortcuts=new ArrayList<>();
+    private final Set<String> expandedAssociations=new HashSet<>();
+    private TextView live,tripDuration,tripDistance,tripClimate;
+    private GaugeView speedGauge,rpmGauge,tempGauge,consumptionGauge;
+    private final ArrayList<Sample> history=new ArrayList<>();
+    private String lastButton = "", output = "ouverte";
+    private AppUpdater updater;
+    private boolean refreshLearningOnResume;
+    private SignalLearningScreen learningScreen;
+    private final Runnable tick = new Runnable() { public void run() {
+        long now=System.currentTimeMillis(); double seconds=Math.min((now-lastTick)/1000.0,5); lastTick=now;
+        JSONObject s=snapshot();
+        tripStart=s.optLong("tripStarted",0);distance=s.optDouble("tripDistance",0);litres=s.optDouble("tripLitres",0);
+        history.add(new Sample(now,s.optDouble("speed",Double.NaN),s.optDouble("rpm",Double.NaN),s.optDouble("temp",Double.NaN),s.has("averageFuel")?s.optDouble("averageFuel",Double.NaN):s.has("speed")&&s.has("fuel")&&tripStart>0&&distance>0?litres/distance*100:Double.NaN));while(!history.isEmpty()&&history.get(0).time<now-300000)history.remove(0);
+        String button=s.optString("button");
+        if(!button.equals(lastButton)) { output="ouverte"; if(!button.isEmpty()) for(String m:mappings) if(m.toLowerCase(Locale.ROOT).startsWith(button.toLowerCase(Locale.ROOT)+" →")) { output=m; break; } lastButton=button; }
+        refreshLive(s,now); handler.postDelayed(this,1000);
+    }};
+    private JSONObject snapshot() { return SimulationService.snapshot(); }
+    private void loadData() {
+        android.content.SharedPreferences p=getPreferences(MODE_PRIVATE);
+        readList(p,"shortcuts",shortcuts);for(int i=shortcuts.size()-1;i>=0;i--)try{if("DBC".equals(new JSONObject(shortcuts.get(i)).optString("page")))shortcuts.remove(i);}catch(Exception ignored){}if(!p.getBoolean("internal_shortcuts_added",false)){for(int i=internalPages.length-1;i>=0;i--)shortcuts.add(0,internalItem(internalPages[i]));p.edit().putBoolean("internal_shortcuts_added",true).apply();}p.edit().remove("reminders").apply();if(!p.getBoolean("history_shortcut_added",false)){shortcuts.add(internalItem("Historique"));p.edit().putBoolean("history_shortcut_added",true).apply();}readList(p,"definitions",definitions);readList(p,"mappings",mappings);readList(p,"trips",trips);if(!p.getBoolean("cvbs_shortcut_added",false)){shortcuts.add(internalItem("CVBS"));p.edit().putBoolean("cvbs_shortcut_added",true).apply();}persist();
+    }
+    private void readList(android.content.SharedPreferences p,String key,ArrayList<String> target){try{org.json.JSONArray a=new org.json.JSONArray(p.getString(key,"[]"));for(int i=0;i<a.length();i++){String entry=a.getString(i);if(key.equals("shortcuts"))try{JSONObject item=new JSONObject(entry);if(item.optString("page").equals("Apprentissage")||item.optString("page").equals("Association")){item.put("page","Association");item.put("label","Association");entry=item.toString();}}catch(Exception ignored){}target.add(entry);}}catch(Exception ignored){}}
+    private void persist(){getPreferences(MODE_PRIVATE).edit().putString("shortcuts",new org.json.JSONArray(shortcuts).toString()).putString("definitions",new org.json.JSONArray(definitions).toString()).putString("mappings",new org.json.JSONArray(mappings).toString()).putString("trips",new org.json.JSONArray(trips).toString()).apply();}
+    private TextView text(String value,int size){TextView t=new TextView(this);t.setText(value);t.setTextColor(Color.rgb(230,244,244));t.setTextSize(size * 1.5f);t.setPadding(12,10,12,10);return t;}
+    private LinearLayout metricColumn(LinearLayout row){LinearLayout column=new LinearLayout(this);column.setOrientation(LinearLayout.VERTICAL);row.addView(column,new LinearLayout.LayoutParams(0,LinearLayout.LayoutParams.WRAP_CONTENT,1));return column;}
+    private TextView metric(LinearLayout parent,String name){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(16,8,16,8);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(surfaceColor(Color.rgb(21,35,44)));bg.setCornerRadius(15);card.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(5,5,5,5);parent.addView(card,lp);TextView label=text(name,12);label.setTextColor(Color.rgb(153,181,187));card.addView(label);TextView value=text("—",26);value.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(value);return value;}
+    private static class Sample {final long time;final double[] values;Sample(long time,double speed,double rpm,double temp,double consumption){this.time=time;values=new double[]{speed,rpm,temp,consumption};}}
+    private GaugeView addGauge(LinearLayout row,String title,String unit,int metric){GaugeView gauge=new GaugeView(title,unit,metric);int tileSize=Math.max(180,(int)(((getResources().getDisplayMetrics().widthPixels-80)/4)*0.85f));LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,tileSize,1);p.setMargins(6,5,6,5);row.addView(gauge,p);return gauge;}
+    private static String twoSignificantDigits(double value){
+        if(Double.isNaN(value)||Double.isInfinite(value))return "—";
+        java.math.BigDecimal rounded=java.math.BigDecimal.valueOf(value).round(new java.math.MathContext(2,java.math.RoundingMode.HALF_UP)).stripTrailingZeros();
+        return rounded.toPlainString().replace('.', ',');
+    }
+    private class GaugeView extends View {
+        final String title,unit;final int metric;final android.graphics.Paint p=new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        GaugeView(String title,String unit,int metric){super(MainActivity.this);this.title=title;this.unit=unit;this.metric=metric;setBackground(rounded(Color.rgb(21,35,44),16));setContentDescription(title);}
+        protected void onDraw(android.graphics.Canvas c){super.onDraw(c);float w=getWidth(),h=getHeight();long now=System.currentTimeMillis();double max=0,current=Double.NaN;for(Sample sample:history){if(sample.time>=now-300000&&!Double.isNaN(sample.values[metric]))max=Math.max(max,sample.values[metric]);}if(!history.isEmpty())current=history.get(history.size()-1).values[metric];double ceiling=max<=0?1:Math.ceil(max/(Math.pow(10,Math.floor(Math.log10(max)))/2))*(Math.pow(10,Math.floor(Math.log10(max)))/2);float left=14,right=w-14,top=124,bottom=h-14;
+            p.setStyle(android.graphics.Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(Color.argb(55,145,185,185));c.drawRect(left,top,right,bottom,p);c.drawLine(left,(top+bottom)/2,right,(top+bottom)/2,p);p.setStrokeWidth(3);p.setColor(Color.rgb(100,218,188));android.graphics.Path line=new android.graphics.Path();boolean active=false;for(Sample sample:history){if(sample.time<now-300000||Double.isNaN(sample.values[metric])){active=false;continue;}float x=left+(right-left)*(sample.time-(now-300000))/300000f;float y=bottom-(float)(Math.max(0,sample.values[metric])/ceiling)*(bottom-top);if(!active){line.moveTo(x,y);active=true;}else line.lineTo(x,y);}c.drawPath(line,p);
+            p.setStyle(android.graphics.Paint.Style.FILL);p.setColor(Color.rgb(149,180,185));p.setTextSize(24);c.drawText(title,20,29,p);
+            p.setColor(Color.rgb(230,245,243));p.setTypeface(android.graphics.Typeface.create("sans-serif-medium",0));p.setTextSize(54);String value=Double.isNaN(current)?"—":metric==0?java.math.BigDecimal.valueOf(current).round(new java.math.MathContext(3,java.math.RoundingMode.HALF_UP)).stripTrailingZeros().toPlainString().replace('.', ','):metric==3?String.format(Locale.FRANCE,"%.1f",current):twoSignificantDigits(current);if(p.measureText(value)>w*0.52f)p.setTextSize(54*(w*0.52f)/p.measureText(value));c.drawText(value,20,90,p);float valueWidth=p.measureText(value);p.setTextSize(24);p.setColor(Color.rgb(160,190,192));if(p.measureText(unit)>w-46-valueWidth)p.setTextSize(Math.max(12,24*(w-46-valueWidth)/p.measureText(unit)));c.drawText(unit,26+valueWidth,90,p);p.setTextSize(14);p.setColor(Color.rgb(149,180,185));c.drawText("MAX "+twoSignificantDigits(ceiling),26+valueWidth,61,p);p.setTypeface(android.graphics.Typeface.DEFAULT);
+            float barLeft=20,barRight=w-20,barY=103;p.setColor(Color.rgb(47,65,69));c.drawRoundRect(barLeft,barY,barRight,barY+8,4,4,p);if(!Double.isNaN(current)){p.setColor(Color.rgb(100,218,188));c.drawRoundRect(barLeft,barY,barLeft+(barRight-barLeft)*(float)Math.max(0,Math.min(1,current/ceiling)),barY+8,4,4,p);}
+        }
+    }
+    private TextView summaryCard(LinearLayout row,String label){
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(14,7,14,7);card.setBackground(rounded(Color.rgb(23,39,47),12));
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(5,2,5,7);row.addView(card,params);
+        TextView caption=new TextView(this);caption.setText(label);caption.setTextSize(15);caption.setTextColor(Color.rgb(145,182,183));caption.setSingleLine(true);card.addView(caption);
+        TextView value=new TextView(this);value.setTextSize(24);value.setTextColor(Color.rgb(231,246,242));value.setTypeface(null,android.graphics.Typeface.BOLD);value.setSingleLine(true);value.setEllipsize(android.text.TextUtils.TruncateAt.END);card.addView(value);return value;
+    }
+    private void title(String value){TextView t=text(value,22);t.setTextColor(Color.rgb(114,227,205));body.addView(t);}
+    private Button button(String label, Runnable action){Button b=new Button(this);b.setText(label);b.setTextSize(b.getTextSize() / getResources().getDisplayMetrics().scaledDensity * 1.5f);if(b.getBackground()!=null)b.getBackground().mutate().setAlpha(210);b.setOnClickListener(v->action.run());return b;}
+    private void action(String label,Runnable action){body.addView(button(label,action));}
+    private void showScreen(){
+        if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.getParent()!=null){
+            screenRoot.setBackground(DashboardBackgrounds.drawable(this,selectedBackground()));
+            refreshShortcutBar();
+            settingsPanel.refresh();refreshLive(snapshot(),System.currentTimeMillis());return;
+        }
+        if(settingsPanel!=null)settingsPanel.remember();
+        settingsPanel=null;
+        if(!page.equals("Apprendre"))closeSignalLearning();
+        LinearLayout root=new LinearLayout(this);root.setOrientation(LinearLayout.VERTICAL);root.setBackground(DashboardBackgrounds.drawable(this,selectedBackground()));
+        screenRoot=root;
+
+        trash=text("🗑  Déposer ici pour supprimer",17);trash.setGravity(android.view.Gravity.CENTER);trash.setTextColor(Color.WHITE);trash.setBackground(rounded(Color.rgb(132,49,54),12));trash.setVisibility(View.GONE);root.addView(trash,new LinearLayout.LayoutParams(-1,58));trash.setOnDragListener((v,event)->{switch(event.getAction()){case android.view.DragEvent.ACTION_DRAG_STARTED:return event.getLocalState() instanceof String;case android.view.DragEvent.ACTION_DROP:String item=(String)event.getLocalState();boolean removed=shortcuts.remove(item);if(removed)persist();return removed;case android.view.DragEvent.ACTION_DRAG_ENDED:trash.setVisibility(View.GONE);showScreen();return true;default:return true;}});
+        ScrollView scroll=new ScrollView(this);body=new LinearLayout(this);body.setOrientation(LinearLayout.VERTICAL);body.setPadding(16,8,16,12);if(page.equals("Apprendre")||page.equals("Réglages")){if(page.equals("Réglages"))body.setPadding(0,0,0,0);root.addView(body,new LinearLayout.LayoutParams(-1,0,1));}else{scroll.addView(body);root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));}root.addView(bindShortcutBar());setContentView(root);
+        live=null;
+        switch(page){
+            case "Trajet":
+                LinearLayout dashboard=new LinearLayout(this);dashboard.setOrientation(LinearLayout.VERTICAL);dashboard.setPadding(12,2,12,4);body.addView(dashboard);
+                LinearLayout summary=new LinearLayout(this);summary.setGravity(android.view.Gravity.CENTER_VERTICAL);dashboard.addView(summary);live=summaryCard(summary,"TRAJET");tripDuration=summaryCard(summary,"DURÉE");tripDistance=summaryCard(summary,"DISTANCE");tripClimate=summaryCard(summary,"CLIMATISATION");
+                LinearLayout gauges=new LinearLayout(this);dashboard.addView(gauges);speedGauge=addGauge(gauges,"VITESSE","km/h",0);rpmGauge=addGauge(gauges,"RÉGIME","tr/min",1);tempGauge=addGauge(gauges,"TEMP. MOTEUR","°C",2);consumptionGauge=addGauge(gauges,"CONSO. MOY.","L/100 km",3);break;
+            case "Entretien": buildObdDiagnostics();break;
+            case "Historique": buildTripHistory();break;
+            case "CAN logger": buildCanLogger();break;
+            case "Association": buildAssociations();break;
+            case "Apprendre": if(learningScreen!=null)learningScreen.attach(body);break;
+
+            case "CVBS": title("Entrée CVBS");action("Afficher la vidéo",()->startActivity(new android.content.Intent(this,CvbsActivity.class)));break;
+            case "Mesures": title("Mesures instantanées");live=text("",22);body.addView(live);break;
+            case "Réglages": buildSettings();break;
+        }
+        refreshLive(snapshot(),System.currentTimeMillis());
+    }
+    private void buildObdDiagnostics(){
+        TextView heading=new TextView(this);heading.setText("État moteur · signal associé");heading.setTextSize(24);heading.setTextColor(Color.rgb(114,227,205));heading.setPadding(12,10,12,16);body.addView(heading);
+        live=new TextView(this);live.setTextSize(19);live.setTextColor(Color.rgb(240,247,247));live.setLineSpacing(8,1.1f);live.setPadding(20,18,20,18);
+        android.graphics.drawable.GradientDrawable panel=rounded(Color.rgb(15,26,33),12);panel.setColor(Color.argb(230,15,26,33));live.setBackground(panel);
+        LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.setMargins(12,0,12,8);body.addView(live,params);
+    }
+    private View bindShortcutBar(){shortcutView=shortcutBar();renderedShortcuts=shortcuts.toString();return shortcutView;}
+    private void refreshShortcutBar(){
+        if(shortcutView==null||renderedShortcuts.equals(shortcuts.toString()))return;
+        View previous=shortcutView;int index=screenRoot.indexOfChild(previous);if(index<0)return;
+        int offset=previous instanceof HorizontalScrollView?((HorizontalScrollView)previous).getScrollX():0;
+        android.view.ViewGroup.LayoutParams params=previous.getLayoutParams();
+        View replacement=bindShortcutBar();screenRoot.removeView(previous);screenRoot.addView(replacement,index,params);
+        replacement.post(()->{if(shortcutView==replacement&&replacement instanceof HorizontalScrollView)((HorizontalScrollView)replacement).scrollTo(offset,0);});
+    }
+    private LinearLayout settingsCard(LinearLayout parent,String heading,String description) {
+        LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
+        int pad=SettingsUi.dp(this,18);card.setPadding(pad,pad,pad,pad);card.setBackground(SettingsUi.surface(this,Color.argb(225,21,35,44),12));
+        parent.addView(card,new LinearLayout.LayoutParams(-1,-2));
+        TextView title=SettingsUi.label(this,heading,24,SettingsUi.ACCENT);title.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(title);
+        if(!description.isEmpty()){TextView detail=SettingsUi.label(this,description,15,SettingsUi.MUTED);detail.setPadding(0,SettingsUi.dp(this,7),0,SettingsUi.dp(this,14));detail.setLineSpacing(SettingsUi.dp(this,2),1f);card.addView(detail);}return card;
+    }
+    private void settingsAction(LinearLayout card,String label,Runnable task){SettingsUi.action(this,card,label,task);}
+    private void buildSettings(){
+        settingsPanel=new SettingsPanel(this,settingsState,this::renderSettingsCategory);
+        body.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));
+    }
+    private void renderSettingsCategory(String category,LinearLayout parent){
+        live=null;
+        switch(category){
+            case "can":{
+                LinearLayout can=settingsCard(parent,"Liaison CAN","Connecter l’autoradio à l’ESP en USB ou au simulateur Windows par IP.");
+                if(SimulationService.canBridge!=null){SimulationService.canBridge.settings(this,can,()->showScreen());live=(TextView)can.findViewWithTag(SettingsUi.STATUS_TAG);}
+                else SettingsUi.status(this,can,"Démarrage du service CAN…");
+                break;
+            }
+            case "vehicle":{
+                LinearLayout vehicle=settingsCard(parent,"Véhicule et DBC","Choisir la référence utilisée pour interpréter les trames CAN.");
+                vehicleDbc.settings(this,vehicle,()->showScreen());live=(TextView)vehicle.findViewWithTag(SettingsUi.STATUS_TAG);break;
+            }
+            case "appearance":{
+                LinearLayout appearance=settingsCard(parent,"Apparence","Personnaliser le fond de l’application.");
+                settingsAction(appearance,"Changer le fond · "+DashboardBackgrounds.NAMES[selectedBackground()],()->chooseBackground());break;
+            }
+            case "sync":{
+                LinearLayout connection=settingsCard(parent,"Synchronisation","Envoyer les captures, trajets et références DBC vers votre serveur.");
+                settingsAction(connection,"Configurer le serveur HTTPS",()->configureSync());break;
+            }
+            case "permissions":{
+                LinearLayout display=settingsCard(parent,"Autorisations","Accès Android nécessaires aux fonctions de l’autoradio.");
+                settingsAction(display,"Choisir l’écran d’accueil par défaut",()->openHomeSettings());
+                settingsAction(display,"Luminosité · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.System.canWrite(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Réglage autorisé",Toast.LENGTH_SHORT).show();});
+                settingsAction(display,"Superposition · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.canDrawOverlays(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.canDrawOverlays(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Superposition autorisée",Toast.LENGTH_SHORT).show();});break;
+            }
+            case "applications":{
+                LinearLayout applications=settingsCard(parent,"Applications","Gérer les applications de l’autoradio.");
+                settingsAction(applications,"Vérifier les mises à jour de CANorama",()->updater.check(true));
+                settingsAction(applications,"Arrêter Zlink",()->{try{getPackageManager().getApplicationInfo("com.zjinnova.zlink",0);android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);manager.killBackgroundProcesses("com.zjinnova.zlink");Toast.makeText(this,"Pour arrêter complètement Zlink, choisissez Forcer l’arrêt.",Toast.LENGTH_LONG).show();startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.zjinnova.zlink")));}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,"Zlink introuvable",Toast.LENGTH_LONG).show();}catch(RuntimeException e){Toast.makeText(this,"Impossible d’ouvrir les réglages de Zlink",Toast.LENGTH_LONG).show();}});break;
+            }
+        }
+    }
+    private int selectedBackground(){return DashboardBackgrounds.index(getPreferences(MODE_PRIVATE).getString(DashboardBackgrounds.PREFERENCE,"midnight"));}
+    private void chooseBackground(){
+        int selected=selectedBackground();
+        ScrollView scroll=new ScrollView(this);
+        LinearLayout grid=new LinearLayout(this);grid.setOrientation(LinearLayout.VERTICAL);grid.setPadding(12,8,12,8);scroll.addView(grid);
+        AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Choisir un arrière-plan").setView(scroll).setNegativeButton("Annuler",null).create();
+        float density=getResources().getDisplayMetrics().density;
+        int previewHeight=(int)(90*density);
+        int columns=getResources().getConfiguration().orientation==android.content.res.Configuration.ORIENTATION_LANDSCAPE?3:2;
+        for(int rowIndex=0;rowIndex<6/columns;rowIndex++){
+            LinearLayout row=new LinearLayout(this);grid.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            for(int col=0;col<columns;col++){
+                final int choice=rowIndex*columns+col;
+                LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setPadding(4,4,4,4);
+                android.graphics.drawable.GradientDrawable border=rounded(Color.rgb(21,35,44),10);
+                border.setStroke((int)(2*density),choice==selected?Color.rgb(100,218,188):Color.rgb(48,65,75));tile.setBackground(border);
+                LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(0,-2,1);params.setMargins(5,5,5,5);row.addView(tile,params);
+                View preview=new View(this);preview.setBackground(DashboardBackgrounds.drawable(this,choice));tile.addView(preview,new LinearLayout.LayoutParams(-1,previewHeight));
+                TextView label=new TextView(this);label.setText((choice==selected?"✓ ":"")+DashboardBackgrounds.NAMES[choice]);label.setTextColor(Color.rgb(230,244,244));label.setTextSize(17);label.setPadding(8,8,8,8);tile.addView(label);
+                tile.setContentDescription(DashboardBackgrounds.NAMES[choice]+(choice==selected?", sélectionné":""));tile.setFocusable(true);tile.setSelected(choice==selected);
+                tile.setOnClickListener(v->{getPreferences(MODE_PRIVATE).edit().putString(DashboardBackgrounds.PREFERENCE,DashboardBackgrounds.IDS[choice]).apply();dialog.dismiss();showScreen();});
+            }
+        }
+        dialog.show();
+        dialog.getWindow().setLayout(Math.min(getResources().getDisplayMetrics().widthPixels-32,(int)(740*density)),-2);
+    }
+    private void historyCell(LinearLayout row,String value,float weight,boolean header) {TextView cell=new TextView(this);cell.setText(value);cell.setTextSize(header?15:19);cell.setTextColor(header?Color.rgb(151,190,185):Color.rgb(230,244,240));cell.setPadding(12,14,12,14);if(header)cell.setTypeface(null,android.graphics.Typeface.BOLD);row.addView(cell,new LinearLayout.LayoutParams(0,-2,weight));}
+    private void buildTripHistory(){
+        title("Historique des trajets");ArrayList<JSONObject> trips=vehicleStore.tripHistory();if(trips.isEmpty()){body.addView(text("Aucun trajet enregistré",18));return;}
+        LinearLayout table=new LinearLayout(this);table.setOrientation(LinearLayout.VERTICAL);table.setBackground(rounded(Color.rgb(21,35,44),16));table.setPadding(8,8,8,8);body.addView(table);
+        LinearLayout header=new LinearLayout(this);historyCell(header,"DATE",2,true);historyCell(header,"DURÉE",1,true);historyCell(header,"DISTANCE",1.2f,true);historyCell(header,"CONSO.",1.5f,true);historyCell(header,"ENVOI",1,true);table.addView(header);
+        boolean partial=false;int index=0;for(JSONObject trip:trips){LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setBackground(rounded(index++%2==0?Color.rgb(31,49,56):Color.rgb(25,41,48),10));LinearLayout.LayoutParams rp=new LinearLayout.LayoutParams(-1,-2);rp.setMargins(0,2,0,2);table.addView(row,rp);
+            String date=new java.text.SimpleDateFormat("dd/MM/yy HH:mm",Locale.FRANCE).format(new java.util.Date(trip.optLong("started")));long minutes=Math.max(0,(trip.optLong("ended")-trip.optLong("started"))/60000);double km=trip.optDouble("distance"),litres=trip.optDouble("litres");boolean complete=trip.optBoolean("complete");String cons=km>0&&litres>=0?String.format(Locale.FRANCE,"%.1f L/100",litres*100/km)+(complete?"":" *"):"—";partial|=!complete&&km>0;
+            historyCell(row,date,2,false);historyCell(row,String.format(Locale.FRANCE,"%d h %02d",minutes/60,minutes%60),1,false);historyCell(row,String.format(Locale.FRANCE,"%.1f km",km),1.2f,false);historyCell(row,cons,1.5f,false);historyCell(row,"sent".equals(trip.optString("sync"))?"✓":"◷",1,false);
+        }if(partial){TextView note=new TextView(this);note.setText("* Données partielles : moyenne calculée sur les données enregistrées.");note.setTextSize(15);note.setTextColor(Color.rgb(163,190,192));note.setPadding(12,12,12,0);body.addView(note);}
+    }
+    private static int surfaceColor(int color){return Color.argb(210,Color.red(color),Color.green(color),Color.blue(color));}
+    private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(surfaceColor(color));d.setCornerRadius(radius);return d;}
+    private static final String[] internalPages={"Trajet","Entretien","CAN logger","Association","Mesures","Réglages","CVBS","Historique"};
+    private static final int[] internalIcons={android.R.drawable.ic_menu_directions,android.R.drawable.ic_menu_manage,android.R.drawable.ic_menu_info_details,android.R.drawable.ic_menu_add,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_compass,android.R.drawable.ic_menu_preferences,android.R.drawable.ic_menu_view};
+    private String internalItem(String name){try{JSONObject o=new JSONObject();o.put("page",name);o.put("label",name);return o.toString();}catch(Exception e){return "";}}
+    private void chooseShortcut(){new AlertDialog.Builder(this).setTitle("Ajouter un raccourci").setItems(new String[]{"Interne","Application","Activité"},(d,i)->{if(i>0){chooseApplication(i==2);return;}ArrayList<String> available=new ArrayList<>();for(String name:internalPages){boolean exists=false;for(String item:shortcuts)try{if(name.equals(new JSONObject(item).optString("page")))exists=true;}catch(Exception ignored){}if(!exists)available.add(name);}if(available.isEmpty()){Toast.makeText(this,"Tous les écrans sont déjà présents",Toast.LENGTH_SHORT).show();return;}new AlertDialog.Builder(this).setTitle("Choisir un écran").setItems(available.toArray(new String[0]),(dialog,index)->{shortcuts.add(internalItem(available.get(index)));persist();showScreen();}).setNegativeButton("Annuler",null).show();}).setNegativeButton("Annuler",null).show();}
+    private View shortcutBar(){HorizontalScrollView scrolling=new HorizontalScrollView(this);scrolling.setHorizontalScrollBarEnabled(false);scrolling.setBackgroundColor(Color.argb(160,17,29,37));LinearLayout row=new LinearLayout(this);row.setPadding(12,5,12,5);row.setGravity(android.view.Gravity.CENTER_VERTICAL);android.content.pm.PackageManager pm=getPackageManager();
+        for(String stored:new ArrayList<>(shortcuts)){try{JSONObject item=new JSONObject(stored);String internal=item.optString("page","");android.content.ComponentName cn=internal.isEmpty()?android.content.ComponentName.unflattenFromString(item.optString("component")):null;android.graphics.drawable.Drawable drawable=null;if(!internal.isEmpty()){for(int i=0;i<internalPages.length;i++)if(internalPages[i].equals(internal)){String[] icons={"lucide_car_front","lucide_wrench","lucide_list_filter","lucide_radio","lucide_gauge","lucide_settings","lucide_tv","lucide_history"};int id=getResources().getIdentifier(icons[i],"drawable",getPackageName());if(id!=0)drawable=getDrawable(id);break;}}else if(cn!=null)drawable=pm.getActivityInfo(cn,0).loadIcon(pm);if(drawable==null)continue;LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(android.view.Gravity.CENTER);tile.setPadding(12,12,12,12);tile.setBackground(rounded(internal.equals(page)?Color.rgb(56,112,103):Color.rgb(32,49,58),8));tile.setContentDescription(item.optString("label"));ImageView icon=new ImageView(this);icon.setImageDrawable(drawable);icon.setAlpha(0.9f);tile.addView(icon,new LinearLayout.LayoutParams(72,72));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(96,96);params.setMargins(4,0,4,0);row.addView(tile,params);tile.setOnClickListener(v->{if(!internal.isEmpty()){if(internal.equals("CVBS")){startActivity(new android.content.Intent(this,CvbsActivity.class));}else{page=internal;showScreen();}}else try{android.content.Intent launch=item.optBoolean("application")?pm.getLaunchIntentForPackage(cn.getPackageName()):new android.content.Intent().setComponent(cn);if(launch==null)throw new android.content.ActivityNotFoundException();startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));}catch(RuntimeException e){Toast.makeText(this,"Impossible de lancer ce raccourci",Toast.LENGTH_SHORT).show();}});tile.setOnLongClickListener(v->{trash.setVisibility(View.VISIBLE);android.content.ClipData clip=android.content.ClipData.newPlainText("shortcut","");View.DragShadowBuilder shadow=new View.DragShadowBuilder(v);boolean started=android.os.Build.VERSION.SDK_INT>=24?v.startDragAndDrop(clip,shadow,stored,0):v.startDrag(clip,shadow,stored,0);if(!started)trash.setVisibility(View.GONE);return started;});tile.setOnDragListener((v,event)->{switch(event.getAction()){case android.view.DragEvent.ACTION_DRAG_STARTED:return event.getLocalState() instanceof String;case android.view.DragEvent.ACTION_DROP:String moving=(String)event.getLocalState();int from=shortcuts.indexOf(moving),to=shortcuts.indexOf(stored);if(from<0||to<0)return false;if(from!=to){shortcuts.remove(from);shortcuts.add(to,moving);persist();}return true;case android.view.DragEvent.ACTION_DRAG_ENDED:return true;default:return true;}});}catch(Exception ignored){}}
+        TextView add=text("＋",28);add.setGravity(android.view.Gravity.CENTER);add.setContentDescription("Ajouter un raccourci par appui long");add.setBackground(rounded(Color.rgb(32,49,58),8));LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(96,96);params.setMargins(4,0,4,0);row.addView(add,params);add.setOnClickListener(v->Toast.makeText(this,"Maintenez pour ajouter un raccourci",Toast.LENGTH_SHORT).show());add.setOnLongClickListener(v->{chooseShortcut();return true;});scrolling.addView(row);return scrolling;}
+    private void chooseApplication(boolean selectActivity){android.content.pm.PackageManager pm=getPackageManager();android.content.Intent query=new android.content.Intent(android.content.Intent.ACTION_MAIN).addCategory(android.content.Intent.CATEGORY_LAUNCHER);List<android.content.pm.ResolveInfo> apps=pm.queryIntentActivities(query,0);Collections.sort(apps,new android.content.pm.ResolveInfo.DisplayNameComparator(pm));if(apps.isEmpty()){Toast.makeText(this,"Aucune application disponible",Toast.LENGTH_SHORT).show();return;}String[] labels=new String[apps.size()];for(int i=0;i<apps.size();i++)labels[i]=apps.get(i).loadLabel(pm).toString();new AlertDialog.Builder(this).setTitle("Choisir une application").setItems(labels,(dialog,index)->{android.content.pm.ResolveInfo chosen=apps.get(index);if(selectActivity){chooseActivity(chosen.activityInfo.packageName);return;}try{android.content.Intent launch=pm.getLaunchIntentForPackage(chosen.activityInfo.packageName);if(launch==null||launch.getComponent()==null){Toast.makeText(this,"Application non lançable",Toast.LENGTH_SHORT).show();return;}JSONObject item=new JSONObject();item.put("component",launch.getComponent().flattenToString());item.put("label",chosen.loadLabel(pm).toString());item.put("application",true);shortcuts.add(item.toString());persist();showScreen();}catch(Exception e){Toast.makeText(this,"Ajout impossible",Toast.LENGTH_SHORT).show();}}).setNegativeButton("Annuler",null).show();}
+    private void chooseActivity(String packageName){android.content.pm.PackageManager pm=getPackageManager();try{android.content.pm.PackageInfo pack=pm.getPackageInfo(packageName,android.content.pm.PackageManager.GET_ACTIVITIES);ArrayList<android.content.pm.ActivityInfo> available=new ArrayList<>();if(pack.activities!=null)for(android.content.pm.ActivityInfo info:pack.activities)if(info.exported && info.enabled && info.applicationInfo.enabled && (info.permission==null || checkSelfPermission(info.permission)==android.content.pm.PackageManager.PERMISSION_GRANTED))available.add(info);Collections.sort(available,(a,b)->a.loadLabel(pm).toString().compareToIgnoreCase(b.loadLabel(pm).toString()));if(available.isEmpty()){Toast.makeText(this,"Aucune activité accessible",Toast.LENGTH_SHORT).show();return;}String[] names=new String[available.size()];for(int i=0;i<available.size();i++){android.content.pm.ActivityInfo a=available.get(i);names[i]=a.loadLabel(pm)+" · "+a.name.substring(a.name.lastIndexOf('.')+1);}new AlertDialog.Builder(this).setTitle("Choisir une activité").setItems(names,(dialog,index)->{try{android.content.pm.ActivityInfo a=available.get(index);JSONObject item=new JSONObject();item.put("component",new android.content.ComponentName(a.packageName,a.name).flattenToString());item.put("label",a.loadLabel(pm).toString());shortcuts.add(item.toString());persist();showScreen();}catch(Exception e){Toast.makeText(this,"Ajout impossible",Toast.LENGTH_SHORT).show();}}).setNegativeButton("Annuler",null).show();}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,"Application introuvable",Toast.LENGTH_SHORT).show();}}
+    private void loggerButton(LinearLayout bar, int icon, String description, Runnable action) {
+        ImageButton button = new ImageButton(this);
+        button.setImageResource(icon);button.setImageAlpha(230);button.setColorFilter(Color.rgb(150,225,209));
+        button.setBackground(rounded(Color.rgb(32,49,58),10));button.setContentDescription(description);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(64,64);lp.setMargins(4,2,4,2);bar.addView(button,lp);
+        button.setOnClickListener(v->action.run());
+    }
+    private void buildCanLogger() {
+        LinearLayout bar=new LinearLayout(this);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);body.addView(bar);
+        final boolean hideInfo=getPreferences(MODE_PRIVATE).getBoolean("can_hide_info",true);
+        TextView heading=text("CAN · "+bus,14);heading.setSingleLine(true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        loggerButton(bar,android.R.drawable.ic_menu_rotate,"Changer de bus",()->{bus=bus.equals("Confort")?"Chargeur CD":"Confort";pausedLog="";showScreen();});
+        loggerButton(bar,SimulationService.captureSession!=0?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,SimulationService.captureSession!=0?"Arrêter et envoyer la capture":"Démarrer la capture",()->{if(savingCapture||mutatingCaptures){Toast.makeText(this,"Une opération de capture est en cours",Toast.LENGTH_SHORT).show();return;}if(SimulationService.captureSession==0)SimulationService.captureSession=vehicleStore.openSession(System.currentTimeMillis());else{vehicleStore.stopSession(SimulationService.captureSession,System.currentTimeMillis());SimulationService.captureSession=0;requestCaptureSync();}showScreen();});
+        loggerButton(bar,paused?android.R.drawable.ic_media_play:android.R.drawable.ic_menu_view,paused?"Reprendre l’affichage":"Mettre en pause",()->{if(!paused&&live!=null)pausedLog=live.getText().toString();paused=!paused;showScreen();});
+        loggerButton(bar,android.R.drawable.ic_input_add,"Ajouter un marqueur",()->addLogMarker());
+        loggerButton(bar,android.R.drawable.ic_menu_delete,"Gérer les captures et leurs envois",()->manageCaptures());
+        loggerButton(bar,android.R.drawable.ic_menu_save,"Enregistrer et envoyer au serveur",()->saveCapture());
+        loggerButton(bar,android.R.drawable.ic_menu_share,"Exporter CSV",()->{android.content.Intent export=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(android.content.Intent.EXTRA_TITLE,"capture-can.csv");startActivityForResult(export,701);});
+        loggerButton(bar,android.R.drawable.ic_menu_info_details,hideInfo?"Afficher les informations":"Masquer les informations",()->{getPreferences(MODE_PRIVATE).edit().putBoolean("can_hide_info",!hideInfo).apply();showScreen();});
+        TextView dbcInfo=text(vehicleDbc.summary(),12);body.addView(dbcInfo);dbcInfo.setVisibility(hideInfo?View.GONE:View.VISIBLE);
+        captureStatus=text("",14);body.addView(captureStatus);captureStatus.setVisibility(hideInfo?View.GONE:View.VISIBLE);refreshCaptureStatus();
+        ScrollView logScroll=new ScrollView(this);logScroll.setFillViewport(true);logScroll.setBackground(rounded(Color.rgb(15,26,33),10));
+        live=text("",14);live.setTypeface(android.graphics.Typeface.MONOSPACE);live.setTextIsSelectable(true);logScroll.addView(live);
+        int height=Math.max(180,getResources().getDisplayMetrics().heightPixels-240);body.addView(logScroll,new LinearLayout.LayoutParams(-1,height));
+        if(paused)live.setText(pausedLog);
+    }
+    private void requestCaptureSync() {
+        android.content.Intent intent=new android.content.Intent(this,SimulationService.class).setAction(SimulationService.ACTION_SYNC_CAPTURES);
+        if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
+    }
+    private void refreshCaptureStatus(){if(captureStatus!=null)captureStatus.setText((savingCapture?"Enregistrement en cours...":SimulationService.captureSyncStatus)+"\n"+vehicleStore.captureUploadStatus());}
+    private void saveCapture() {
+        if(savingCapture||mutatingCaptures)return;
+        final long session=SimulationService.captureSession!=0?SimulationService.captureSession:vehicleStore.latestSession();
+        savingCapture=true;refreshCaptureStatus();
+        new Thread(()->{
+            try {
+                final int count=vehicleStore.saveSession(session,System.currentTimeMillis());
+                runOnUiThread(()->{requestCaptureSync();Toast.makeText(this,count==0?"Aucune nouvelle trame ; envoi des lots en attente":count+" entrees enregistrees ; envoi en cours",Toast.LENGTH_SHORT).show();});
+            }catch(RuntimeException e){runOnUiThread(()->Toast.makeText(this,"Enregistrement impossible : "+e.getMessage(),Toast.LENGTH_LONG).show());}
+            finally {savingCapture=false;runOnUiThread(()->refreshCaptureStatus());}
+        },"capture-save").start();
+    }
+    private void addLogMarker() {
+        long session=SimulationService.captureSession;if(session==0){Toast.makeText(this,"Démarrez une capture avant de poser un marqueur",Toast.LENGTH_SHORT).show();return;}
+        final long markerTime=System.currentTimeMillis();final String markerBus=bus;
+        EditText field=new EditText(this);field.setSingleLine(true);field.setHint("Description du marqueur");
+        new AlertDialog.Builder(this).setTitle("Ajouter un marqueur").setView(field).setNegativeButton("Annuler",null).setPositiveButton("Ajouter",(d,w)->{String label=field.getText().toString().trim();if(!label.isEmpty())vehicleStore.addCan(session,markerTime,markerBus,"marker",label);}).show();
+    }
+    private void manageCaptures(){
+        if(savingCapture||mutatingCaptures){Toast.makeText(this,"Une opération de capture est en cours",Toast.LENGTH_SHORT).show();return;}
+        new AlertDialog.Builder(this).setTitle("Captures CAN")
+            .setMessage("Tout supprimer arrête la capture, efface les trames et marqueurs et annule leurs envois en attente.\n\nAnnuler les envois conserve les données locales. Les prochains enregistrements restent envoyés automatiquement.\n\nLes copies déjà reçues par le serveur ne sont pas supprimées.")
+            .setNegativeButton("Retour",null).setNeutralButton("Annuler les envois",(d,w)->mutateCaptures(false))
+            .setPositiveButton("Tout supprimer",(d,w)->mutateCaptures(true)).show();
+    }
+    private void mutateCaptures(boolean deleteAll){
+        if(savingCapture||mutatingCaptures)return;
+        mutatingCaptures=true;if(deleteAll)SimulationService.captureSession=0;
+        SimulationService.captureSyncStatus="Annulation des envois CAN en cours…";refreshCaptureStatus();
+        new Thread(()->{
+            try{
+                CaptureUploadGate.SHARED.cancelAndRun(()->{if(deleteAll)vehicleStore.clearCan();else vehicleStore.cancelPendingCaptures();});
+                runOnUiThread(()->{if(deleteAll){frames.clear();markers.clear();pausedLog="";}Toast.makeText(this,deleteAll?"Captures supprimées et envois annulés":"Envois CAN annulés ; données locales conservées",Toast.LENGTH_LONG).show();});
+            }catch(RuntimeException e){runOnUiThread(()->Toast.makeText(this,"Opération impossible : "+e.getMessage(),Toast.LENGTH_LONG).show());}
+            finally{mutatingCaptures=false;runOnUiThread(()->{if(!isFinishing())showScreen();});}
+        },"capture-delete").start();
+    }
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(request==702&&result==RESULT_OK&&data!=null&&data.getData()!=null){vehicleDbc.export(this,data.getData());return;}if(request==701&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Destination indisponible");vehicleStore.writeCsv(out);Toast.makeText(this,"Capture exportée",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show();}}}
+    private static final String[] ASSOCIATION_ACTIONS=VehicleMeasurements.append(new String[]{"Volume +","Volume -","SET","SET Volume","SET Luminosité","Parking · afficher","Parking · cacher","SET Parking avant gauche","SET Parking avant centre","SET Parking avant droite","SET Parking arrière gauche","SET Parking arrière centre","SET Parking arrière droite","Brightness +","Brightness -","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action","SET Parking affichage"},VehicleMeasurements.ACTIONS);
+    private static final String[] ASSOCIATION_LABELS=VehicleMeasurements.append(new String[]{"VOL +","VOL −","SET · marqueur","SET Volume · affichage uniquement (%)","SET Luminosité · valeur décodée (%)","Parking · afficher","Parking · cacher","SET Parking avant gauche (cm)","SET Parking avant centre (cm)","SET Parking avant droite (cm)","SET Parking arrière gauche (cm)","SET Parking arrière centre (cm)","SET Parking arrière droite (cm)","Luminosité +","Luminosité −","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action","SET Parking affichage"},VehicleMeasurements.LABELS);
+    private void searchDbcAssociation(){
+        DbcSignalPicker.show(this,vehicleDbc,(catalogue,selected,function)->{
+            if(function){List<SixInputAssociation.Input> inputs=new ArrayList<>();for(DbcSignalPicker.Input input:selected)inputs.add(new SixInputAssociation.Input(input.bus,input.signal.key));SixInputAssociation rule=new SixInputAssociation(catalogue.fingerprint,inputs,"0","1",SignalAssociation.SET_VOLUME);SixInputAssociationEditor.show(this,vehicleDbc,"GROUP · "+java.util.UUID.randomUUID(),selected.size()+" entrée(s) · zéro / sinon",rule,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
+            DbcSignalPicker.Input input=selected.get(0);String bus=input.bus;DbcCatalogue.SignalInfo signal=input.signal;
+            String key="SIGNAL · "+catalogue.fingerprint+" · "+bus+" · "+signal.key+" · rule:"+java.util.UUID.randomUUID();
+            EditText name=new EditText(this);name.setSingleLine(true);name.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);name.setText(getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,signal.name));name.selectAll();
+            AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Nommer l’association").setMessage(signal.idLabel()+" · "+signal.message+" > "+signal.name).setView(name).setPositiveButton("Configurer",null).setNegativeButton("Annuler",null).create();
+            dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError("Indiquez un nom");return;}dialog.dismiss();AssociationEditor.show(this,key,label,catalogue,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->vehicleDbc.catalogue()!=null&&vehicleDbc.catalogue().fingerprint.equals(catalogue.fingerprint),()->showScreen(),()->{});}));dialog.show();
+        });
+    }
+    private void closeSignalLearning(){if(learningScreen!=null){learningScreen.close();learningScreen=null;}}
+    private void startCanLearning(){
+        if(vehicleDbc.catalogue()==null){Toast.makeText(this,"Attendez le chargement de la DBC",Toast.LENGTH_SHORT).show();return;}
+        closeSignalLearning();
+        learningScreen=new SignalLearningScreen(this,vehicleDbc,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->returnFromLearning());
+        page="Apprendre";showScreen();
+    }
+    private void returnFromLearning(){closeSignalLearning();page="Association";showScreen();}
+    @Override public void onBackPressed(){if(page.equals("Apprendre"))returnFromLearning();else super.onBackPressed();}
+    private TextView associationText(String value,int size,int color){TextView text=new TextView(this);text.setText(value);text.setTextSize(size);text.setTextColor(color);text.setPadding(0,4,0,6);return text;}
+    private LinearLayout associationCard(String heading){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(18,12,18,14);card.setBackground(rounded(Color.rgb(21,35,44),16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(4,6,4,8);body.addView(card,lp);if(!heading.isEmpty())card.addView(associationText(heading,18,Color.rgb(114,227,205)));return card;}
+    private Button associationButton(String label,Runnable task){Button button=button(label,task);button.setTextSize(15);button.setAllCaps(false);button.setTextColor(Color.rgb(210,247,237));button.setBackground(rounded(Color.rgb(37,82,77),10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,4,10,4);button.setLayoutParams(lp);button.setPadding(16,8,16,8);return button;}
+    private String associationDescription(String key){
+        if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));return function==null?"Fonction invalide":SixInputAssociationEditor.describe(function,vehicleDbc.catalogue());}
+        if(!key.startsWith("SIGNAL · "))return key;
+        DbcCatalogue catalogue=vehicleDbc.catalogue();String[] parts=key.split(" · ");if(parts.length!=4&&parts.length!=5)return "Signal enregistré";
+        if(catalogue==null||!parts[1].equals(catalogue.fingerprint))return "Signal d’une autre DBC · sélectionner la référence correspondante";
+        String sample=SignalAssociation.rawSample(parts);DbcCatalogue.DecodedSignal saved=catalogue.savedSignal(parts[2],parts[3],sample==null?"0":sample);return saved==null?"Signal absent de la DBC active":saved.info.message+" > "+saved.info.name+(saved.info.unit.isEmpty()?"":" · "+saved.info.unit)+" · "+parts[2];
+    }
+    private TextView associationCell(String value,int size,int color){TextView cell=associationText(value,size,color);cell.setSingleLine(true);cell.setEllipsize(android.text.TextUtils.TruncateAt.END);cell.setPadding(8,0,8,0);if(android.os.Build.VERSION.SDK_INT>=26)cell.setTooltipText(value);return cell;}
+    private void associationIcon(LinearLayout row,String icon,String description,boolean destructive,Runnable action){
+        float density=getResources().getDisplayMetrics().density;int size=(int)(48*density),padding=(int)(12*density);
+        ImageButton button=new ImageButton(this);button.setImageResource(getResources().getIdentifier(icon,"drawable",getPackageName()));button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);button.setPadding(padding,padding,padding,padding);button.setImageAlpha(230);button.setColorFilter(destructive?Color.rgb(232,155,148):Color.rgb(157,226,207));button.setBackground(rounded(Color.rgb(31,59,64),10));button.setContentDescription(description);if(android.os.Build.VERSION.SDK_INT>=26)button.setTooltipText(description);
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size);lp.setMargins(6,0,0,0);row.addView(button,lp);button.setOnClickListener(v->action.run());
+    }
+    private void buildAssociations(){
+        LinearLayout header=new LinearLayout(this);header.setGravity(android.view.Gravity.CENTER_VERTICAL);header.setPadding(8,0,8,4);body.addView(header);
+        header.addView(associationText("Association",25,Color.rgb(230,244,244)),new LinearLayout.LayoutParams(0,-2,1));
+        header.addView(associationButton("＋ Rechercher",()->searchDbcAssociation()));
+        header.addView(associationButton("＋ Apprendre",()->startCanLearning()));
+        android.content.SharedPreferences prefs=getSharedPreferences("rt3_associations",MODE_PRIVATE);
+        Map<String,?> all=prefs.getAll();
+        if(all.isEmpty()){LinearLayout empty=associationCard("Vos associations");empty.addView(associationText("Aucun signal importé. Touchez Apprendre pour analyser et sélectionner des signaux.",16,Color.rgb(163,190,192)));}
+        ArrayList<String> keys=new ArrayList<>(all.keySet());Collections.sort(keys);
+        for(String key:keys){
+            String label=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");
+            SixInputAssociation function=key.startsWith("GROUP · ")?SixInputAssociation.parse(prefs.getString(key,"")):null;
+            SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":"\nFiltre : "+rule.filter.description()),target=function==null?rule.action:function.action;
+            LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(rounded(Color.rgb(21,35,44),12));
+            LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(4,4,4,4);body.addView(card,rowParams);
+            LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(10,4,8,4);card.addView(row,new LinearLayout.LayoutParams(-1,-2));
+            boolean expanded=expandedAssociations.contains(key);
+            TextView name=associationCell((expanded?"▾ ":"▸ ")+label,16,Color.rgb(230,244,244));name.setContentDescription((expanded?"Replier « ":"Déplier « ")+label+" »");
+            row.addView(name,new LinearLayout.LayoutParams(0,-2,0.5f));
+            row.addView(associationCell("→ "+target,16,Color.rgb(114,227,205)),new LinearLayout.LayoutParams(0,-2,0.5f));
+            TextView details=associationText(description.replace("\n"," · "),14,Color.rgb(163,190,192));details.setPadding(18,6,18,14);details.setVisibility(expanded?View.VISIBLE:View.GONE);card.addView(details,new LinearLayout.LayoutParams(-1,-2));
+            row.setOnClickListener(v->{boolean open=details.getVisibility()!=View.VISIBLE;if(open)expandedAssociations.add(key);else expandedAssociations.remove(key);details.setVisibility(open?View.VISIBLE:View.GONE);name.setText((open?"▾ ":"▸ ")+label);name.setContentDescription((open?"Replier « ":"Déplier « ")+label+" »");});
+            for(int i=0;i<2;i++)row.getChildAt(i).setOnClickListener(v->row.performClick());
+            details.setOnClickListener(v->row.performClick());
+            associationIcon(row,"lucide_pencil","Modifier « "+label+" »",false,()->chooseAssociationAction(key));
+            associationIcon(row,"lucide_trash","Supprimer « "+label+" »",true,()->new AlertDialog.Builder(this).setMessage("Supprimer « "+label+" » ?").setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,w)->{
+                prefs.edit().remove(key).apply();getSharedPreferences("rt3_association_names",MODE_PRIVATE).edit().remove(key).apply();expandedAssociations.remove(key);showScreen();
+            }).show());
+        }
+    }
+    private void chooseAssociationAction(String key){
+        String name=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");DbcCatalogue catalogue=vehicleDbc.catalogue();
+        if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));if(function==null){Toast.makeText(this,"Fonction invalide",Toast.LENGTH_SHORT).show();return;}SixInputAssociationEditor.show(this,vehicleDbc,key,name,function,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
+        AssociationEditor.show(this,key,name,catalogue,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->!key.startsWith("SIGNAL · ")||(vehicleDbc.catalogue()!=null&&key.startsWith("SIGNAL · "+vehicleDbc.catalogue().fingerprint+" · ")),()->showScreen(),()->{});
+    }
+    private void configureSync(){
+        android.content.SharedPreferences prefs=getSharedPreferences("sync",MODE_PRIVATE);LinearLayout fields=new LinearLayout(this);fields.setOrientation(LinearLayout.VERTICAL);
+        TextView explanation=text("Avec un serveur et un jeton, les trajets, captures arrêtées ou enregistrées et références DBC sont envoyés automatiquement. Les envois en attente reprennent à la reconnexion. Videz les deux champs pour désactiver les prochains cycles.",14);fields.addView(explanation);
+        String savedAddress=prefs.getString("url","");try{String cleanAddress=SyncAddress.serverAddress(savedAddress);if(!cleanAddress.equals(savedAddress))prefs.edit().putString("url",cleanAddress).apply();savedAddress=cleanAddress;}catch(IllegalArgumentException ignored){}
+        EditText url=new EditText(this);url.setHint("Adresse HTTPS du serveur");url.setSingleLine(true);url.setText(savedAddress);fields.addView(url);
+        EditText token=new EditText(this);token.setHint("Jeton d’accès");token.setSingleLine(true);token.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);token.setText(prefs.getString("token",""));fields.addView(token);
+        new AlertDialog.Builder(this).setTitle("Synchronisation").setView(fields).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{String address=url.getText().toString().trim();try{address=SyncAddress.serverAddress(address);prefs.edit().putString("url",address).putString("token",token.getText().toString()).apply();DbcUploadSync.request(this);}catch(Exception e){Toast.makeText(this,"Une adresse HTTPS valide est requise",Toast.LENGTH_LONG).show();}}).show();
+    }
+    private interface OnInput {void accept(String value);}
+    private void input(String hint,OnInput done){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(hint);new AlertDialog.Builder(this).setTitle(hint).setView(field).setNegativeButton("Annuler",null).setPositiveButton("Ajouter",(d,w)->{String x=field.getText().toString().trim();if(!x.isEmpty())done.accept(x);}).show();}
+    private static String measurement(JSONObject state,String key,String format,String unit){
+        double value=state.optDouble(key,Double.NaN);return Double.isNaN(value)?"—":String.format(Locale.FRANCE,format,value)+" "+unit;
+    }
+    private void refreshLive(JSONObject s,long now){if(live==null)return;
+        String measures="Vitesse : "+measurement(s,"speed","%.0f","km/h")+"\nRégime : "+measurement(s,"rpm","%.0f","tr/min")+"\nTempérature moteur : "+measurement(s,"temp","%.0f","°C")+"\nConsommation : "+measurement(s,"fuel","%.1f","L/100 km");
+        String climate=measurement(s,"climate","%.1f","°C");
+        switch(page){case "Trajet":
+        live.setText(tripStart==0?"En attente":"● En cours");long elapsed=tripStart==0?0:(now-tripStart)/1000;tripDuration.setText(String.format(Locale.FRANCE,"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60));tripDistance.setText(tripStart==0?"—":String.format(Locale.FRANCE,"%.2f km",distance));tripClimate.setText(climate);speedGauge.invalidate();rpmGauge.invalidate();tempGauge.invalidate();consumptionGauge.invalidate();break;
+        case "Entretien":live.setText(!s.has("fault")?"Défaut moteur : indisponible\nAssociez un signal DBC":s.optBoolean("fault")?"Défaut moteur signalé\nCode diagnostic non lu":"Aucun défaut moteur signalé\nCode diagnostic non lu");break;
+        case "CAN logger":refreshCaptureStatus();if(!paused){StringBuilder b=new StringBuilder(SimulationService.captureSession!=0?"● Capture active":"○ Capture arrêtée");for(String line:vehicleStore.canLines(bus))b.append('\n').append(vehicleDbc.formatLog(line));live.setText(b.toString());}break;
+        case "Mesures":live.setText(measures+"\nClimatisation : "+climate+"");break;
+        case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("can".equals(settingsState.category))live.setText(SimulationService.canBridge==null?"CAN : arrêté":SimulationService.canBridge.summary());break;}
+    }
+    @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Association";refreshLearningOnResume=true;}super.onStop();}
+    @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,"Apprentissage annulé en quittant l’écran",Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);if(settingsPanel!=null)settingsPanel.save(out);else settingsState.save(out);}
+    @Override public void onDestroy() { if(updater!=null)updater.close(); closeSignalLearning(); handler.removeCallbacks(tick);if(vehicleDbc!=null)vehicleDbc.close(this); super.onDestroy(); }
+}

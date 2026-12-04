@@ -1,0 +1,75 @@
+"""C4 add-on HTTPS endpoint on Home Assistant's existing listener."""
+from aiohttp import web
+from homeassistant.components.http import HomeAssistantView
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
+
+from .bridge import MAX_BODY, TripBridge
+
+DOMAIN = "c4_vts"
+
+
+async def async_setup(hass, config):
+    hass.data[DOMAIN] = {"bridge": None}
+    hass.http.register_view(C4TripView(hass))
+    hass.http.register_view(C4CaptureView(hass))
+    hass.http.register_view(C4DbcView(hass))
+    return True
+
+
+async def async_setup_entry(hass, entry):
+    hass.data[DOMAIN]["bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"])
+    hass.data[DOMAIN]["capture_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "captures")
+    hass.data[DOMAIN]["dbc_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "dbcs")
+    entry.async_on_unload(entry.add_update_listener(_reload))
+    return True
+
+
+async def _reload(hass, entry):
+    await hass.config_entries.async_reload(entry.entry_id)
+
+
+async def async_unload_entry(hass, entry):
+    hass.data[DOMAIN]["bridge"] = None
+    hass.data[DOMAIN]["capture_bridge"] = None
+    hass.data[DOMAIN]["dbc_bridge"] = None
+    return True
+
+
+class C4TripView(HomeAssistantView):
+    url = "/api/c4_vts/trips"
+    name = "api:c4_vts:trips"
+    # This route uses the C4 bearer token, validated by the backend on every POST.
+    # A logged-in HA session never bypasses that check.
+    requires_auth = False
+    max_body_size = MAX_BODY
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get("bridge")
+        if bridge is None:
+            return web.json_response({"detail": "C4 integration unavailable"}, status=503)
+        return await bridge.handle(request)
+
+
+class C4CaptureView(C4TripView):
+    url = "/api/c4_vts/captures"
+    name = "api:c4_vts:captures"
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get("capture_bridge")
+        if bridge is None:
+            return web.json_response({"detail": "C4 integration unavailable"}, status=503)
+        return await bridge.handle(request)
+
+
+class C4DbcView(C4TripView):
+    url = "/api/c4_vts/dbcs"
+    name = "api:c4_vts:dbcs"
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get("dbc_bridge")
+        if bridge is None:
+            return web.json_response({"detail": "C4 integration unavailable"}, status=503)
+        return await bridge.handle(request)
