@@ -1,6 +1,6 @@
 # CANorama 0.1.1
 
-Version interne 2, paquet `com.fensoft.c4`. Première publication prévue avec
+Version interne 2, paquet `com.fensoft.c4`. Première version publiée avec
 construction GitHub Actions et recherche de mises à jour dans l'application.
 
 - Vérification des mises à jour publiques au lancement, au plus une fois par jour,
@@ -27,6 +27,6 @@ Le SHA-256 propre au build publié se trouve dans l'asset `.apk.sha256` et dans
 
 Les essais matériels sur autoradio/ESP physiques restent écartés. Version
 expérimentale, références principalement PSA, vidéo spécifique QF 7862, TCP CAN
-réservé à un réseau de confiance. Voir [installation](INSTALL.md) et
-[confidentialité](PRIVACY.md), notamment les requêtes GitHub indépendantes de la
+réservé à un réseau de confiance. Voir [installation](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/INSTALL.md) et
+[confidentialité](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/PRIVACY.md), notamment les requêtes GitHub indépendantes de la
 synchronisation des données véhicule.
