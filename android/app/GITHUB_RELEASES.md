@@ -32,6 +32,8 @@ de signature et reconstruire sans dépendre de GitHub.
 
 1. Augmenter `versionCode` et `versionName` dans le manifeste, puis écrire
    `android/app/RELEASE_NOTES_<version>.md`.
+   Dans ces notes, utiliser des liens GitHub complets vers les documents : la page
+   de release ne résout pas les liens relatifs depuis le dossier Android.
 2. Exécuter les contrôles appropriés, examiner les sources et vérifier qu'aucun
    secret ou fichier utilisateur n'est indexé.
 3. Créer le commit et pousser `main`. Attendre la validation hébergée, qui vérifie
