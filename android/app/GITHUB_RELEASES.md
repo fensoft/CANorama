@@ -34,9 +34,11 @@ de signature et reconstruire sans dépendre de GitHub.
    `android/app/RELEASE_NOTES_<version>.md`.
 2. Exécuter les contrôles appropriés, examiner les sources et vérifier qu'aucun
    secret ou fichier utilisateur n'est indexé.
-3. Créer le commit, puis un tag `v<versionName>` sur ce commit et les pousser.
-4. Le [workflow](../../.github/workflows/release.yml) valide le contrat de version,
-   l'updater et les métadonnées, puis compile l'application sans clé de diffusion.
+3. Créer le commit et pousser `main`. Attendre la validation hébergée, qui vérifie
+   les contrats et compile l'application sans clé de diffusion ni publication.
+4. Après validation, créer et pousser le tag `v<versionName>` sur ce commit.
+   Le [workflow](../../.github/workflows/release.yml) revalide le contrat de version,
+   l'updater et les métadonnées, puis compile sans clé de diffusion.
 5. Après validation, un job distinct reconstruit avec le keystore temporaire,
    vérifie le certificat attendu et prépare APK, SHA-256 et `update.json`.
 6. La release reste en brouillon pendant l'envoi des trois assets. Elle devient
@@ -45,7 +47,8 @@ de signature et reconstruire sans dépendre de GitHub.
 Les publications sont sérialisées globalement pour éviter qu'un ancien tag finisse
 après un nouveau et fasse régresser « latest ». Une release déjà publiée n'est pas
 écrasée : préparer une nouvelle version. Un brouillon interrompu peut être repris.
-Le lancement manuel du workflow doit sélectionner le tag correspondant au manifeste.
+Un lancement manuel sur une branche effectue seulement la validation. Pour publier,
+il doit sélectionner le tag correspondant au manifeste.
 
 ## Contrat de mise à jour
 

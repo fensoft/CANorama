@@ -2,6 +2,7 @@ name: Signed Android release
 
 on:
   push:
+    branches: [main]
     tags: ['v*']
   workflow_dispatch:
 
@@ -33,7 +34,7 @@ jobs:
           $ErrorActionPreference='Stop'
           . ./android/app/release-metadata.ps1
           $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
-          if($env:GITHUB_REF_TYPE -ne 'tag' -or $env:GITHUB_REF_NAME -cne ('v'+$version.VersionName)){throw 'Run this workflow on the tag matching AndroidManifest.xml.'}
+          if($env:GITHUB_REF_TYPE -eq 'tag' -and $env:GITHUB_REF_NAME -cne ('v'+$version.VersionName)){throw 'Release tag must match AndroidManifest.xml.'}
           if(!(Test-Path "android/app/RELEASE_NOTES_$($version.VersionName).md")){throw 'Version release notes missing.'}
           ./android/app/tests/run-release-metadata-tests.ps1
           ./android/app/tests/run-release-workflow-tests.ps1 -JdkPath $env:JAVA_HOME
@@ -48,6 +49,7 @@ jobs:
           ./android/app/build.ps1 -BuildOnly -JdkPath $env:JAVA_HOME -AndroidJar "$env:ANDROID_SDK_ROOT/platforms/android-29/android.jar" -BuildToolsPath "$env:ANDROID_SDK_ROOT/build-tools/35.0.0" -BuildDirectory "$env:RUNNER_TEMP/canorama-validation"
 
   release:
+    if: startsWith(github.ref, 'refs/tags/v')
     needs: validate
     runs-on: windows-2022
     timeout-minutes: 25
