@@ -9,7 +9,7 @@ class Integration(unittest.TestCase):
         self.tmp=tempfile.TemporaryDirectory(prefix='can-bridge-')
         self.start()
     def start(self):
-        self.proc=subprocess.Popen([str(ESP/'build-native/can-bridge.exe'),'--data',self.tmp.name,'--web','0','--tcp','0','--capacity','8','--bind','127.0.0.1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
+        self.proc=subprocess.Popen([os.environ.get('CAN_BRIDGE_EXE',str(ESP/'build-native/can-bridge.exe')),'--data',self.tmp.name,'--web','0','--tcp','0','--capacity','8','--bind','127.0.0.1'],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True)
         line=self.proc.stdout.readline()
         self.assertTrue(line, self.proc.stderr.read() if self.proc.poll() is not None else 'No startup line')
         self.ports=json.loads(line)
@@ -78,6 +78,70 @@ class Integration(unittest.TestCase):
         time.sleep(.09);self.assertGreater(int(self.getjson('/api/status')['latest']),1)
         self.http('POST','/api/replay',dict(stop=True));n=self.getjson('/api/status')['latest'];time.sleep(.06);self.assertEqual(self.getjson('/api/status')['latest'],n)
         self.stop();self.start();self.assertEqual(self.getjson('/api/presets'),models);self.assertFalse(self.getjson('/api/status')['periodic'])
+    def test_play_pause_restart_and_storage_failure(self):
+        models=[dict(name='A',bus='Confort',id=42,extended=False,dlc=2,data='11A5'),
+                dict(name='B',bus='Confort',id=42,extended=False,dlc=2,data='EEC7'),
+                dict(name='CD',bus='Chargeur CD',id=42,extended=True,dlc=1,data='88')]
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        for index,bits in [(0,list(range(8))),(1,list(range(8,16)))]:
+            self.assertEqual(self.http('POST','/api/replay',dict(index=index,period_ms=40,signal_bits=bits))[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=2,period_ms=60))[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=1,paused=True))[0],200)
+        expected=self.getjson('/api/status')['replays']
+        saved=Path(self.tmp.name)/'presets.json'
+        snapshot=saved.read_bytes();time.sleep(.12)
+        self.assertEqual(saved.read_bytes(),snapshot,'periodic emissions must not write flash')
+        blocker=Path(self.tmp.name)/'presets.json.tmp';blocker.mkdir()
+        try:
+            self.assertEqual(self.http('POST','/api/replay',dict(stop=True))[0],500)
+            self.assertEqual(self.getjson('/api/status')['replays'],expected,'failed save keeps live replays')
+            self.assertEqual(saved.read_bytes(),snapshot,'failed save keeps disk state')
+        finally:
+            blocker.rmdir()
+        self.stop();self.start()
+        status=self.getjson('/api/status')
+        self.assertEqual(status['replays'],expected)
+        self.assertEqual(status['periodic_groups'],2)
+        time.sleep(.09)
+        frames=self.getjson('/api/frames?after=0&limit=200')['frames']
+        self.assertEqual({(f['bus'],f['extended'],f['data']) for f in frames},
+                         {('Confort',False,'11C7'),('Chargeur CD',True,'88')})
+        self.assertEqual(self.http('POST','/api/replay',dict(stop=True))[0],200)
+        self.stop();self.start();self.assertEqual(self.getjson('/api/status')['replays'],[])
+
+    def test_failed_reset_save_does_not_emit_zero(self):
+        models=[dict(name='A',bus='Confort',id=42,extended=False,dlc=2,data='11A5')]
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,period_ms=60000))[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,paused=True))[0],200)
+        before=self.getjson('/api/status')
+        (Path(self.tmp.name)/'presets.json.tmp').mkdir()
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,reset=True,data='0000'))[0],500)
+        after=self.getjson('/api/status')
+        self.assertEqual(after['latest'],before['latest'],'failed reset must not emit a CAN frame')
+        self.assertEqual(after['replays'],before['replays'])
+
+    def test_invalid_replay_state_starts_nothing_and_legacy_loads(self):
+        models=[dict(name='A',bus='Confort',id=42,extended=False,dlc=1,data='11')]
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,period_ms=40))[0],200)
+        self.stop()
+        saved=Path(self.tmp.name)/'presets.json'
+        config=json.loads(saved.read_text())
+        config['replay_state'].append(config['replay_state'][0])
+        saved.write_text(json.dumps(config))
+        snapshot=saved.read_bytes()
+        self.start();status=self.getjson('/api/status')
+        self.assertEqual(status['replays'],[])
+        self.assertTrue(status['storage_error'])
+        self.assertEqual(self.getjson('/api/presets'),models)
+        self.assertEqual(saved.read_bytes(),snapshot,'invalid config must not be rewritten')
+        self.stop();saved.write_text(json.dumps(dict(version=1,presets=models)))
+        self.start();status=self.getjson('/api/status')
+        self.assertEqual(status['replays'],[])
+        self.assertEqual(status['storage_error'],'')
+        self.assertEqual(self.getjson('/api/presets'),models)
+
     def test_fragmentation_invalid_frames_and_oversize(self):
         s,f,h=self.connect()
         while json.loads(f.readline())['type']!='ready':pass
@@ -112,6 +176,32 @@ class Integration(unittest.TestCase):
         (Path(self.tmp.name)/'presets.json').write_text(unknown,encoding='utf-8')
         self.start();self.assertTrue(self.getjson('/api/status')['storage_error'])
         self.assertEqual((Path(self.tmp.name)/'presets.json').read_text(encoding='utf-8'),unknown)
+
+    def test_periodic_signals_merge_on_source_and_keep_other_ids(self):
+        a=dict(name='A',bus='Confort',id=42,extended=False,dlc=2,data='11A5',signal='A',dbc_hash='a'*64)
+        b=dict(a,name='B',data='EEC7',signal='B')
+        other=dict(name='Other',bus='Confort',id=43,extended=False,dlc=1,data='99')
+        self.assertEqual(self.http('POST','/api/presets',[a,b,other])[0],200)
+        for index,bits in [(0,list(range(8))),(1,list(range(8,16)))]:
+            self.assertEqual(self.http('POST','/api/replay',dict(index=index,period_ms=40,signal_bits=bits))[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=2,period_ms=40))[0],200)
+        self.assertEqual(self.getjson('/api/status')['periodic_groups'],2)
+        self.assertEqual(len(self.getjson('/api/status')['replays']),3)
+        after=self.getjson('/api/status')['latest'];time.sleep(.18)
+        frames=self.getjson('/api/frames?after='+after+'&limit=8')['frames']
+        self.assertGreaterEqual(len(frames),4)
+        self.assertEqual({(f['id'],f['data']) for f in frames},{(42,'11C7'),(43,'99')})
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,paused=True))[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=1,paused=True))[0],200)
+        self.assertEqual(self.getjson('/api/status')['periodic_groups'],1)
+        after=self.getjson('/api/status')['latest'];time.sleep(.12)
+        remaining=self.getjson('/api/frames?after='+after+'&limit=8')['frames']
+        self.assertTrue(remaining and all(f['id']==43 for f in remaining))
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,paused=False))[0],200)
+        self.assertEqual(self.getjson('/api/status')['periodic_groups'],2)
+        self.assertEqual(self.http('POST','/api/replay',dict(stop=True))[0],200)
+        last=self.getjson('/api/status')['latest'];time.sleep(.06)
+        self.assertEqual(self.getjson('/api/status')['latest'],last)
 
     def test_controlled_periodic_random_runs_on_source_and_stops(self):
         preset=dict(name='controlled',bus='Confort',id=42,extended=False,dlc=2,data='64A5',signal='Wanted',dbc_hash='a'*64)

@@ -21,6 +21,8 @@ final class SettingsPanel extends LinearLayout {
         {"can","Liaison CAN","lucide_radio"},
         {"vehicle","Véhicule et DBC","lucide_car_front"},
         {"appearance","Apparence","lucide_pencil"},
+        {"overlays","Overlay","lucide_list_filter"},
+        {"backup","Sauvegarde / restauration","lucide_history"},
         {"sync","Synchronisation","lucide_history"},
         {"permissions","Autorisations","lucide_settings"},
         {"applications","Applications","lucide_list_filter"}
@@ -44,9 +46,9 @@ final class SettingsPanel extends LinearLayout {
 
     SettingsPanel(Activity a,State s,Renderer r){
         super(a);activity=a;state=s;renderer=r;state.normalize();setOrientation(VERTICAL);setTag("settings-panel");
-        TextView heading=SettingsUi.label(a,"Réglages",27,SettingsUi.TEXT);heading.setTypeface(null,Typeface.BOLD);heading.setPadding(dp(20),dp(10),dp(20),dp(10));addView(heading,new LayoutParams(-1,-2));
+        TextView heading=SettingsUi.label(a,"Réglages",27,ThemeUi.current(a).text);heading.setTypeface(null,Typeface.BOLD);heading.setPadding(dp(20),dp(10),dp(20),dp(10));addView(heading,new LayoutParams(-1,-2));
         LinearLayout columns=new LinearLayout(a);columns.setPadding(dp(12),0,dp(12),dp(8));addView(columns,new LayoutParams(-1,0,1));
-        ScrollView navigation=new ScrollView(a);navigation.setFillViewport(false);navigation.setVerticalScrollBarEnabled(false);navigation.setBackground(SettingsUi.surface(a,Color.argb(225,16,30,39),12));
+        ScrollView navigation=new ScrollView(a);navigation.setFillViewport(false);navigation.setVerticalScrollBarEnabled(false);navigation.setBackground(SettingsUi.surface(a,ThemeUi.current(a).surface,12));
         float widthDp=a.getResources().getDisplayMetrics().widthPixels/a.getResources().getDisplayMetrics().density;
         columns.addView(navigation,new LayoutParams(dp(Math.max(144,Math.min(196,widthDp*.23f))),-1));
         LinearLayout rail=new LinearLayout(a);rail.setOrientation(VERTICAL);rail.setPadding(dp(6),dp(6),dp(6),dp(6));navigation.addView(rail,new ScrollView.LayoutParams(-1,-2));
@@ -54,8 +56,8 @@ final class SettingsPanel extends LinearLayout {
             final String id=category[0];LinearLayout tab=new LinearLayout(a);tab.setGravity(Gravity.CENTER_VERTICAL);tab.setPadding(dp(10),0,dp(7),0);
             tab.setContentDescription("Catégorie : "+category[1]);tab.setFocusable(true);tab.setOnClickListener(v->select(id));
             int icon=a.getResources().getIdentifier(category[2],"drawable",a.getPackageName());
-            if(icon!=0){ImageView image=new ImageView(a);image.setImageResource(icon);image.setColorFilter(SettingsUi.ACCENT);image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);LayoutParams ip=new LayoutParams(dp(20),dp(20));ip.setMargins(0,0,dp(10),0);tab.addView(image,ip);}
-            TextView label=SettingsUi.label(a,category[1],15,SettingsUi.TEXT);label.setMaxLines(2);label.setGravity(Gravity.CENTER_VERTICAL);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(label,new LayoutParams(0,-1,1));
+            if(icon!=0){ImageView image=new ImageView(a);image.setImageResource(icon);image.setColorFilter(ThemeUi.current(a).accent);image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);LayoutParams ip=new LayoutParams(dp(20),dp(20));ip.setMargins(0,0,dp(10),0);tab.addView(image,ip);}
+            TextView label=SettingsUi.label(a,category[1],15,ThemeUi.current(a).text);label.setMaxLines(2);label.setGravity(Gravity.CENTER_VERTICAL);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(label,new LayoutParams(0,-1,1));
             LayoutParams tp=new LayoutParams(-1,dp(48));tp.setMargins(0,dp(2),0,dp(2));rail.addView(tab,tp);tabs.put(id,tab);
         }
         scroll=new ScrollView(a);scroll.setTag("settings-content-scroll");scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setPadding(dp(14),0,0,0);scroll.setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);scroll.setFocusable(true);
@@ -76,8 +78,8 @@ final class SettingsPanel extends LinearLayout {
         final int offset=state.offsets.containsKey(category)?state.offsets.get(category):0;rendered=category;
         for(Map.Entry<String,View> entry:tabs.entrySet()){
             boolean selected=entry.getKey().equals(category);View tab=entry.getValue();tab.setSelected(selected);
-            android.graphics.drawable.GradientDrawable bg=SettingsUi.surface(activity,selected?Color.rgb(37,89,82):Color.TRANSPARENT,8);if(selected)bg.setStroke(dp(1),Color.argb(130,113,222,199));
-            tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(Color.argb(48,113,222,199)),bg,SettingsUi.surface(activity,Color.WHITE,8)));
+            android.graphics.drawable.GradientDrawable bg=SettingsUi.surface(activity,selected?ThemeUi.current(activity).raised:Color.TRANSPARENT,8);if(selected)bg.setStroke(dp(1),ThemeUi.alpha(ThemeUi.current(activity).accent,130));
+            tab.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(ThemeUi.alpha(ThemeUi.current(activity).accent,48)),bg,SettingsUi.surface(activity,Color.WHITE,8)));
         }
         restoring=true;content.removeAllViews();renderer.render(category,content);
         scroll.getViewTreeObserver().addOnGlobalLayoutListener(new ViewTreeObserver.OnGlobalLayoutListener(){

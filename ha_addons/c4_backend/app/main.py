@@ -8,12 +8,14 @@ from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.concurrency import run_in_threadpool
 
 from .models import Annotation, Capture, Trip
 from .store import Conflict, DeletionPending, Store
 from .editor_api import editor_router
 from .editor_store import EditorStore
 from .dbc_uploads import dbc_upload_router
+from .pairing import Pairing, ingress, pairing_router
 
 
 MAX_BODY = 2 * 1024 * 1024
@@ -21,8 +23,9 @@ MAX_BODY = 2 * 1024 * 1024
 
 class ApiBoundary:
     """Authenticate before parsing and bound even requests without Content-Length."""
-    def __init__(self, app, token):
+    def __init__(self, app, token, pairing):
         self.app, self.token = app, ("Bearer " + token).encode("utf-8")
+        self.pairing = pairing
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -39,11 +42,24 @@ class ApiBoundary:
         if not scope["path"].startswith("/api/"):
             return await self.app(scope, receive, secured_send)
         credentials = [v for k, v in headers if k.lower() == b"authorization"]
-        if len(credentials) != 1 or not hmac.compare_digest(credentials[0], self.token):
+        credential = credentials[0] if len(credentials) == 1 else b""
+        token = credential[7:].decode("utf-8", errors="replace") if credential.startswith(b"Bearer ") else ""
+        admin = hmac.compare_digest(credential, self.token)
+        access = scope["path"] == "/api/v1/access" or scope["path"].startswith("/api/v1/access/")
+        candidate = scope["method"] == "POST" and scope["path"] in ("/api/v1/pairing/requests", "/api/v1/pairing/status")
+        principal = None
+        if not (admin or access or candidate) and token:
+            # SQLite and the store lock must not block the ASGI event loop.
+            principal = await run_in_threadpool(self.pairing.principal, token)
+        upload = scope["method"] == "POST" and scope["path"] in ("/api/v1/trips", "/api/v1/captures", "/api/v1/dbcs")
+        allowed = ((admin or ingress(scope)) if access else
+                   admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload)))
+        if len(credentials) > 1 or not allowed:
             return await JSONResponse({"detail": "Invalid bearer token"}, 401,
                                       headers={"WWW-Authenticate": "Bearer"})(scope, receive, secured_send)
         chunks, size = [], 0
-        maximum = 16 * 1024 * 1024 if scope['path'] == '/api/v1/editor/dumps/import' else MAX_BODY
+        maximum = (8192 if candidate or access else
+                   16 * 1024 * 1024 if scope['path'] == '/api/v1/editor/dumps/import' else MAX_BODY)
         while True:
             message = await receive()
             if message["type"] == "http.disconnect":
@@ -55,6 +71,14 @@ class ApiBoundary:
             chunks.append(chunk)
             if not message.get("more_body", False):
                 break
+        if principal and principal[0] == "device":
+            try:
+                payload = json.loads(b"".join(chunks))
+                own_device = isinstance(payload, dict) and payload.get("device_id") == principal[1]
+            except (ValueError, UnicodeError):
+                own_device = False
+            if not own_device:
+                return await JSONResponse({"detail": "Token réservé à cet appareil"}, 403)(scope, receive, secured_send)
         delivered = False
 
         async def replay():
@@ -72,6 +96,7 @@ def create_app(data_dir, api_token, publisher=None):
         raise ValueError("Configure a private API token of at least 32 characters, or 'test' for trials")
     store = Store(data_dir)
     editor = EditorStore(store)
+    pairing = Pairing(store)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -83,9 +108,10 @@ def create_app(data_dir, api_token, publisher=None):
             if publisher:
                 publisher.stop()
 
-    app = FastAPI(title="C4 VTS backend", version="0.5.3", lifespan=lifespan,
+    app = FastAPI(title="C4 VTS backend", version="0.6.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(ApiBoundary, token=api_token)
+    app.add_middleware(ApiBoundary, token=api_token, pairing=pairing)
+    app.include_router(pairing_router(pairing))
     app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 
     @app.exception_handler(KeyError)
@@ -112,7 +138,7 @@ def create_app(data_dir, api_token, publisher=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.5.3"}
+        return {"status": "ok", "version": "0.6.0"}
 
     @app.get("/")
     def index():

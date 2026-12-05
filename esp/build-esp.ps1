@@ -1,4 +1,4 @@
-param([string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:')
+param([string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:', [switch]$AppOnly)
 $ErrorActionPreference='Stop'
 $project=$PSScriptRoot
 $workspace=Split-Path $project -Parent
@@ -44,4 +44,5 @@ if($env:OS -eq 'Windows_NT' -and $SdkPath.StartsWith($workspace,[StringCompariso
 }
 if(!$BuildDirectory){$BuildDirectory=Join-Path $project 'build-idf'}
 Push-Location $project
-try {& $python "$SdkPath/tools/idf.py" -B $BuildDirectory build;if($LASTEXITCODE -ne 0){throw 'ESP build failed'}} finally {Pop-Location}
+$idfAction=if($AppOnly){'app'}else{'build'}
+try {& $python "$SdkPath/tools/idf.py" -B $BuildDirectory $idfAction;if($LASTEXITCODE -ne 0){throw 'ESP build failed'}} finally {Pop-Location}

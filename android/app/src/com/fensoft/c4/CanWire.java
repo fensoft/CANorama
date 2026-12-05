@@ -7,7 +7,9 @@ final class CanWire {
  static final int RAW_LIMIT=2*1024*1024, ZIP_LIMIT=1024*1024;
  // ROM banners can precede application startup when opening the native USB port.
  static boolean protocolCandidate(String line){return line.trim().startsWith("{");}
+ static boolean dbcUploadRequired(String local,String remote)throws IOException {if(local==null||!local.matches("[0-9a-f]{64}")||remote==null||!remote.isEmpty()&&!remote.matches("[0-9a-f]{64}"))throw new IOException("Empreinte DBC invalide");return !local.equals(remote);}
  interface Output extends Closeable {void write(byte[] bytes)throws IOException;}
+ interface Guard {void check()throws IOException;}
  /** A token always denotes one physical connection, including its own writer lock. */
  static final class Session {
   final long generation;final Output output;final Object writer=new Object();
@@ -28,9 +30,12 @@ final class CanWire {
   synchronized Session detach(){Session old=current;current=null;if(old!=null)old.active=false;return old;}
   void close(Session token){if(token==null)return;synchronized(this){if(current==token)current=null;token.active=false;}if(token.closed.compareAndSet(false,true))try{token.output.close();}catch(IOException ignored){}}
   void write(Session token,byte[] bytes)throws IOException {
+   write(token,bytes,()->{});
+  }
+  void write(Session token,byte[] bytes,Guard guard)throws IOException {
    if(token==null)throw new IOException("Aucune session CAN");
    synchronized(token.writer){
-    require(token);
+    require(token);guard.check();
     java.util.concurrent.ScheduledFuture<?> deadline=WATCHDOG.schedule(()->close(token),timeout,java.util.concurrent.TimeUnit.MILLISECONDS);
     try{token.output.write(bytes);require(token);}finally{deadline.cancel(false);}
    }

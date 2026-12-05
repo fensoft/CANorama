@@ -120,7 +120,7 @@ Bridge::Bridge(std::string dir, std::string boot)
   for (unsigned char c : boot_) randomState_ = (randomState_ ^ c) * 1099511628211ULL;
   if (!randomState_) randomState_ = 1;
   try {
-    auto s = storage_.read("presets.json", 65536);
+    auto s = storage_.read("presets.json", 2 * 1024 * 1024);
     if (!s.empty()) {
       Json persisted(s);
       requireInt(persisted, "version", 1, 1);
@@ -137,10 +137,104 @@ Bridge::Bridge(std::string dir, std::string boot)
           throw std::runtime_error("Nom invalide");
       }
       presets_ = j.dump();
+      if (persisted.has("replay_state")) restoreReplays(Json(persisted.get("replay_state")));
     }
   } catch (const std::exception &e) {
+    periodicReplays_.clear();
+    restoringReplays_ = false;
     storage_.error = e.what();
   }
+}
+static Json maskBits(uint64_t mask) {
+  Json bits("[]");
+  for (unsigned bit = 0; bit < 64; ++bit)
+    if (mask & (uint64_t(1) << bit)) cJSON_AddItemToArray(bits.raw(), cJSON_CreateNumber(bit));
+  return bits;
+}
+bool Bridge::saveLibraryState(const Json &presets, const std::vector<PeriodicReplay> &replays) {
+  Json persisted, groups("[]");
+  persisted.put("version", 1);persisted.put("presets", presets);
+  for (const auto &replay : replays) {
+    Json group, signals("[]");
+    group.put("frame", frameJson(replay.frame, ""));
+    for (const auto &signal : replay.signals) {
+      Json request, variations("[]");
+      request.put("index", signal.index);request.put("period_ms", replay.periodMs);
+      if (signal.mask) request.put("signal_bits", maskBits(signal.mask));
+      if (signal.contextMask) request.put("context_bits", maskBits(signal.contextMask));
+      for (const auto &range : signal.ranges) {
+        Json variation, bits("[]");
+        for (auto bit : range.bits) cJSON_AddItemToArray(bits.raw(), cJSON_CreateNumber(bit));
+        variation.put("bits", bits);variation.put("signed", range.bias != 0);
+        variation.put("min", std::to_string(range.min));variation.put("max", std::to_string(range.max));
+        if (range.discrete) {
+          variation.put("discrete", true);
+          variation.put("hold_min", range.holdMin);variation.put("hold_max", range.holdMax);
+          if (!range.values.empty()) {
+            Json values("[]");
+            for (auto value : range.values) cJSON_AddItemToArray(values.raw(), cJSON_CreateString(std::to_string(value).c_str()));
+            variation.put("values", values);
+          }
+        }
+        cJSON_AddItemToArray(variations.raw(), cJSON_Duplicate(variation.raw(), 1));
+      }
+      request.put("variations", variations);
+      Json entry;entry.put("request", request);entry.put("paused", signal.paused);
+      cJSON_AddItemToArray(signals.raw(), cJSON_Duplicate(entry.raw(), 1));
+    }
+    group.put("signals", signals);
+    cJSON_AddItemToArray(groups.raw(), cJSON_Duplicate(group.raw(), 1));
+  }
+  persisted.put("replay_state", groups);
+  auto bytes = persisted.dump();
+  if (bytes.size() > 2 * 1024 * 1024) {
+    storage_.error = "Configuration de lecture trop volumineuse";return false;
+  }
+  return storage_.writeAtomic("presets.json", bytes);
+}
+void Bridge::restoreReplays(const Json &groups) {
+  if (!cJSON_IsArray(groups.raw()) || cJSON_GetArraySize(groups.raw()) > 128)
+    throw std::runtime_error("Lectures sauvegardées invalides");
+  restoringReplays_ = true;
+  Json presets(presets_);
+  std::vector<bool> claimed(size_t(cJSON_GetArraySize(presets.raw())), false);
+  const cJSON *item;
+  cJSON_ArrayForEach(item, groups.raw()) {
+    Json group(item);
+    if (!group.has("frame") || !cJSON_IsArray(group.get("signals")) ||
+        cJSON_GetArraySize(group.get("signals")) < 1 || cJSON_GetArraySize(group.get("signals")) > 128)
+      throw std::runtime_error("Groupe sauvegardé invalide");
+    Frame frame = parseFrame(Json(group.get("frame")));
+    for (const auto &existing : periodicReplays_)
+      if (existing.frame.bus == frame.bus && existing.frame.id == frame.id && existing.frame.extended == frame.extended)
+        throw std::runtime_error("Groupe sauvegardé dupliqué");
+    const cJSON *signal;
+    cJSON_ArrayForEach(signal, group.get("signals")) {
+      Json entry(signal);
+      if (!entry.has("request") || !cJSON_IsBool(entry.get("paused")))
+        throw std::runtime_error("Lecture sauvegardée invalide");
+      Json request(entry.get("request"));
+      int index = requireInt(request, "index", 0, int(claimed.size()) - 1);
+      if (claimed[size_t(index)]) throw std::runtime_error("Lecture sauvegardée dupliquée");
+      claimed[size_t(index)] = true;
+      Frame seed = parseFrame(Json(cJSON_GetArrayItem(presets.raw(), index)));
+      if (seed.bus != frame.bus || seed.id != frame.id || seed.extended != frame.extended || seed.dlc != frame.dlc)
+        throw std::runtime_error("Modèle sauvegardé incompatible avec sa lecture");
+      if (request.has("stop") || request.has("reset") || request.has("paused"))
+        throw std::runtime_error("Commande sauvegardée invalide");
+      auto response = http("POST", "/api/replay", request.dump());
+      if (response.status != 200) throw std::runtime_error("Réglages de lecture sauvegardés invalides");
+      Json pause;pause.put("index", requireInt(request, "index", 0, 127));pause.put("paused", entry.boolean("paused"));
+      if (http("POST", "/api/replay", pause.dump()).status != 200)
+        throw std::runtime_error("Pause sauvegardée invalide");
+    }
+    auto &replay = periodicReplays_.back();
+    if (replay.frame.bus != frame.bus || replay.frame.id != frame.id ||
+        replay.frame.extended != frame.extended || replay.frame.dlc != frame.dlc)
+      throw std::runtime_error("Trame de lecture sauvegardée incompatible");
+    replay.frame = frame;
+  }
+  restoringReplays_ = false;
 }
 void Bridge::initRing(Frame *mem, size_t cap) {
   if (!mem || !cap)
@@ -172,6 +266,21 @@ void Bridge::setKeys(int n) {
   if (gpio_ && !gpio_(uint8_t(n)))
     throw std::runtime_error("GPIO KEY non configurés");
   keys_ = n;
+  keysPulseActive_ = keysReleasePending_ = false;
+  keysPulseUntil_ = 0;
+  keysError_.clear();
+}
+void Bridge::releaseKeys() {
+  // An expired/disconnected lease must never survive as another timed press.
+  keysPulseActive_ = false;
+  keysPulseUntil_ = 0;
+  keysReleasePending_ = true;
+  try {
+    setKeys(0);
+  } catch (const std::exception &e) {
+    // Keep the last confirmed mask, and retry zero on subsequent ticks.
+    keysError_ = e.what();
+  }
 }
 uint64_t Bridge::randomBetween(uint64_t min, uint64_t max) {
   if (min == max) return min;
@@ -250,45 +359,71 @@ std::vector<Bridge::RandomSignal> Bridge::parseRanges(const Json &q, const Frame
   }
   return ranges;
 }
+static uint64_t replayMask(const Json &q, const char *name, const Frame &frame) {
+  if (!q.has(name)) return 0;
+  auto array = q.get(name);
+  if (!cJSON_IsArray(array) || cJSON_GetArraySize(array) > 64)
+    throw std::runtime_error("Masque de signal invalide");
+  uint64_t mask = 0;
+  const cJSON *bit;
+  cJSON_ArrayForEach(bit, array) {
+    if (!cJSON_IsNumber(bit) || !std::isfinite(bit->valuedouble) ||
+        std::floor(bit->valuedouble) != bit->valuedouble || bit->valuedouble < 0 ||
+        bit->valuedouble >= frame.dlc * 8)
+      throw std::runtime_error("Bit du signal hors DLC");
+    uint64_t flag = uint64_t(1) << unsigned(bit->valuedouble);
+    if (mask & flag) throw std::runtime_error("Bits du signal dupliqués");
+    mask |= flag;
+  }
+  return mask;
+}
 void Bridge::tick(uint64_t now) {
   now_ = now;
+  if (keysReleasePending_ || (keysPulseActive_ && now >= keysPulseUntil_))
+    releaseKeys();
   std::vector<Frame> frames;
   backend_->poll(now, frames);
   for (auto f : frames)
     receive(f);
-  if (periodic_ && now >= nextPeriodic_) {
-    nextPeriodic_ = now + uint64_t(periodicMs_) * 1000;
-    Frame frame = periodicFrame_;
-    for (auto &range : periodicRanges_) {
-      uint64_t value;
-      if (range.discrete) {
-        if (!range.remaining) {
-          if (range.started) {
-            if (range.values.size() > 1) {
-              size_t current = size_t(std::find(range.values.begin(), range.values.end(), range.current) - range.values.begin());
-              size_t next = size_t(randomBetween(0, range.values.size() - 2));
-              if (next >= current) ++next;
-              range.current = range.values[next];
-            } else if (range.values.empty() && range.min < range.max) {
-              uint64_t next = randomBetween(range.min, range.max - 1);
-              if (next >= range.current) ++next;
-              range.current = next;
+  for (auto &replay : periodicReplays_) {
+    if (now < replay.next || std::none_of(replay.signals.begin(), replay.signals.end(),
+        [](const ReplaySignal &s) { return !s.paused; })) continue;
+    replay.next = now + uint64_t(replay.periodMs) * 1000;
+    Frame frame = replay.frame;
+    for (auto &signal : replay.signals) {
+      if (signal.paused) continue;
+      for (auto &range : signal.ranges) {
+        uint64_t value;
+        if (range.discrete) {
+          if (!range.remaining) {
+            if (range.started) {
+              if (range.values.size() > 1) {
+                size_t current = size_t(std::find(range.values.begin(), range.values.end(), range.current) - range.values.begin());
+                size_t next = size_t(randomBetween(0, range.values.size() - 2));
+                if (next >= current) ++next;
+                range.current = range.values[next];
+              } else if (range.values.empty() && range.min < range.max) {
+                uint64_t next = randomBetween(range.min, range.max - 1);
+                if (next >= range.current) ++next;
+                range.current = next;
+              }
             }
+            range.started = true;
+            range.remaining = int(randomBetween(range.holdMin, range.holdMax));
           }
-          range.started = true;
-          range.remaining = int(randomBetween(range.holdMin, range.holdMax));
+          --range.remaining;
+          value = range.current;
+        } else value = randomBetween(range.min, range.max);
+        uint64_t raw = value ^ range.bias;
+        for (size_t i = 0; i < range.bits.size(); ++i) {
+          unsigned bit = range.bits[i], mask = 1u << (bit % 8);
+          frame.data[bit / 8] = uint8_t((frame.data[bit / 8] & ~mask) |
+                                       (((raw >> i) & 1u) ? mask : 0));
         }
-        --range.remaining;
-        value = range.current;
-      } else value = randomBetween(range.min, range.max);
-      uint64_t raw = value ^ range.bias;
-      for (size_t i = 0; i < range.bits.size(); ++i) {
-        unsigned bit = range.bits[i], mask = 1u << (bit % 8);
-        frame.data[bit / 8] = uint8_t((frame.data[bit / 8] & ~mask) |
-                                     (((raw >> i) & 1u) ? mask : 0));
       }
     }
     send(frame);
+    replay.frame = frame; // Paused fields keep their last emitted value.
   }
 }
 Json Bridge::hello(const char *type) const {
@@ -302,6 +437,7 @@ Json Bridge::hello(const char *type) const {
   j.put("lost", std::to_string(latest_ - count_));
   j.put("capacity", capacity_);
   j.put("dbc", storage_.dbc().json());
+  j.put("key_pulse", true);
   return j;
 }
 Json Bridge::status() const {
@@ -310,8 +446,27 @@ Json Bridge::status() const {
   j.put("simulation", simulated_.enabled);
   j.put("period_ms", simulated_.period_ms);
   j.put("keys", keys_);
-  j.put("periodic", periodic_);
-  j.put("periodic_random", periodic_ && !periodicRanges_.empty());
+  j.put("keys_pulse_active", keysPulseActive_);
+  j.put("keys_release_pending", keysReleasePending_);
+  j.put("keys_error", keysError_);
+  j.put("replay_reset", true);
+  bool randomized = false;
+  int activeGroups = 0;
+  Json replays("[]");
+  for (const auto &replay : periodicReplays_) {
+    bool active = false;
+    for (const auto &signal : replay.signals) {
+      active |= !signal.paused;
+      randomized |= !signal.paused && !signal.ranges.empty();
+      Json entry;entry.put("index", signal.index);entry.put("paused", signal.paused);
+      cJSON_AddItemToArray(replays.raw(), cJSON_Duplicate(entry.raw(), 1));
+    }
+    activeGroups += active ? 1 : 0;
+  }
+  j.put("periodic", activeGroups != 0);
+  j.put("periodic_random", randomized);
+  j.put("periodic_groups", activeGroups);
+  j.put("replays", replays);
   j.put("storage_error", storage_.error);
   return j;
 }
@@ -360,6 +515,25 @@ std::string Bridge::command(Session &s, const std::string &line) {
     else if (type == "keys") {
       setKeys(requireInt(q, "value", 0, 15));
       r.put("value", keys_);
+    } else if (type == "keys_pulse") {
+      const int value = requireInt(q, "value", 1, 15);
+      const int duration = requireInt(q, "duration_ms", 1, 5000);
+      const uint64_t interval = uint64_t(duration) * 1000;
+      if (keysPulseActive_ || keysReleasePending_ || keys_ != 0)
+        throw std::runtime_error("Sorties KEY déjà actives");
+      if (now_ > std::numeric_limits<uint64_t>::max() - interval)
+        throw std::runtime_error("Échéance KEY hors limites");
+      try {
+        setKeys(value);
+      } catch (...) {
+        // A GPIO adapter may have changed some pins before rejecting the mask.
+        releaseKeys();
+        throw;
+      }
+      keysPulseActive_ = true;
+      keysPulseUntil_ = now_ + interval;
+      r.put("value", value);
+      r.put("duration_ms", duration);
     } else if (type == "dbc_info") {
       r.put("type", "dbc_info");
       r.put("dbc", storage_.dbc().json());
@@ -419,11 +593,7 @@ std::vector<std::string> Bridge::poll(Session &s, size_t limit) {
 void Bridge::disconnect(Session &s) {
   s = Session{};
   storage_.abort();
-  try {
-    setKeys(0);
-  } catch (...) {
-    keys_ = 0;
-  }
+  releaseKeys();
 }
 static void validatePresets(const Json &j) {
   if (!cJSON_IsArray(j.raw()) || cJSON_GetArraySize(j.raw()) > 128)
@@ -535,34 +705,202 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
       Json q(body);
       validatePresets(q);
       auto next = q.dump();
-      Json persisted;
-      persisted.put("version", 1);
-      persisted.put("presets", q);
-      if (!storage_.writeAtomic("presets.json", persisted.dump())) {
+      // Reindex unchanged models before persistence; edited/deleted ones stop only
+      // their own replay. A failed save must leave all live configurations intact.
+      Json previous(presets_);
+      const int oldCount = cJSON_GetArraySize(previous.raw()), newCount = cJSON_GetArraySize(q.raw());
+      std::vector<int> remap(size_t(oldCount), -1);
+      std::vector<bool> claimed(size_t(newCount), false);
+      // Reserve unchanged positions first, so identical presets do not steal
+      // playback from another card. Remaining moves are matched one-to-one.
+      for (int i = 0; i < oldCount && i < newCount; ++i)
+        if (cJSON_Compare(cJSON_GetArrayItem(previous.raw(), i), cJSON_GetArrayItem(q.raw(), i), true)) {
+          remap[size_t(i)] = i;claimed[size_t(i)] = true;
+        }
+      for (int i = 0; i < oldCount; ++i) if (remap[size_t(i)] < 0)
+        for (int n = 0; n < newCount; ++n)
+          if (!claimed[size_t(n)] && cJSON_Compare(cJSON_GetArrayItem(previous.raw(), i), cJSON_GetArrayItem(q.raw(), n), true)) {
+            remap[size_t(i)] = n;claimed[size_t(n)] = true;break;
+          }
+      auto nextReplays = periodicReplays_;
+      for (auto &replay : nextReplays) {
+        for (auto &signal : replay.signals) signal.index = remap.at(size_t(signal.index));
+        replay.signals.erase(std::remove_if(replay.signals.begin(), replay.signals.end(),
+          [](const ReplaySignal &s) { return s.index < 0; }), replay.signals.end());
+        replay.contextMask = 0;
+        for (const auto &signal : replay.signals) replay.contextMask |= signal.contextMask;
+      }
+      nextReplays.erase(std::remove_if(nextReplays.begin(), nextReplays.end(),
+        [](const PeriodicReplay &r) { return r.signals.empty(); }), nextReplays.end());
+      if (!saveLibraryState(q, nextReplays)) {
         r.status = 500;
         throw std::runtime_error(storage_.error);
       }
       presets_ = next;
+      periodicReplays_ = std::move(nextReplays);
       r.body = presets_;
       return r;
     } else if (method == "POST" && path == "/api/replay") {
       if (body.size() > 16384) throw std::runtime_error("Variations trop volumineuses");
       Json q(body);
+      auto previousReplays = periodicReplays_;
+      Frame resetFrame;
+      bool emitReset = false, saved = false;
+      try {
       if (q.boolean("stop")) {
-        periodic_ = false;
-        periodicRanges_.clear();
+        periodicReplays_.clear();
+      } else if (q.has("reset")) {
+        if (!cJSON_IsTrue(q.get("reset"))) throw std::runtime_error("Reset invalide");
+        Json items(presets_);
+        int index = requireInt(q, "index", 0, cJSON_GetArraySize(items.raw()) - 1);
+        Json preset(cJSON_GetArrayItem(items.raw(), index));
+        preset.put("data", q.text("data"));
+        const Frame zero = parseFrame(preset);
+        const uint64_t mask = replayMask(q, "signal_bits", zero);
+        if (q.has("signal_bits") && !mask) throw std::runtime_error("Masque du signal vide");
+        const uint64_t context = replayMask(q, "context_bits", zero);
+        if (context & mask) throw std::runtime_error("Signal et multiplexeur superposés");
+        auto found = std::find_if(periodicReplays_.begin(), periodicReplays_.end(),
+          [&](const PeriodicReplay &r) { return r.frame.bus == zero.bus &&
+            r.frame.id == zero.id && r.frame.extended == zero.extended; });
+        Frame frame = zero;
+        PeriodicReplay next;
+        if (found != periodicReplays_.end()) {
+          next = *found;
+          if (next.frame.dlc != zero.dlc) throw std::runtime_error("DLC incompatible avec le groupe périodique");
+          if (mask && next.dbcHash != preset.text("dbc_hash"))
+            throw std::runtime_error("DBC incompatible avec le groupe périodique");
+          if (mask & next.contextMask) throw std::runtime_error("Multiplexeur verrouillé dans le groupe");
+          for (unsigned bit = 0; bit < unsigned(zero.dlc) * 8; ++bit)
+            if ((context & (uint64_t(1) << bit)) &&
+                ((next.frame.data[bit / 8] ^ zero.data[bit / 8]) & (1u << (bit % 8))))
+              throw std::runtime_error("Multiplexeurs incompatibles avec le groupe");
+          for (auto &signal : next.signals) {
+            if (mask && signal.mask && (mask & signal.mask) && mask != signal.mask)
+              throw std::runtime_error("Signaux périodiques superposés");
+            if (!mask || !signal.mask || (signal.mask & mask)) {
+              // A raw replay owns the whole frame; do not silently stop unrelated fields.
+              if (mask && !signal.mask) throw std::runtime_error("Arrêtez le rejeu brut avant de réinitialiser un signal");
+              signal.paused = true;
+              for (auto &range : signal.ranges) { range.started = false;range.remaining = 0; }
+            }
+          }
+          frame = next.frame;
+        } else if (mask) {
+          // With no replay, preserve the most recent bus context, not stale preset bits.
+          for (uint64_t seq = latest_; count_ && seq >= oldest() && seq; --seq) {
+            const auto &last = at(seq);
+            if (last.bus == zero.bus && last.id == zero.id && last.extended == zero.extended) {
+              if (last.dlc != zero.dlc) throw std::runtime_error("DLC de la dernière trame incompatible");
+              frame = last;break;
+            }
+          }
+        }
+        for (unsigned bit = 0; bit < unsigned(zero.dlc) * 8; ++bit)
+          if ((context & (uint64_t(1) << bit)) &&
+              ((frame.data[bit / 8] ^ zero.data[bit / 8]) & (1u << (bit % 8))))
+            throw std::runtime_error("Multiplexeur de la dernière trame incompatible");
+        for (unsigned bit = 0; bit < unsigned(zero.dlc) * 8; ++bit) {
+          unsigned flag = 1u << (bit % 8);
+          if (!mask || (mask & (uint64_t(1) << bit)))
+            frame.data[bit / 8] = uint8_t((frame.data[bit / 8] & ~flag) | (zero.data[bit / 8] & flag));
+        }
+        if (!capacity_) throw std::runtime_error("Tampon non initialisé");
+        // Persist before emitting, so a failed save cannot send an uncommitted zero.
+        resetFrame = frame;emitReset = true;
+        if (found != periodicReplays_.end()) { next.frame = frame;*found = std::move(next); }
+      } else if (q.has("paused")) {
+        if (!cJSON_IsBool(q.get("paused"))) throw std::runtime_error("Pause invalide");
+        Json items(presets_);
+        int index = requireInt(q, "index", 0, cJSON_GetArraySize(items.raw()) - 1);
+        bool found = false;
+        for (auto &replay : periodicReplays_) for (auto &signal : replay.signals)
+          if (signal.index == index) {
+            if (signal.paused && !q.boolean("paused")) replay.next = now_;
+            signal.paused = q.boolean("paused");found = true;
+          }
+        if (!found) { r.status = 409;throw std::runtime_error("Modèle périodique non configuré"); }
       } else {
         Json items(presets_);
         int index =
             requireInt(q, "index", 0, cJSON_GetArraySize(items.raw()) - 1);
         int period = requireInt(q, "period_ms", 20, 60000);
-        Frame f = parseFrame(Json(cJSON_GetArrayItem(items.raw(), index)));
+        Json preset(cJSON_GetArrayItem(items.raw(), index));
+        Frame f = parseFrame(preset);
         auto ranges = parseRanges(q, f);
-        periodicFrame_ = f;
-        periodicRanges_ = std::move(ranges);
-        periodicMs_ = period;
-        nextPeriodic_ = now_;
-        periodic_ = true;
+        const uint64_t mask = replayMask(q, "signal_bits", f);
+        const uint64_t context = replayMask(q, "context_bits", f);
+        if (q.has("signal_bits") && !mask)
+          throw std::runtime_error("Masque du signal vide");
+        if (context && !mask) throw std::runtime_error("Contexte sans signal");
+        for (const auto &range : ranges) for (auto bit : range.bits) {
+          if (mask && !(mask & (uint64_t(1) << bit)))
+            throw std::runtime_error("Variation hors du signal sélectionné");
+          if (context & (uint64_t(1) << bit))
+            throw std::runtime_error("Le multiplexeur doit rester fixe");
+        }
+        auto found = std::find_if(periodicReplays_.begin(), periodicReplays_.end(),
+          [&](const PeriodicReplay &r) { return r.frame.bus == f.bus &&
+            r.frame.id == f.id && r.frame.extended == f.extended; });
+        if (found == periodicReplays_.end() && periodicReplays_.size() >= 128)
+          throw std::runtime_error("Trop de groupes périodiques");
+        // Validate and modify a copy: failures must leave every live schedule intact.
+        PeriodicReplay next;
+        if (mask && found != periodicReplays_.end()) {
+          next = *found;
+          if (next.frame.dlc != f.dlc)
+            throw std::runtime_error("DLC incompatible avec le groupe périodique");
+          if (next.dbcHash != preset.text("dbc_hash"))
+            throw std::runtime_error("DBC incompatible avec le groupe périodique");
+          uint64_t locked = next.contextMask | context;
+          for (unsigned bit = 0; bit < unsigned(f.dlc) * 8; ++bit)
+            if ((locked & (uint64_t(1) << bit)) &&
+                ((next.frame.data[bit / 8] ^ f.data[bit / 8]) & (1u << (bit % 8))))
+              throw std::runtime_error("Multiplexeurs incompatibles avec le groupe");
+          for (const auto &signal : next.signals) {
+            if (signal.index == index && signal.mask != mask)
+              throw std::runtime_error("Arrêtez ce modèle avant de changer son masque");
+            if (!signal.mask && !signal.ranges.empty())
+              throw std::runtime_error("Arrêtez le rejeu brut variable avant de fusionner des signaux");
+            if ((signal.mask & mask) && signal.mask != mask)
+              throw std::runtime_error("Signaux périodiques superposés");
+            for (const auto &range : signal.ranges) for (auto bit : range.bits)
+              if (context & (uint64_t(1) << bit))
+                throw std::runtime_error("Multiplexeur déjà variable dans le groupe");
+          }
+          for (const auto &range : ranges) for (auto bit : range.bits)
+            if (next.contextMask & (uint64_t(1) << bit))
+              throw std::runtime_error("Multiplexeur verrouillé dans le groupe");
+          next.signals.erase(std::remove_if(next.signals.begin(), next.signals.end(),
+            [&](const ReplaySignal &s) { return s.mask == mask; }), next.signals.end());
+          for (unsigned bit = 0; bit < unsigned(f.dlc) * 8; ++bit) {
+            unsigned flag = 1u << (bit % 8);
+            if (mask & (uint64_t(1) << bit))
+              next.frame.data[bit / 8] = uint8_t((next.frame.data[bit / 8] & ~flag) |
+                                                            (f.data[bit / 8] & flag));
+          }
+        } else {
+          next.frame = f;
+          next.dbcHash = preset.text("dbc_hash");
+        }
+        next.contextMask |= context;
+        next.signals.push_back({mask, context, index, false, std::move(ranges)});
+        next.periodMs = period;
+        next.next = now_;
+        if (found == periodicReplays_.end()) periodicReplays_.push_back(std::move(next));
+        else *found = std::move(next);
+      }
+      if (!restoringReplays_) {
+        if (!saveLibraryState(Json(presets_), periodicReplays_)) {
+          r.status = 500;throw std::runtime_error(storage_.error);
+        }
+        saved = true;
+      }
+      if (emitReset) send(resetFrame);
+      } catch (...) {
+        periodicReplays_ = std::move(previousReplays);
+        if (saved) saveLibraryState(Json(presets_), periodicReplays_);
+        throw;
       }
       result = status();
     } else if (method == "GET" && path == "/api/dbc") {

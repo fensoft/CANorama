@@ -45,11 +45,18 @@ globalThis.WebCAN = (() => {
  const key=f=>`${f.bus}|${f.id}|${f.extended}`;
  function remember(state,frame){
   const id=key(frame),previous=state.last.get(id);
+  // Composition may remember optimistic sends without source timestamps.
+  // Only confirmed source frames belong in the monitor, independently of backlog.
+  if(frame.direction&&frame.timestamp_us!==undefined){
+   state.monitorLast??=new Map();const confirmed=state.monitorLast.get(id);
+   if(!confirmed||BigInt(confirmed.seq)<=BigInt(frame.seq)){state.monitorLast.delete(id);state.monitorLast.set(id,frame);}
+  }
   if(previous?.seq&&frame.seq&&BigInt(previous.seq)>BigInt(frame.seq))return;
   state.last.delete(id);state.last.set(id,frame);if(state.last.size>512)state.last.delete(state.last.keys().next().value);
  }
+ function monitorFrames(state,latestOnly){const frames=latestOnly?Array.from(state.monitorLast?.values()||[]):state.frames;return frames.filter(f=>BigInt(f.seq)>BigInt(state.monitorAfter||'0'));}
  function ingest(state,response) {
-  if(state.boot!==response.boot){state.boot=response.boot;state.after='0';state.frames=[];state.last.clear();return;}
+  if(state.boot!==response.boot){state.boot=response.boot;state.after='0';state.monitorAfter='0';state.frames=[];state.last.clear();state.monitorLast?.clear();return;}
   for(const frame of response.frames||[]) {
    if(BigInt(frame.seq)<=BigInt(state.after))continue;
    state.after=frame.seq;state.frames.push(frame);remember(state,frame);
@@ -65,6 +72,14 @@ globalThis.WebCAN = (() => {
   }));
   return choices;
  }
+ function matchesFrame(frame,query,dbc){
+  const normalize=text=>text.normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase();
+  const terms=normalize(query).trim().split(/\s+/).filter(Boolean);
+  if(!terms.length)return true;
+  const message=dbc?.messages.find(m=>m.id===frame.id&&m.extended===frame.extended);
+  const searchable=normalize(`${frame.bus} ${frame.direction||''} 0x${frame.id.toString(16)} ${frame.id} ${frame.extended?'Étendu':'Standard'} ${frame.data} ${frame.data.match(/../g)?.join(' ')||''} ${message?.name||''} ${message?.signals.map(s=>s.name).join(' ')||''}`);
+  return terms.every(term=>searchable.includes(term));
+ }
  function replayVariations(frame,dbc,percent){
   DBC.validateFrame(frame);
   if(percent===0)return [];
@@ -74,18 +89,57 @@ globalThis.WebCAN = (() => {
   if(!message)throw Error('Chargez la DBC de ce modèle pour une variation contrôlée, ou choisissez 0 % pour un rejeu fixe.');
   return DBC.periodicRanges(message,DBC.bytes(frame.data),percent,frame.signal);
  }
+ function replayFields(frame,dbc,percent){
+  const variations=replayVariations(frame,dbc,percent);
+  // Raw replay at 0% remains usable without the original DBC.
+  if(!frame.signal||!dbc||frame.dbc_hash!==dbc.hash)return {variations};
+  const message=dbc.messages.find(m=>m.id===frame.id&&m.extended===frame.extended&&m.dlc===frame.dlc);
+  if(!message)throw Error('Message absent de la DBC du signal enregistré.');
+  return {variations,...DBC.replayLayout(message,DBC.bytes(frame.data),frame.signal)};
+ }
  function createPreset(name,frame,selection,previous){
   let target=selection;
   if(!target&&previous&&previous.bus===frame.bus&&previous.id===frame.id&&previous.extended===frame.extended&&previous.dlc===frame.dlc&&previous.signal)target={signal:previous.signal,dbc_hash:previous.dbc_hash};
   return validatePresets([{name,...frame,...target}])[0];
  }
- return {sha256,readArchive,validatePresets,ingest,key,remember,signalChoices,replayVariations,createPreset};
+ function presetLastValue(preset,last,dbc){
+  const frame=last.get(key(preset));
+  if(!frame)return '—';
+  if(frame.dlc!==preset.dlc)return 'DLC incompatible';
+  if(preset.signal&&dbc&&preset.dbc_hash===dbc.hash){
+   try{
+    const signal=DBC.decodeFrame(dbc,frame).signals.find(s=>s.name===preset.signal);
+    if(!signal)return 'Signal inactif';
+    return `${signal.value}${signal.unit?' '+signal.unit:''}${signal.label?' · '+signal.label:''}`;
+   }catch{return 'Décodage indisponible';}
+  }
+  return `${frame.data.match(/../g)?.join(' ')||'∅'} (brut)`;
+ }
+ function resetFields(preset,dbc){
+  if(!preset.signal)return {data:'00'.repeat(preset.dlc)};
+  if(!dbc||preset.dbc_hash!==dbc.hash)throw Error('Chargez la DBC correspondante pour remettre ce signal à zéro.');
+  const message=dbc.messages.find(m=>m.id===preset.id&&m.extended===preset.extended&&m.dlc===preset.dlc);
+  if(!message)throw Error('Message absent de la DBC correspondante.');
+  const base=DBC.bytes(preset.data),layout=DBC.replayLayout(message,base,preset.signal);
+  return {data:DBC.hex(DBC.encodeSignal(message,preset.signal,'0',base)),...layout};
+ }
+ return {sha256,readArchive,validatePresets,ingest,key,remember,signalChoices,matchesFrame,monitorFrames,replayVariations,replayFields,createPreset,presetLastValue,resetFields};
 })();
 
 if(typeof document!=='undefined') (()=>{
  const $=id=>document.getElementById(id);
- const state={boot:null,after:'0',frames:[],last:new Map(),dbc:null,presets:[],libraryReady:false,mode:'dbc',edit:null,preview:null,dbcHash:null,decodedFrame:null};
- let polling=false,libraryBusy=false,dbcLoading=false;
+ const themeRoot=document.documentElement,systemTheme=matchMedia('(prefers-color-scheme: dark)');
+ function setTheme(theme,remember=false){
+  themeRoot.dataset.theme=theme;const dark=theme==='dark',button=$('theme-toggle');
+  button.textContent=dark?'☀':'☾';button.setAttribute('aria-pressed',String(dark));button.title=`Passer au thème ${dark?'clair':'sombre'}`;
+  if(remember){themeRoot.dataset.themePreference=theme;try{localStorage.setItem('atelier-can-theme',theme);}catch{}}
+ }
+ setTheme(themeRoot.dataset.theme||(systemTheme.matches?'dark':'light'));
+ $('theme-toggle').onclick=()=>setTheme(themeRoot.dataset.theme==='dark'?'light':'dark',true);
+ systemTheme.addEventListener('change',event=>{if(themeRoot.dataset.themePreference==='system')setTheme(event.matches?'dark':'light');});
+ const state={boot:null,after:'0',frames:[],last:new Map(),dbc:null,presets:[],libraryReady:false,mode:'dbc',edit:null,preview:null,dbcHash:null,decodedFrame:null,replays:null,replayRevision:0};
+ let polling=false,libraryBusy=false,dbcLoading=false,replayBusy=false,presetValues=[];
+ let replayResetSupported=false;
  function node(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
  function notice(message,error=false){$('notice').hidden=false;$('notice').textContent=message;$('notice').className=error?'error':'';}
  function action(fn){return async event=>{event?.preventDefault();try{await fn(event);}catch(error){notice(error.message,true);}};}
@@ -147,28 +201,67 @@ if(typeof document!=='undefined') (()=>{
    const compressed=new Uint8Array(await response.arrayBuffer()),dbc=await WebCAN.readArchive(compressed,{hash,size});
    state.dbc=dbc;state.dbcHash=dbc.hash;const bad=dbc.messages.filter(m=>m.errors.length).length;
    $('dbc-state').textContent=`${dbc.messages.length} messages · ${dbc.size.toLocaleString('fr-FR')} octets · SHA-256 ${dbc.hash.slice(0,12)}…${bad?` · ${bad} message(s) non encodable(s), diagnostics dans l’aperçu`:''}`;searchSignals(true);renderDecoded();
-  }finally{dbcLoading=false;}
+  }finally{dbcLoading=false;refreshPresetValues();}
  }
  function mode(value){state.mode=value;$('dbc-editor').hidden=value!=='dbc';$('raw-editor').hidden=value!=='raw';$('mode-dbc').setAttribute('aria-pressed',String(value==='dbc'));$('mode-raw').setAttribute('aria-pressed',String(value==='raw'));refreshPreview();}
- async function saveLibrary(next){if(!state.libraryReady)throw Error('La bibliothèque doit être chargée avant toute modification.');if(libraryBusy)throw Error('Sauvegarde déjà en cours.');libraryBusy=true;try{const validated=WebCAN.validatePresets(next);await api('/api/presets',validated);state.presets=validated;cancelEdit();renderPresets();}finally{libraryBusy=false;}}
- async function send(frame){const {bus,id,extended,dlc,data}=frame,payload={bus,id,extended,dlc,data};const response=await api('/api/send',payload);WebCAN.remember(state,{...payload,seq:response.seq});}
- function editPreset(index){const p=state.presets[index];state.edit=index;$('bus').value=p.bus;$('raw-id').value='0x'+p.id.toString(16);$('raw-type').value=p.extended?'extended':'standard';$('raw-dlc').value=p.dlc;$('raw-data').value=p.data;$('preset-name').value=p.name;$('cancel-edit').hidden=false;mode('raw');$('compose').scrollIntoView({behavior:'smooth'});}
+ async function saveLibrary(next){if(!state.libraryReady)throw Error('La bibliothèque doit être chargée avant toute modification.');if(libraryBusy||replayBusy)throw Error('Opération déjà en cours.');libraryBusy=true;state.replayRevision++;syncReplayButtons();try{const validated=WebCAN.validatePresets(next);await api('/api/presets',validated);state.presets=validated;state.replays=null;cancelEdit();renderPresets();renderStatus(await api('/api/status'));}finally{libraryBusy=false;state.replayRevision++;syncReplayButtons();}}
+ async function send(frame){const {bus,id,extended,dlc,data}=frame,payload={bus,id,extended,dlc,data};const response=await api('/api/send',payload);WebCAN.remember(state,{...payload,seq:response.seq});refreshPresetValues();}
+ function editPreset(index){const p=state.presets[index];state.edit=index;$('bus').value=p.bus;$('raw-id').value='0x'+p.id.toString(16);$('raw-type').value=p.extended?'extended':'standard';$('raw-dlc').value=p.dlc;$('raw-data').value=p.data;$('preset-name').value=p.name;$('cancel-edit').hidden=false;$('compose').open=true;mode('raw');$('compose').scrollIntoView({behavior:'smooth'});}
  function cancelEdit(){state.edit=null;$('cancel-edit').hidden=true;$('preset-name').value='';}
+ function syncReplayButtons(){
+  for(const button of document.querySelectorAll('[data-replay-index]')){
+   const index=Number(button.dataset.replayIndex),entry=state.replays?.find(r=>r.index===index),playing=entry?.paused===false;
+   button.textContent=playing?'⏸':'▶';button.setAttribute('aria-pressed',String(playing));
+   button.setAttribute('aria-label',`${playing?'Mettre en pause':entry?'Reprendre':'Démarrer'} ${state.presets[index]?.name||'le modèle'}`);
+   button.title=state.replays===null?'Mettez à jour ou redémarrez la source CAN pour activer Lecture/Pause.':playing?'Pause — arrêter ce modèle uniquement':entry?'Lecture — reprendre avec les réglages conservés':'Lecture — démarrer avec les réglages choisis';
+   button.className=playing?'replay-toggle':'replay-toggle secondary';button.disabled=replayBusy||libraryBusy||state.replays===null;
+  }
+ }
+ async function replayCommand(payload){
+  if(replayBusy||libraryBusy)throw Error('Opération déjà en cours.');
+  replayBusy=true;state.replayRevision++;syncReplayButtons();
+  try{const response=await api('/api/replay',payload);renderStatus(response);if(!payload.stop&&!Array.isArray(response.replays))throw Error('Source CAN ancienne version : mettez-la à jour ou redémarrez le serveur pour Lecture/Pause.');}
+  finally{replayBusy=false;state.replayRevision++;syncReplayButtons();}
+ }
+ async function toggleReplay(index){
+  const p=state.presets[index],entry=state.replays?.find(r=>r.index===index);
+  if(entry){
+   const paused=!entry.paused;await replayCommand({index,paused});
+   notice(`Envoi périodique de « ${p.name} » ${paused?'en pause':'repris'}.`);return;
+  }
+  const percent=integer($('replay-variation').value,0,100,'Variation'),fields=WebCAN.replayFields(p,state.dbc,percent),variations=fields.variations;
+  await replayCommand({index,period_ms:integer($('replay-period').value,20,60000,'Intervalle'),...fields});
+  const rhythm=variations[0];
+  notice(`Envoi périodique de « ${p.name} » démarré · ${rhythm?.discrete?`changement d’état après ${rhythm.hold_min===rhythm.hold_max?rhythm.hold_min:`${rhythm.hold_min} à ${rhythm.hold_max}`} envois`:variations.length?`aléatoire ±${percent} % du range DBC autour de la valeur enregistrée`:'valeurs fixes (variation nulle ou résolution insuffisante)'}.`);
+ }
  function renderPresets(){
+  presetValues=[];
   $('presets').replaceChildren();$('preset-count').textContent=`${state.presets.length} / 128`;
   if(!state.presets.length)$('presets').append(node('p','Aucun modèle enregistré. Composez une trame pour commencer.','muted'));
   state.presets.forEach((p,index)=>{
-   const card=node('article',undefined,'preset-card');card.append(node('h3',p.name),node('p',`${p.bus} · 0x${p.id.toString(16).toUpperCase()} · ${p.extended?'étendu':'standard'} · DLC ${p.dlc} · ${p.data||'∅'}`,'muted mono'));
-   card.append(node('p',p.signal?`Signal variable : ${p.signal}`:'Aucun signal variable sélectionné · modèle brut','muted'));
-   const row=node('div',undefined,'row');
-   const actions=[['Envoyer',async()=>{await send(p);notice(`Modèle « ${p.name} » envoyé.`);}],['Modifier',()=>editPreset(index)],['Dupliquer',()=>{let name=p.name;while(new TextEncoder().encode(name+' (copie)').length>96)name=Array.from(name).slice(0,-1).join('');return saveLibrary([...state.presets,{...p,name:name+' (copie)'}]);}],['Périodique',async()=>{
-    const percent=integer($('replay-variation').value,0,100,'Variation'),variations=WebCAN.replayVariations(p,state.dbc,percent);
-    await api('/api/replay',{index,period_ms:integer($('replay-period').value,20,60000,'Intervalle'),variations});
-    const rhythm=variations[0];
-    notice(`Envoi périodique de « ${p.name} » démarré · ${rhythm?.discrete?`changement d’état après ${rhythm.hold_min===rhythm.hold_max?rhythm.hold_min:`${rhythm.hold_min} à ${rhythm.hold_max}`} envois`:variations.length?`aléatoire ±${percent} % du range DBC autour de la valeur enregistrée`:'valeurs fixes (variation nulle ou résolution insuffisante)'}.`);
-   }],['Supprimer',()=>saveLibrary(state.presets.filter((_,i)=>i!==index))]];
-   for(const [label,fn]of actions){const button=node('button',label,'secondary');button.type='button';button.addEventListener('click',action(fn));row.append(button);}card.append(row);$('presets').append(card);
+   const card=node('article',undefined,'preset-card'),head=node('div',undefined,'preset-head'),info=node('details',undefined,'preset-info'),heading=node('summary');heading.append(node('h3',p.name));
+   const value=node('span',undefined,'preset-value mono');heading.append(value);info.append(heading);presetValues.push({preset:p,output:value});
+   const meta=node('p',`${p.bus} · 0x${p.id.toString(16).toUpperCase()}${p.signal?` · ${p.signal}`:''}`,'muted preset-meta');meta.title=`${meta.textContent} · ${p.extended?'Étendu':'Standard'} · DLC ${p.dlc} · ${p.data||'∅'}`;info.append(meta);
+   const row=node('div',undefined,'preset-actions');
+   const play=node('button','▶','replay-toggle secondary');play.type='button';play.dataset.replayIndex=String(index);play.addEventListener('click',action(()=>toggleReplay(index)));row.append(play);
+   const reset=node('button','↺','secondary preset-reset');reset.type='button';reset.title='Remettre le signal à zéro';reset.setAttribute('aria-label',reset.title);
+   reset.addEventListener('click',action(async()=>{
+    if(!replayResetSupported)throw Error('Mettez à jour ou redémarrez la source CAN pour remettre un signal à zéro.');
+    await replayCommand({index,reset:true,...WebCAN.resetFields(p,state.dbc)});
+    notice(`Signal de « ${p.name} » remis à zéro et en pause.`);
+   }));row.append(reset);
+   const actions=[['Envoyer',async()=>{await send(p);notice(`Modèle « ${p.name} » envoyé.`);}],['Modifier',()=>editPreset(index)],['Dupliquer',()=>{let name=p.name;while(new TextEncoder().encode(name+' (copie)').length>96)name=Array.from(name).slice(0,-1).join('');return saveLibrary([...state.presets,{...p,name:name+' (copie)'}]);}],['Supprimer',()=>saveLibrary(state.presets.filter((_,i)=>i!==index))]];
+   const icons={Envoyer:'↗',Modifier:'✎',Dupliquer:'⧉',Supprimer:'×'};
+   for(const [label,fn]of actions){const button=node('button',undefined,'secondary preset-action'),icon=node('span',icons[label],'action-icon');icon.setAttribute('aria-hidden','true');button.append(icon,node('span',label,'action-label'));button.type='button';button.title=label;button.setAttribute('aria-label',label);button.addEventListener('click',action(fn));row.append(button);}head.append(info,row);card.append(head);$('presets').append(card);
   });
+  syncReplayButtons();
+  refreshPresetValues();
+ }
+ function refreshPresetValues(){
+  for(const {preset,output}of presetValues){
+   const text=`Dernière valeur : ${WebCAN.presetLastValue(preset,state.last,state.dbc)}`;
+   if(output.textContent!==text)output.textContent=text;
+  }
  }
  function renderDecoded(){
   const frame=state.decodedFrame;$('decoded-signals').replaceChildren();
@@ -181,23 +274,32 @@ if(typeof document!=='undefined') (()=>{
    for(const signal of decoded.signals){const row=node('tr');for(const value of [signal.name,signal.value,signal.unit,signal.label||'—',signal.raw])row.append(node('td',value));$('decoded-signals').append(row);}
   }catch(error){$('decode-status').textContent=error.message;}
  }
- function selectFrame(frame){state.decodedFrame={...frame,boot:state.boot};renderDecoded();renderFrames();$('decode').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});}
+ function selectFrame(frame){state.decodedFrame={...frame,boot:state.boot};$('decode').open=true;renderDecoded();renderFrames();$('decode').scrollIntoView({behavior:matchMedia('(prefers-reduced-motion: reduce)').matches?'auto':'smooth',block:'nearest'});}
+ document.querySelector('nav').addEventListener('click',event=>{const link=event.target.closest('a[href^="#"]');if(!link)return;const target=document.getElementById(link.hash.slice(1));if(target?.tagName==='DETAILS')target.open=true;});
  function renderFrames(){
   const bus=$('filter-bus').value,direction=$('filter-direction').value,idText=$('filter-id').value.trim();let id;
   try{if(idText)id=integer(idText,0,0x1fffffff,'Filtre ID');$('filter-id').setCustomValidity('');}catch(error){$('filter-id').setCustomValidity(error.message);return;}
-  const frames=state.frames.filter(f=>(!bus||f.bus===bus)&&(!direction||f.direction===direction)&&(id===undefined||f.id===id));
+  const query=$('monitor-search').value;
+  const latestOnly=$('monitor-mode').getAttribute('aria-pressed')==='true',source=WebCAN.monitorFrames(state,latestOnly);
+  const frames=source.filter(f=>(!bus||f.bus===bus)&&(!direction||f.direction===direction)&&(id===undefined||f.id===id)&&WebCAN.matchesFrame(f,query,state.dbc));
   const fragment=document.createDocumentFragment();for(const f of frames.slice().reverse()){const row=node('tr',undefined,'frame-row');row.tabIndex=0;row.setAttribute('aria-selected',String(state.decodedFrame?.seq===f.seq&&state.decodedFrame?.boot===state.boot));row.setAttribute('aria-label',`Décoder la trame ${f.seq}, ${f.bus}, ID 0x${f.id.toString(16).toUpperCase()}`);row.onclick=()=>selectFrame(f);row.onkeydown=event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();selectFrame(f);}};for(const text of [f.seq,f.timestamp_us,f.bus,f.direction.toUpperCase(),'0x'+f.id.toString(16).toUpperCase(),f.extended?'Étendu':'Standard',f.dlc,f.data.match(/../g)?.join(' ')||'∅'])row.append(node('td',String(text)));fragment.append(row);}$('frames').replaceChildren(fragment);
-  $('monitor-info').textContent=`${frames.length} trame(s) affichée(s), ${state.frames.length} retenue(s) · Horloge monotone en µs · Dernière séquence ${state.after}`;
+  $('monitor-capacity').textContent=latestOnly?'Une ligne par bus / ID / type':'300 trames maximum';
+  $('monitor-info').textContent=`${latestOnly?'Dernières valeurs':'Log'} · ${frames.length} trame(s) affichée(s), ${source.length} retenue(s) · Horloge monotone en µs · Dernière séquence ${state.after}`;
  }
- function renderStatus(status){
-  $('status').replaceChildren();for(const [label,value]of [['Source',typeof status.backend==='string'?status.backend:JSON.stringify(status.backend)],['Simulation',status.simulation?'Active':'Arrêtée'],['Capacité tampon',status.capacity],['Trames perdues',status.lost],['Sorties KEY',status.keys],['Horloge (µs)',status.clock_us]]){const el=node('div',label,'metric');el.append(node('strong',String(value??'—')));$('status').append(el);}
-  $('storage-error').hidden=!status.storage_error;$('storage-error').textContent=status.storage_error||'';
+ function renderStatus(status,syncReplays=true){
+  replayResetSupported=status.replay_reset===true;
+  const replaySupported=Array.isArray(status.replays);
+  if(syncReplays){state.replays=replaySupported?status.replays:null;syncReplayButtons();}
+  $('status').replaceChildren();for(const [label,value]of [['Source',typeof status.backend==='string'?status.backend:JSON.stringify(status.backend)],['Simulation',status.simulation?'Active':'Arrêtée'],['ID périodiques actifs',status.periodic_groups??0],['Capacité tampon',status.capacity],['Trames perdues',status.lost],['Sorties KEY',status.keys],['Horloge (µs)',status.clock_us]]){const el=node('div',label,'metric');el.append(node('strong',String(value??'—')));$('status').append(el);}
+  const error=status.storage_error||(!replaySupported?'Source CAN ancienne version : mettez-la à jour ou redémarrez le serveur pour Lecture/Pause.':'');
+  $('storage-error').hidden=!error;$('storage-error').textContent=error;
   // Avoid overwriting a control while the user is editing it.
   if(!document.activeElement?.closest('#simulation-form')){$('simulation-enabled').checked=!!status.simulation;$('simulation-period').value=status.period_ms||1000;}
  }
  async function poll(){
   if(polling)return;polling=true;
-  try{const response=await api(`/api/frames?after=${encodeURIComponent(state.after)}&limit=200`);WebCAN.ingest(state,response);renderStatus(response);renderFrames();refreshPreview();$('connection').textContent='Source connectée';$('connection').className='badge';}
+  const revision=state.replayRevision;
+  try{const response=await api(`/api/frames?after=${encodeURIComponent(state.after)}&limit=200`);WebCAN.ingest(state,response);renderStatus(response,!replayBusy&&!libraryBusy&&revision===state.replayRevision);renderFrames();refreshPreview();refreshPresetValues();$('connection').textContent='Source connectée';$('connection').className='badge';}
   catch(error){$('connection').textContent='Source inaccessible';$('connection').className='badge offline';$('storage-error').hidden=false;$('storage-error').textContent=error.message;}
   finally{polling=false;setTimeout(poll,500);}
  }
@@ -222,11 +324,12 @@ if(typeof document!=='undefined') (()=>{
   await saveLibrary(next);cancelEdit();notice('Modèle sauvegardé.');
  });
  $('cancel-edit').onclick=cancelEdit;
- $('stop').onclick=action(async()=>{await api('/api/replay',{stop:true});notice('Tous les envois périodiques sont arrêtés.');});
+ $('stop').onclick=action(async()=>{await replayCommand({stop:true});notice('Tous les envois périodiques sont arrêtés.');});
  $('export').onclick=action(()=>{if(!state.libraryReady)throw Error('La bibliothèque doit être chargée avant son export.');const url=URL.createObjectURL(new Blob([JSON.stringify(state.presets,null,2)],{type:'application/json'}));const a=node('a');a.href=url;a.download='bibliotheque-can.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);});
- $('import').onchange=action(async()=>{const file=$('import').files[0];if(!file)return;if(file.size>262144)throw Error('Fichier JSON trop volumineux (256 Kio maximum).');const items=WebCAN.validatePresets(JSON.parse(await file.text()));await api('/api/replay',{stop:true});await saveLibrary(items);cancelEdit();notice('Bibliothèque importée ; les envois périodiques sont arrêtés.');$('import').value='';});
- for(const id of ['filter-bus','filter-id','filter-direction'])$(id).oninput=renderFrames;
- $('clear').onclick=()=>{state.frames=[];renderFrames();};
+ $('import').onchange=action(async()=>{const file=$('import').files[0];if(!file)return;if(file.size>262144)throw Error('Fichier JSON trop volumineux (256 Kio maximum).');const items=WebCAN.validatePresets(JSON.parse(await file.text()));await replayCommand({stop:true});await saveLibrary(items);cancelEdit();notice('Bibliothèque importée ; les envois périodiques sont arrêtés.');$('import').value='';});
+ for(const id of ['filter-bus','filter-id','filter-direction','monitor-search'])$(id).oninput=renderFrames;
+ $('monitor-mode').onclick=()=>{const latest=$('monitor-mode').getAttribute('aria-pressed')!=='true';$('monitor-mode').setAttribute('aria-pressed',String(latest));$('monitor-mode').textContent=latest?'Dernières valeurs':'Log';renderFrames();};
+ $('clear').onclick=()=>{state.frames=[];state.monitorAfter=state.after;renderFrames();};
  $('keys').oninput=()=>{try{$('keys-bits').textContent=integer($('keys').value,0,15,'Masque').toString(2).padStart(4,'0');}catch{$('keys-bits').textContent='—';}};
  $('keys-form').onsubmit=action(async()=>{const value=integer($('keys').value,0,15,'Masque');await api('/api/keys',{value});notice(`Masque ${value} appliqué.`);});
  $('backend-form').onsubmit=action(async()=>{await api('/api/backend',{mode:$('backend').value});notice('Source sélectionnée.');});

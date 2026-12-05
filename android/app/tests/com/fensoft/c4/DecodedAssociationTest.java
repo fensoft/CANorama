@@ -36,18 +36,19 @@ public final class DecodedAssociationTest {
         String[] parkingActions={"SET Parking avant gauche","SET Parking avant centre","SET Parking avant droite","SET Parking arrière gauche","SET Parking arrière centre","SET Parking arrière droite"};
         String[] sensors={"frontLeft","frontCenter","frontRight","rearLeft","rearCenter","rearRight"};
         for(int i=0;i<6;i++)check(SignalAssociation.isSet(parkingActions[i])&&sensors[i].equals(SignalAssociation.parkingSensor(parkingActions[i])),"six parking routes");
-        check(SignalAssociation.distance("350")==350&&SignalAssociation.distance("9999")==500&&SignalAssociation.distance("-8")==-1&&SignalAssociation.distance("42.5")==43,"distance is cm, not percent");
+        check(SignalAssociation.setHelp(parkingActions[0]).contains("min/max DBC"),"radar uses the associated signal range, not centimetres");
         check(SignalAssociation.parkingShown("show",false,false),"force show");
         check(!SignalAssociation.parkingShown("hide",true,true),"hide overrides reverse and demo");
         check(SignalAssociation.parkingShown("auto",true,false)&&!SignalAssociation.parkingShown("auto",false,false),"automatic visibility retained");
         SignalAssociation.ParkingZeroDelay delay=new SignalAssociation.ParkingZeroDelay();
         check(!delay.hidden(true,true,0),"zero radar initially visible");
-        check(!delay.hidden(true,true,999),"keep popup before one second");
-        check(delay.hidden(true,true,1000)&&delay.hidden(true,true,9000),"hide after one continuous second and stay hidden");
+        check(!delay.hidden(true,true,1000),"keep popup after one second");
+        check(!delay.hidden(true,true,1999),"keep popup before two seconds");
+        check(delay.hidden(true,true,2000)&&delay.hidden(true,true,9000),"hide after two continuous seconds and stay hidden");
         check(!delay.hidden(true,false,9100),"nonzero radar reappears immediately");
         check(!delay.hidden(true,true,9200),"restart delay after a nonzero value");
         check(!delay.hidden(false,true,9300),"disabled radar clears timer");
-        check(!delay.hidden(true,true,20000)&&!delay.hidden(true,true,20999)&&delay.hidden(true,true,21000),"new activation gets its own full delay");
+        check(!delay.hidden(true,true,20000)&&!delay.hidden(true,true,21999)&&delay.hidden(true,true,22000),"new activation gets its own full delay");
         System.out.println("Decoded filters and SET associations: all checks passed");
     }
 }

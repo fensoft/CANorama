@@ -38,6 +38,19 @@ New frames after replay use the same clock mapping. Wall dates are estimates.
 - `send`: `rid`, `bus`, `id`, `extended`, `dlc`, `data` → ack with `seq`.
 - `keys`: `rid`, `value` integer 0..15 → ack with `value`. Bit n maps output n.
   Reset to zero on disconnect/start. Pins configurable on ESP; unconfigured fails.
+- `keys_pulse`: `rid`, `value` integer 1..15, `duration_ms` integer 1..5000 → ack
+  with accepted `value` and `duration_ms`. Requires `hello`; advertised by
+  `key_pulse:true` in hello/status. Applies immediately and releases all KEYs to
+  zero on the first source tick at/after its monotonic deadline, independently
+  of ACK delivery. Rejects another pulse/manual hold already active. Invalid
+  requests do not change an existing deadline. A successful manual `keys`
+  override cancels the lease; `keys:0` releases/cancels it. Disconnect releases
+  and cancels; no pulse is persisted or replayed. A GPIO failure retains the
+  last confirmed mask and retries zero on ticks, exposed as
+  `keys_release_pending:true` and `keys_error`; `keys_pulse_active` reports a
+  currently scheduled lease. Clients must not fall back to held `keys` when
+  pulse capability is absent. Android waits 3 seconds locally and sends one
+  500ms pulse, bound to the session captured by the tap.
 - `dbc_info`: `rid` → `dbc_info` with `rid`, `dbc`.
 - `dbc_begin`: `rid`, `hash` (64 lowercase hex), `size` (uncompressed),
   `compressed` → ack `offset:0`. At most 2 MiB uncompressed, 1 MiB compressed.
@@ -49,10 +62,17 @@ New frames after replay use the same clock mapping. Wall dates are estimates.
   base64 `data`, boolean `eof`, `dbc`. Recheck hash on every response; restart if
   changed. Client validates gzip/hash and atomically installs only when complete.
 
-Android compresses selected DBC with GZIPOutputStream before publishing. If
-server has no DBC Android publishes its active DBC. Otherwise mismatched clients
-download server DBC. Explicit publication from Android replaces server DBC.
-Binary gzip is stored unchanged; SHA is over uncompressed bytes, not gzip headers.
+At every connection Android compares its selected DBC SHA with `hello.dbc.hash`.
+An identical hash requires no transfer. An absent or different server hash causes
+Android to publish its selected DBC automatically using GZIPOutputStream and
+begin/chunk/commit. Android is authoritative at connection; the manual Android
+publication button and automatic download-on-mismatch policy are retired.
+`dbc_get` remains available for clients that explicitly need it. Android waits
+for its persisted local selection to load, then uses one immutable snapshot for
+both comparison and upload. Reconnect repeats the hash comparison, not old queued
+commands; a lost commit reply therefore does not cause a redundant publication
+if the server already holds that content. Binary gzip is stored unchanged; SHA
+is over uncompressed bytes, not gzip headers.
 
 ## HTTP API (same engine)
 
@@ -69,8 +89,52 @@ Web-created DBC models additionally persist `signal` (selected signal name) and
 The WebUI only generates variation bits for that saved signal and requires the
 matching DBC hash. It never infers a target for legacy models.
 POST replaces whole library only after validation and successful atomic save.
-POST `/api/replay`: `index`, `period_ms` (20..60000) starts one periodic preset;
-`{"stop":true}` stops. Never auto-restart periodic sends after process restart.
+POST `/api/replay`: `index`, `period_ms` (20..60000) starts/updates a periodic
+group keyed by bus + ID + extended flag (max 128 groups). Different identities
+run independently. `{"stop":true}` stops all groups. Library play/pause state, periods and variations persist across source restarts.
+Replay commands and library replacements save atomically together in version-1
+`presets.json` (`replay_state`, optional for legacy files); persistence failure
+returns HTTP 500 and leaves live replay configurations unchanged. Periodic ticks
+do not write storage. Restored groups become due on the first tick, without catch-up.
+Global stop persists an empty state; import still stops all groups explicitly.
+Optional `signal_bits` is a nonempty array of unique physical bit positions within
+the DLC. It merges only these seed bits into the group's first seed, preserving
+other selected signals and their variation/hold state. Repeating the same mask
+(regardless of order) replaces that signal without duplicating emission. Partial
+overlaps, incompatible DLC or saved `dbc_hash` are rejected atomically.
+The latest `period_ms` applies to the whole group; activation makes it due now.
+Optional `context_bits` lists fixed multiplex selector bits (empty allowed),
+requires `signal_bits` when nonempty, and must agree with the group's seed. No variation may
+modify these bits, including variations already running in the group.
+Without `signal_bits`, legacy/raw replay replaces the complete group only, not
+other identities. A raw variable replay must be stopped before merging signals.
+Status `periodic_groups` is the active group count; `periodic` means any active
+group and `periodic_random` means any active variation across all groups.
+Status `replays` lists configured models as `{index,paused}` (including paused
+models); absence means not configured. Each mask belongs to the most recently
+started preset index. Starting that index with a different mask requires stopping
+the existing replay first. POST `/api/replay` with `{index,paused:true}` pauses
+only that model; `{index,paused:false}` resumes it with its existing settings.
+These commands require a boolean and a valid configured index (409 if absent),
+but no DBC, period or variations. Pause is idempotent and preserves the variation
+hold counter. A paused signal retains its last emitted bits in a shared frame;
+when all models in a group are paused the group emits nothing. Resume makes the
+group due immediately without catch-up. Active counts exclude fully paused groups.
+Saving the library reindexes unchanged models by JSON value (property order is
+irrelevant), reserving unchanged indices first and matching other moves one-to-one
+so identical models do not transfer playback on an unchanged save. It removes
+edited/deleted models from their groups only after the
+atomic save succeeds. Global stop clears running and paused configurations.
+  POST `/api/replay` with `{index,reset:true,data,signal_bits,context_bits}` resets
+  a signal to the supplied zero-encoded bytes and pauses its matching replay.
+  The matching DBC is used by the browser to encode physical zero. Only masked
+  bits are changed; other fields use the group's current frame (or the latest
+  matching bus frame if no group exists). A zero frame is emitted immediately,
+  including for fully paused groups, before committing the new replay state.
+  Without `signal_bits`, raw reset affects the entire frame and pauses that group.
+  Incompatible masks, DLC, DBC or multiplex context are rejected without changes.
+  No preset is saved and other groups remain untouched. Status `replay_reset:true`
+  advertises this command; clients must not report success for legacy sources.
 Optional `variations` is an array of up to 64 disjoint signal descriptors:
 `{"bits":[0,1,2,3,4,5,6,7],"signed":false,"min":"90","max":"110"}`.
 `bits` lists physical frame bit positions in least-significant-value-bit order.
@@ -88,9 +152,11 @@ and only named valid values for enums. Multiplexers and inactive branches stay f
 The low-level API can accept several descriptors;
 the WebUI sends at most one, preserving every other signal's saved bits.
 The source checks bounds, overlap, DLC and seed inclusion before atomically
-replacing the active replay. It samples each signal independently on every tick,
-preserving all other bits from the saved seed. Omitted/empty variations keep
-legacy fixed replay. Status `periodic_random` indicates active randomized replay.
+updating the group. With `signal_bits`, all variation bits must belong to that
+signal. The WebUI supplies its mask even at 0% when the matching DBC is loaded.
+It samples each signal independently on every group tick and sends exactly one
+combined frame. Omitted/empty variations keep that signal fixed (or the entire
+group in legacy raw mode).
 GET `/api/dbc` returns `application/gzip` binary, `X-DBC-Hash`, `X-DBC-Size`.
 POST `/api/dbc` raw gzip with those two headers validates and stores unchanged.
 Errors use HTTP 400 validation, 409 unavailable/state, 500 storage.

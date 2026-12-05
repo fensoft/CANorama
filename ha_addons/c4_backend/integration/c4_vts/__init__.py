@@ -13,6 +13,8 @@ async def async_setup(hass, config):
     hass.http.register_view(C4TripView(hass))
     hass.http.register_view(C4CaptureView(hass))
     hass.http.register_view(C4DbcView(hass))
+    hass.http.register_view(C4PairingRequestView(hass))
+    hass.http.register_view(C4PairingStatusView(hass))
     return True
 
 
@@ -20,6 +22,8 @@ async def async_setup_entry(hass, entry):
     hass.data[DOMAIN]["bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"])
     hass.data[DOMAIN]["capture_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "captures")
     hass.data[DOMAIN]["dbc_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "dbcs")
+    for collection in ("requests", "status"):
+        hass.data[DOMAIN]["pairing_" + collection] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "pairing/" + collection)
     entry.async_on_unload(entry.add_update_listener(_reload))
     return True
 
@@ -32,6 +36,8 @@ async def async_unload_entry(hass, entry):
     hass.data[DOMAIN]["bridge"] = None
     hass.data[DOMAIN]["capture_bridge"] = None
     hass.data[DOMAIN]["dbc_bridge"] = None
+    hass.data[DOMAIN]["pairing_requests"] = None
+    hass.data[DOMAIN]["pairing_status"] = None
     return True
 
 
@@ -73,3 +79,22 @@ class C4DbcView(C4TripView):
         if bridge is None:
             return web.json_response({"detail": "C4 integration unavailable"}, status=503)
         return await bridge.handle(request)
+
+
+class C4PairingRequestView(C4TripView):
+    url = "/api/c4_vts/pairing/requests"
+    name = "api:c4_vts:pairing:requests"
+    max_body_size = 8192
+    bridge_key = "pairing_requests"
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get(self.bridge_key)
+        if bridge is None:
+            return web.json_response({"detail": "C4 integration unavailable"}, status=503)
+        return await bridge.handle(request)
+
+
+class C4PairingStatusView(C4PairingRequestView):
+    url = "/api/c4_vts/pairing/status"
+    name = "api:c4_vts:pairing:status"
+    bridge_key = "pairing_status"

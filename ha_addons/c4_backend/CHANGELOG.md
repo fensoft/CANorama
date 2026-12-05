@@ -1,3 +1,14 @@
+# 0.6.0
+
+- Sélection des comptes/appareils acceptés depuis Ingress, sans recopier de token.
+- Android génère un token aléatoire et propose un appairage avec nom, fabricant,
+  modèle, identifiant, version Android et version de l’application.
+- Boîte de réception HA : accepter/refuser, rafraîchissement automatique,
+  dix dernières demandes en RAM seulement, expiration après dix minutes.
+- Comptes acceptés persistants dans SQLite ; empreinte du token uniquement.
+- Intégration HA 0.5.0 : relais HTTPS limité aux demandes et à leur statut.
+  Redémarrer Home Assistant après mise à jour pour charger ces deux routes.
+
 # 0.5.3
 
 - Afficher les noms longs des messages et signaux sur plusieurs lignes dans

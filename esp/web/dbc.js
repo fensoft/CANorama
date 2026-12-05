@@ -93,6 +93,15 @@ globalThis.DBC = (() => {
  }
  const hex=bytes=>Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('').toUpperCase();
  const bytes=hex=>Uint8Array.from(hex.match(/../g)||[],s=>parseInt(s,16));
+ function replayLayout(message,base,signalName){
+  const chosen=signal(message,signalName),selector=message.signals.find(s=>s.mux==='M');
+  if(base.length!==message.dlc)throw Error('Octets incompatibles avec DLC.');
+  const active=message.signals.filter(s=>!s.mux.startsWith('m')||(selector&&rawRead(selector,base)===BigInt(s.mux.slice(1))));
+  if(!active.includes(chosen))throw Error('Signal multiplexé inactif.');
+  const bits=positions(chosen),occupied=new Set(bits);
+  if(active.some(s=>s!==chosen&&positions(s).some(p=>occupied.has(p))))throw Error('Signaux DBC actifs superposés : fusion impossible.');
+  return {signal_bits:bits,context_bits:selector?positions(selector):[]};
+ }
  function periodicRanges(message,base,percent=5,signalName){
   signal(message,signalName);
   if(message.errors.length)throw Error(message.errors.join('\n'));
@@ -149,5 +158,5 @@ globalThis.DBC = (() => {
   });
   return {message:message.name,signals};
  }
- return {parse,encodeSignal,decodeSignal,decodeFrame,validateFrame,hex,bytes,periodicRanges};
+ return {parse,encodeSignal,decodeSignal,decodeFrame,validateFrame,hex,bytes,periodicRanges,replayLayout};
 })();

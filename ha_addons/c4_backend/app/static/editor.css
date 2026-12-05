@@ -22,6 +22,7 @@
 .message-hidden button{display:block;margin-top:6px;padding:5px 8px;font-size:12px}
 .editor-layout>.panel> .row h2{overflow-wrap:anywhere;min-width:0;max-width:100%}
 .message-list:focus-visible,.message:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.account-login{max-width:760px}.account-list{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:12px;margin:20px 0}.account-card{display:flex;flex-direction:column;align-items:flex-start;text-align:left;gap:8px;padding:18px;white-space:normal;overflow-wrap:anywhere}.account-card strong{font-size:18px}.account-card small,.pairing-card small{color:var(--muted);overflow-wrap:anywhere}.account-cta{color:var(--accent);margin-top:8px}.pairing-inbox{max-width:1100px;margin:20px auto;padding:20px}.pairing-card{display:flex;align-items:center;justify-content:space-between;gap:16px;border-top:1px solid #365160;padding:16px 0}.pairing-card p{margin:6px 0}.pairing-inbox .row{flex-wrap:wrap}.pairing-inbox .actions{flex-wrap:wrap}.account-login details{margin-top:20px}@media(max-width:600px){.pairing-inbox{margin:12px}.pairing-card{align-items:flex-start;flex-direction:column}}
 @media(max-width:1100px){.message-browser{top:160px;max-height:calc(100dvh - 184px)}}
 @media(max-width:850px){.editor-layout{grid-template-columns:1fr}.editor-layout aside.message-browser{position:static;max-height:340px;min-height:260px;overflow:hidden}.message-list{min-height:100px}}
 

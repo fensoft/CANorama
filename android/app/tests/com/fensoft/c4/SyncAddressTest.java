@@ -2,6 +2,9 @@ package com.fensoft.c4;
 public class SyncAddressTest {
  public static void main(String[] args) {
   check(SyncAddress.endpoint("https://ha.example/", "trips").equals("https://ha.example/api/c4_vts/trips"));
+  check(SyncAddress.endpoint("https://ha.example/base", "pairing/requests").equals("https://ha.example/base/api/c4_vts/pairing/requests"));
+  check(SyncAddress.endpoint("https://ha.example/api/c4_vts/trips", "pairing/status").equals("https://ha.example/api/c4_vts/pairing/status"));
+  try {SyncAddress.endpoint("https://ha.example", "access");throw new AssertionError();}catch(IllegalArgumentException expected){}
   check(SyncAddress.endpoint("https://ha.example/base", "dbcs").equals("https://ha.example/base/api/c4_vts/dbcs"));
   check(SyncAddress.endpoint("https://ha.example/api/c4_vts/trips", "captures").equals("https://ha.example/api/c4_vts/captures"));
   check(SyncAddress.endpoint("https://ha.example/base/api/c4_vts/dbcs/", "trips").equals("https://ha.example/base/api/c4_vts/trips"));

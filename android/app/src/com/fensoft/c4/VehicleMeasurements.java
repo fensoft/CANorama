@@ -20,6 +20,7 @@ final class VehicleMeasurements {
         return true;
     }
     void clear(){values.clear();}
+    void remove(String key){values.remove(key);}
     static boolean tripInterrupted(Boolean ignition,boolean hasReadings){return ignition==null||(ignition&&!hasReadings);}
     Map<String,Object> snapshot(){return new LinkedHashMap<>(values);}
     static String[] append(String[] base,String[] extra){String[] result=java.util.Arrays.copyOf(base,base.length+extra.length);System.arraycopy(extra,0,result,base.length,extra.length);return result;}

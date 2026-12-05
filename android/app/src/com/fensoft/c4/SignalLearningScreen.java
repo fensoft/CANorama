@@ -47,10 +47,10 @@ final class SignalLearningScreen {
         status=text("",14);tools.addView(status,new LinearLayout.LayoutParams(0,-2,1));
         preview=text("En attente de trames CAN…",13);preview.setMaxLines(2);preview.setEllipsize(android.text.TextUtils.TruncateAt.END);view.addView(preview);
         LinearLayout filters=new LinearLayout(activity);filters.setGravity(android.view.Gravity.CENTER_VERTICAL);view.addView(filters);
-        search=new EditText(activity);search.setSingleLine(true);search.setTextSize(15);search.setHint("Rechercher · message ou signal");search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        valueFilter=new DecodedValueFilterEditor(activity,new DecodedValueFilter("any","",""));filters.addView(valueFilter,new LinearLayout.LayoutParams(0,-2,1));
+        search=new EditText(activity);ThemeUi.styleInput(search);search.setSingleLine(true);search.setTextSize(15);search.setHint("Rechercher · message ou signal");search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);filters.addView(search,new LinearLayout.LayoutParams(0,-2,1));
+        valueFilter=new DecodedValueFilterEditor(activity,new DecodedValueFilter("any","",""),true);filters.addView(valueFilter,new LinearLayout.LayoutParams(0,-2,1));
         adapter=new ArrayAdapter<String>(activity,android.R.layout.simple_list_item_multiple_choice,labels){
-            @Override public View getView(int position,View convertView,ViewGroup parent){TextView row=(TextView)super.getView(position,convertView,parent);row.setLayoutParams(new AbsListView.LayoutParams(-1,-2));row.setSingleLine(false);row.setTextSize(15);row.setTextColor(Color.rgb(230,244,244));row.setPadding(12,9,12,9);return row;}
+            @Override public View getView(int position,View convertView,ViewGroup parent){TextView row=(TextView)super.getView(position,convertView,parent);row.setLayoutParams(new AbsListView.LayoutParams(-1,-2));row.setSingleLine(false);row.setTextSize(15);row.setTextColor(ThemeUi.current(activity).text);row.setPadding(12,9,12,9);return row;}
         };
         list=new ListView(activity);list.setChoiceMode(ListView.CHOICE_MODE_MULTIPLE);list.setAdapter(adapter);view.addView(list,new LinearLayout.LayoutParams(-1,0,1));
         list.setEmptyView(emptyHint());
@@ -60,8 +60,8 @@ final class SignalLearningScreen {
         restart();
     }
     private View emptyHint(){TextView empty=text("Appuyez exactement 5 fois sur le même bouton.\nLes signaux reçus exactement 5 fois apparaîtront ici.\nCochez les valeurs à conserver, puis Importer.",16);view.addView(empty);return empty;}
-    private TextView text(String value,int size){TextView text=new TextView(activity);text.setText(value);text.setTextSize(size);text.setTextColor(Color.rgb(180,210,210));text.setPadding(8,4,8,4);return text;}
-    private Button button(String label,Runnable task){Button button=new Button(activity);button.setText(label);button.setTextSize(14);button.setAllCaps(false);button.setTextColor(Color.rgb(213,247,237));android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(Color.argb(220,37,82,77));bg.setCornerRadius(10);button.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(4,4,6,4);button.setLayoutParams(lp);button.setPadding(12,6,12,6);button.setOnClickListener(v->task.run());return button;}
+    private TextView text(String value,int size){TextView text=new TextView(activity);text.setText(value);text.setTextSize(size);text.setTextColor(ThemeUi.current(activity).muted);text.setPadding(8,4,8,4);return text;}
+    private Button button(String label,Runnable task){Button button=new Button(activity);button.setText(label);button.setTextSize(14);button.setAllCaps(false);button.setTextColor(ThemeUi.current(activity).text);android.graphics.drawable.GradientDrawable bg=new android.graphics.drawable.GradientDrawable();bg.setColor(ThemeUi.current(activity).raised);bg.setCornerRadius(10);button.setBackground(bg);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(4,4,6,4);button.setLayoutParams(lp);button.setPadding(12,6,12,6);button.setOnClickListener(v->task.run());return button;}
     private boolean sameDbc(){DbcCatalogue current=vehicleDbc.catalogue();return current!=null&&catalogue!=null&&catalogue.fingerprint.equals(current.fingerprint);}
     private void restart(){
         if(closed)return;DbcCatalogue current=vehicleDbc.catalogue();if(current==null){Toast.makeText(activity,"Attendez le chargement de la DBC",Toast.LENGTH_SHORT).show();return;}

@@ -38,26 +38,16 @@ public final class SettingsUiInstrumentation extends Instrumentation {
         activity=startActivitySync(launch);waitForIdleSync();click("Réglages");
         final View[] panel={null};final ScrollView[] content={null};
         main(()->{panel[0]=root().findViewWithTag("settings-panel");check(panel[0]!=null,"Missing left settings categories");content[0]=(ScrollView)root().findViewWithTag("settings-content-scroll");check(content[0]!=null,"Missing independent settings content scroll");});
-        for(String category:new String[]{"Liaison CAN","Véhicule et DBC","Apparence","Synchronisation","Autorisations","Applications"}){
+        for(String category:new String[]{"Liaison CAN","Véhicule et DBC","Apparence","Overlay","Sauvegarde / restauration","Synchronisation","Autorisations","Applications"}){
             click("Catégorie : "+category);main(()->check(find(root(),"Catégorie : "+category).isSelected(),"Selected category not exposed"));
         }
         click("Catégorie : Liaison CAN");
         main(()->content[0].scrollTo(0,10000));waitForIdleSync();SystemClock.sleep(250);
         int before=scrollY(content[0]);check(before>0,"CAN test must exercise a scrolled pane");
-        click("Tester les sorties KEY (0–15)");
-        boolean chosen=false;
-        for(int attempt=0;attempt<20&&!chosen;attempt++){
-            AccessibilityNodeInfo window=getUiAutomation().getRootInActiveWindow();
-            if(window!=null)for(AccessibilityNodeInfo node:window.findAccessibilityNodeInfosByText("0"))if("0".equals(String.valueOf(node.getText()))){
-                android.graphics.Rect bounds=new android.graphics.Rect();node.getBoundsInScreen(bounds);
-                if(!bounds.isEmpty()){long now=SystemClock.uptimeMillis();android.view.MotionEvent down=android.view.MotionEvent.obtain(now,now,android.view.MotionEvent.ACTION_DOWN,bounds.centerX(),bounds.centerY(),0);android.view.MotionEvent up=android.view.MotionEvent.obtain(now,now+50,android.view.MotionEvent.ACTION_UP,bounds.centerX(),bounds.centerY(),0);try{sendPointerSync(down);sendPointerSync(up);chosen=true;}finally{down.recycle();up.recycle();}}
-                if(chosen)break;
-            }
-            if(!chosen)SystemClock.sleep(100);
-        }
-        check(chosen,"Cannot choose KEY0: "+accessible(getUiAutomation().getRootInActiveWindow(),0));
-        boolean done=false;for(int i=0;i<40;i++){SystemClock.sleep(100);waitForIdleSync();final boolean[] value={false};main(()->value[0]=textContains(root(),"KEY appliqué : 0"));if(value[0]){done=true;break;}}
-        check(done,"KEY0 action did not complete (start Windows CAN and connect Android)");
+        click("Tester les sorties KEY");
+        main(()->{try{
+            Class<?> service=activity.getClassLoader().loadClass("com.fensoft.c4.SimulationService");java.lang.reflect.Field bridgeField=service.getDeclaredField("canBridge");bridgeField.setAccessible(true);Object bridge=bridgeField.get(null);java.lang.reflect.Field overlayField=bridge.getClass().getDeclaredField("keyTestOverlay");overlayField.setAccessible(true);Object overlay=overlayField.get(bridge);java.lang.reflect.Field viewField=overlay.getClass().getDeclaredField("panel");viewField.setAccessible(true);View floating=(View)viewField.get(overlay);check(floating!=null&&floating.isAttachedToWindow(),"KEY overlay attached");View close=find(floating,"Fermer le test KEY");check(close!=null&&close.performClick(),"Close KEY overlay without pressing outputs");
+        }catch(Exception e){throw new AssertionError(e);}});waitForIdleSync();
         main(()->{check(root().findViewWithTag("settings-panel")==panel[0],"Action replaced settings panel");check(root().findViewWithTag("settings-content-scroll")==content[0],"Action replaced ScrollView");check(find(root(),"Catégorie : Liaison CAN").isSelected(),"Action lost selected category");});
         check(Math.abs(scrollY(content[0])-before)<=2,"Action reset scroll: "+before+" -> "+scrollY(content[0]));
         java.lang.reflect.Field shortcutField=activity.getClass().getDeclaredField("shortcuts");shortcutField.setAccessible(true);
@@ -81,6 +71,6 @@ public final class SettingsUiInstrumentation extends Instrumentation {
         check(recreated.get()!=null,"Activity did not recreate");activity=recreated.get();waitForIdleSync();
         main(()->check(find(root(),"Catégorie : Apparence")!=null&&find(root(),"Catégorie : Apparence").isSelected(),"Recreation lost settings category"));
         activity.getApplication().unregisterActivityLifecycleCallbacks(callbacks);
-        result.putString("stream","PASS settings sidebar, KEY action preserves view/scroll, category switch and recreation\n");finish(Activity.RESULT_OK,result);
+        result.putString("stream","PASS settings sidebar, KEY overlay preserves view/scroll, category switch and recreation\n");finish(Activity.RESULT_OK,result);
     }catch(Throwable failure){result.putString("stream","FAIL "+failure.toString()+"\n");finish(Activity.RESULT_CANCELED,result);}}
 }

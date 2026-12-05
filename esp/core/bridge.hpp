@@ -89,11 +89,10 @@ class Bridge {
   CanBackend *backend_ = &simulated_;
   std::string presets_ = "[]";
   int keys_ = 0;
+  bool keysPulseActive_ = false, keysReleasePending_ = false;
+  uint64_t keysPulseUntil_ = 0;
+  std::string keysError_;
   std::function<bool(uint8_t)> gpio_;
-  bool periodic_ = false;
-  Frame periodicFrame_;
-  int periodicMs_ = 1000;
-  uint64_t nextPeriodic_ = 0;
   struct RandomSignal {
     std::vector<uint8_t> bits;
     uint64_t min = 0, max = 0, bias = 0;
@@ -102,7 +101,23 @@ class Bridge {
     uint64_t current = 0;
     std::vector<uint64_t> values;
   };
-  std::vector<RandomSignal> periodicRanges_;
+  struct ReplaySignal {
+    uint64_t mask = 0, contextMask = 0;
+    int index = -1;
+    bool paused = false;
+    std::vector<RandomSignal> ranges;
+  };
+  struct PeriodicReplay {
+    Frame frame;
+    int periodMs = 1000;
+    uint64_t next = 0, contextMask = 0;
+    std::string dbcHash;
+    std::vector<ReplaySignal> signals;
+  };
+  std::vector<PeriodicReplay> periodicReplays_;
+  bool restoringReplays_ = false;
+  bool saveLibraryState(const Json &, const std::vector<PeriodicReplay> &);
+  void restoreReplays(const Json &);
   uint64_t randomState_ = 0x9e3779b97f4a7c15ULL;
   uint64_t randomBetween(uint64_t min, uint64_t max);
   std::vector<RandomSignal> parseRanges(const Json &, const Frame &) const;
@@ -111,6 +126,7 @@ class Bridge {
   const Frame &at(uint64_t seq) const { return ring_[(seq - 1) % capacity_]; }
   uint64_t send(Frame);
   void setKeys(int);
+  void releaseKeys();
 
 public:
   explicit Bridge(std::string storageDirectory, std::string bootId);

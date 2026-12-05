@@ -22,6 +22,11 @@ public class CanBridgeTest {
   c.consume(13,30000000,false,(date,historical)->{logged[0]++;if(!historical)actions[0]++;});
   check(logged[0]==2&&actions[0]==1&&c.seq==13,"live actions and consumption");
   byte[] raw="VERSION \"test\"\nBO_ 123 Test: 1 ECU\n SG_ Value : 0|8@1+ (1,0) [0|255] \"\" ECU\n".getBytes("UTF-8");
+  String local=CanWire.sha(raw);
+  check(!CanWire.dbcUploadRequired(local,local),"Identical DBC never republished");
+  check(CanWire.dbcUploadRequired(local,""),"Empty ESP receives selected Android DBC");
+  check(CanWire.dbcUploadRequired(local,CanWire.sha(new byte[]{1})),"Different ESP hash receives selected Android DBC");
+  rejected=false;try{CanWire.dbcUploadRequired(local,"not-a-sha");}catch(IOException e){rejected=true;}check(rejected,"Malformed metadata does not authorize an overwrite");
   CanWire.Archive a=CanWire.archive(raw);check(Arrays.equals(raw,CanWire.unpack(a.gzip,a.hash,raw.length)),"gzip verified");
   byte[] altered=a.gzip.clone();altered[4]=42;check(Arrays.equals(raw,CanWire.unpack(altered,a.hash,raw.length)),"hash independent gzip header");
   rejected=false;try{CanWire.unpack(a.gzip,"00",raw.length);}catch(IOException e){rejected=true;}check(rejected,"hash validation");
@@ -36,6 +41,7 @@ public class CanBridgeTest {
   CanWire.Frame empty=CanWire.frame("Confort","0x123 · 0 ·");check(empty.dlc==0&&empty.data.isEmpty()&&!empty.extended,"empty DLC relay");
   check(CanWire.frame("Chargeur CD","0x00000123 · 1 · AB").extended,"relay extended low identifier");
   sessionIsolationAndCancellation();
+  keyTestCountdown();
   System.out.println("CanBridgeTest passed");
  }
  static void sessionIsolationAndCancellation()throws Exception {
@@ -69,4 +75,15 @@ public class CanBridgeTest {
   check(rejected&&sent.equals(java.util.Arrays.asList(1)),"DBC transaction cannot continue after reconnect");transaction.close(replacement);
  }
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
+ static void keyTestCountdown()throws Exception{
+  final boolean[] connected={true};KeyTestSequence run=new KeyTestSequence(1000,5,()->connected[0]);
+  check(run.secondsRemaining(1000)==3&&run.secondsRemaining(2000)==2&&run.secondsRemaining(3000)==1,"Three-second countdown uses monotonic elapsed time");
+  check(!run.claim(3999)&&run.claim(4000)&&!run.claim(4001),"Pulse is claimed once, never before three seconds");
+  check(run.maySend(4000),"Claimed pulse can be sent");run.cancel();check(!run.maySend(4000),"Cancel prevents queued pulse");
+  run=new KeyTestSequence(0,1,()->connected[0]);connected[0]=false;check(!run.claim(3000),"Disconnect cancels countdown");connected[0]=true;check(!run.claim(3001),"Reconnection cannot resurrect a cancelled press");
+  run=new KeyTestSequence(0,1,()->true);check(!run.claim(4001),"A stalled countdown does not fire late");
+  boolean rejected=false;try{new KeyTestSequence(0,0,()->true);}catch(IllegalArgumentException e){rejected=true;}check(rejected,"Test requires at least one selected output");
+  CanWire.Sessions sessions=new CanWire.Sessions();final int[] writes={0};CanWire.Session token=sessions.attach(new CanWire.Output(){public void write(byte[] b){writes[0]++;}public void close(){}});rejected=false;
+  try{sessions.write(token,new byte[]{1},()->{throw new IOException("cancelled");});}catch(IOException e){rejected=true;}check(rejected&&writes[0]==0,"Cancellation is checked inside the actual writer boundary");sessions.close(token);
+ }
 }

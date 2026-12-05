@@ -1,8 +1,8 @@
-param([switch]$Test,[string]$Compiler='')
+param([switch]$Test,[string]$Compiler='',[string]$BuildDirectory='')
 $ErrorActionPreference='Stop'
 $project=$PSScriptRoot
 $workspace=Split-Path $project -Parent
-$build=Join-Path $project 'build-native'
+$build=if($BuildDirectory){[IO.Path]::GetFullPath($BuildDirectory)}else{Join-Path $project 'build-native'}
 New-Item -ItemType Directory -Force $build | Out-Null
 if(!$Compiler){
   $zig=Get-ChildItem (Join-Path $workspace 'tools/zig') -Filter zig.exe -Recurse -ErrorAction SilentlyContinue | Select-Object -First 1

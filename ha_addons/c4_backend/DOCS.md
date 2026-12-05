@@ -1,5 +1,55 @@
 # Installation sur HAOS
 
+## Appairage Android et comptes (0.6.0)
+
+Installer le paquet `c4_backend-0.6.0.zip`, reconstruire/redémarrer l’application
+HAOS puis **redémarrer Home Assistant** pour charger l’intégration 0.5.0.
+Installer également l’APK Android mis à jour.
+
+1. Ouvrir l’interface C4 depuis Home Assistant (Ingress).
+2. Android : **Réglages → Synchronisation → Configurer le serveur HTTPS**.
+   Saisir l’adresse du serveur, vérifier le nom de l’appareil, puis appuyer sur
+   **Générer un token et demander l’accès**. Garder la fenêtre ouverte.
+3. La demande apparaît automatiquement dans HA, avec nom, fabricant, modèle,
+   identifiant, version Android et version de l’application. Cliquer **Accepter**
+   ou **Refuser** ; ces informations sont déclarées par l’appareil.
+4. Après acceptation confirmée, Android enregistre le token et active les envois.
+   Dans HA, cliquer sur la carte du compte pour ouvrir l’atelier sans clavier.
+
+Les **dix dernières demandes** seulement sont gardées **en RAM**, pour dix minutes
+maximum. Le redémarrage du backend les oublie ; une onzième demande évince la plus
+ancienne. Les demandes traitées peuvent rester dans cet historique volatil.
+Les **comptes acceptés restent sur disque** dans SQLite, avec l’empreinte SHA-256
+du token, jamais sa valeur brute. Une nouvelle acceptation du même identifiant
+d’appareil remplace son ancien token. Les captures/trajets ne sont pas supprimés.
+
+Android n’enregistre pas un token candidat avant acceptation. Fermer la fenêtre
+arrête l’attente locale ; la rouvrir dans le même processus reprend la demande
+gardée en RAM. La demande reste visible dans HA jusqu’à expiration ou éviction.
+Si Android tue le processus avant l’enregistrement du token accepté, générer
+une nouvelle demande ; l’identifiant stable évite de dupliquer le compte.
+Un problème réseau (y compris les HTTP 408/429/5xx) réessaie le même token.
+
+La liste et les décisions sont privées : uniquement via le véritable proxy
+Ingress Supervisor ou le jeton administratif existant. Une session navigateur
+ne permet pas d’administrer les appairages hors Ingress. Les tokens Android
+appairés autorisent uniquement les envois de cet appareil, pas la lecture,
+l’export ou la suppression des données. Les deux nouvelles routes
+HTTPS publiques sont POST `/api/c4_vts/pairing/requests` et
+POST `/api/c4_vts/pairing/status`, avec le token candidat dans Authorization.
+Ne pas activer les forwarded headers sur le backend. Le port direct reste fermé
+par défaut. Hors Ingress, le jeton administratif existant reste un secours.
+Les comptes C4 sont des appareils, pas les comptes utilisateurs Home Assistant.
+Les anciens envois au jeton partagé restent compatibles ; ils ne constituent pas
+des comptes appairés et ne sont pas convertis en autorisations individuelles.
+
+Protection de la boîte de réception : huit nouveaux candidats par minute et par
+adresse sur le relais, trente par minute au total côté backend. Les réessais
+d’un candidat connu et les lectures de statut ne consomment pas ces limites.
+
+La session navigateur issue d’une sélection dure au maximum 24 h et est volatile
+côté serveur ; après redémarrage du backend, resélectionner le compte.
+
 ## Navigation DBC depuis 0.5.2
 
 La liste des messages dispose de son propre défilement. La recherche accepte

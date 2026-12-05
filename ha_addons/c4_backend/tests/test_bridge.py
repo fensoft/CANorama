@@ -75,6 +75,39 @@ async def test_missing_auth_never_contacts_backend():
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("collection", ["pairing/requests", "pairing/status"])
+async def test_pairing_relay_preserves_pending_and_accepted_status(collection):
+    reply = {"id": "request-id", "status": "pending"}
+    async with relay(201, reply, collection=collection) as (client, received):
+        response = await client.post('/api/c4_vts/' + collection, json={"device_id": "phone"}, headers={"Authorization": "Bearer candidate"})
+        assert response.status == 201
+        assert await response.json() == reply
+        assert len(received) == 1
+
+
+@pytest.mark.asyncio
+async def test_pairing_relay_rejects_false_ack_and_never_relays_management_routes():
+    async with relay(200, {"ok": True}, collection="pairing/status") as (client, received):
+        response = await client.post('/api/c4_vts/pairing/status', json={}, headers={"Authorization": "Bearer candidate"})
+        assert response.status == 502
+    with pytest.raises(ValueError):
+        bridge_class()(None, "http://backend", "access")
+
+
+@pytest.mark.asyncio
+async def test_pairing_relay_limits_new_tokens_not_same_token_retries():
+    async with relay(201, {"id": "request-id", "status": "pending"}, collection="pairing/requests") as (client, received):
+        for index in range(8):
+            response = await client.post('/api/c4_vts/pairing/requests', json={}, headers={"Authorization": f"Bearer candidate-{index}"})
+            assert response.status == 201
+        response = await client.post('/api/c4_vts/pairing/requests', json={}, headers={"Authorization": "Bearer candidate-8"})
+        assert response.status == 429
+        response = await client.post('/api/c4_vts/pairing/requests', json={}, headers={"Authorization": "Bearer candidate-7"})
+        assert response.status == 201
+        assert len(received) == 9
+
+
+@pytest.mark.asyncio
 @pytest.mark.parametrize("status,reply", [(202, {"id": 7, "created": True}),
     (200, {}), (201, {"id": 8, "created": True}), (200, {"id": 7, "created": "yes"}), (302, {})])
 async def test_no_false_acknowledgment_or_redirect(status, reply):

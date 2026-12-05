@@ -3,7 +3,7 @@ Add-Type -AssemblyName System.IO.Compression
 $packageRoot = [IO.Path]::GetFullPath($PSScriptRoot)
 $outputDirectory = Join-Path $packageRoot 'dist'
 New-Item -ItemType Directory -Force -Path $outputDirectory | Out-Null
-$archivePath = Join-Path $outputDirectory 'c4_backend-0.5.3.zip'
+$archivePath = Join-Path $outputDirectory 'c4_backend-0.6.0.zip'
 $files = @('config.yaml', 'Dockerfile', '.dockerignore', 'requirements.txt', 'requirements.lock',
     'README.md', 'DOCS.md', 'CHANGELOG.md')
 $files += Get-ChildItem -LiteralPath (Join-Path $packageRoot 'app') -File -Recurse |

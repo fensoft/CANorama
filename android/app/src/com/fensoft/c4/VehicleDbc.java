@@ -31,15 +31,26 @@ public final class VehicleDbc {
     private volatile String error="";
     private volatile java.lang.ref.WeakReference<Activity> observer=new java.lang.ref.WeakReference<>(null);
     private static final class Active {
-        final File file;final String label,details;final DbcCatalogue catalogue;
-        Active(File file,String label,String details,String dbc) {this.file=file;this.label=label;this.details=details;catalogue=new DbcCatalogue(dbc);}
+        final File file;final String label,details;final DbcCatalogue catalogue;final byte[] raw;
+        Active(File file,String label,String details,String dbc) {this.file=file;this.label=label;this.details=details;catalogue=new DbcCatalogue(dbc);raw=dbc.getBytes(StandardCharsets.UTF_8);}
     }
     private VehicleDbc(Context context) {
         this.context=context.getApplicationContext();preferences=this.context.getSharedPreferences("vehicle_dbc",Context.MODE_PRIVATE);
         String remote=preferences.getString("bridge_hash","");
         if(remote.matches("[0-9a-f]{64}"))try{File file=new File(new File(this.context.getFilesDir(),"dbc"),"bridge-"+remote+".dbc");String text=read(new FileInputStream(file));if(!CanWire.sha(text.getBytes(StandardCharsets.UTF_8)).equals(remote))throw new IOException("SHA invalide");active=new Active(file,"DBC ESP / Windows",remote,text);}catch(Exception e){error="Restauration DBC distante impossible : "+e.getMessage();}
+        if(!remote.isEmpty()&&active==null&&error.isEmpty())error="Référence DBC mémorisée invalide";
+        if(active==null&&remote.isEmpty()){
+            busy=true;worker.execute(()->{try{active=loadSelection(preferences.getString("car",""),preferences.getString("version",""),preferences.getString("label","DBC confort embarquée"));selectionRevision++;error="";}catch(Exception e){error="Restauration DBC impossible : "+e.getMessage();}finally{busy=false;changed();}});
+        }
     }
-    byte[] bridgeBytes()throws IOException {Active current=active;if(current!=null)return read(new FileInputStream(current.file)).getBytes(StandardCharsets.UTF_8);return read(context.getAssets().open("dbc/comfort-embedded.dbc")).getBytes(StandardCharsets.UTF_8);}
+    byte[] bridgeBytes()throws IOException {
+        // Queue behind initial restoration or an already accepted local selection. No default fallback.
+        Future<byte[]> snapshot=worker.submit(()->{Active current=active;if(current==null)throw new IOException(error.isEmpty()?"Aucune DBC sélectionnée disponible":error);return current.raw.clone();});
+        try{return snapshot.get(30,TimeUnit.SECONDS);}
+        catch(InterruptedException e){snapshot.cancel(false);Thread.currentThread().interrupt();throw new IOException("Chargement DBC interrompu",e);}
+        catch(TimeoutException e){snapshot.cancel(false);throw new IOException("Chargement de la DBC sélectionnée trop long",e);}
+        catch(ExecutionException e){Throwable cause=e.getCause();if(cause instanceof IOException)throw (IOException)cause;throw new IOException("Chargement DBC impossible",cause);}
+    }
     synchronized void installBridge(byte[] raw,String hash)throws IOException {
         if(!hash.matches("[0-9a-f]{64}")||!CanWire.sha(raw).equals(hash))throw new IOException("SHA DBC invalide");
         String text=new String(raw,StandardCharsets.UTF_8);File directory=new File(context.getFilesDir(),"dbc");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Stockage DBC indisponible");
@@ -48,8 +59,7 @@ public final class VehicleDbc {
     }
     public void restore(Activity activity,Runnable refresh) {
         observer=new java.lang.ref.WeakReference<>(activity);
-        if(active!=null||busy){refresh.run();return;}
-        select(activity,preferences.getString("car",""),preferences.getString("version",""),preferences.getString("label","DBC confort embarquée"),refresh,false);
+        refresh.run();
     }
     public String summary() {
         Active current=active;
@@ -68,6 +78,11 @@ public final class VehicleDbc {
         addButton(activity,parent,"Choisir mon véhicule",()->choose(activity,refresh),!busy);
         addButton(activity,parent,"Utiliser la DBC confort embarquée",()->select(activity,"","","DBC confort embarquée",refresh,true),!busy);
         if(!preferences.getString("car","").isEmpty())addButton(activity,parent,"Réessayer l’envoi au backend",()->DbcUploadSync.request(context),!busy);
+        addButton(activity,parent,"Détails de la référence",()->{
+            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.label).setMessage(current.details+"\n\nRéférence de décodage à valider sur le véhicule.").setPositiveButton("Fermer",null).show();
+        },active!=null);
+    }
+    public void exportSettings(Activity activity,LinearLayout parent){
         addButton(activity,parent,"Exporter la DBC sélectionnée",()->{
             if(active==null)return;
             if(!preferences.edit().putString("export_file",active.file.getName()).commit()){
@@ -75,9 +90,6 @@ public final class VehicleDbc {
             }
             activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"vehicule-confort.dbc"),702);
         },active!=null&&!busy);
-        addButton(activity,parent,"Détails de la référence",()->{
-            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.label).setMessage(current.details+"\n\nRéférence de décodage à valider sur le véhicule.").setPositiveButton("Fermer",null).show();
-        },active!=null);
     }
     private static void addButton(Activity activity,LinearLayout parent,String label,Runnable action,boolean enabled) {
         SettingsUi.action(activity,parent,label,action,enabled);
@@ -103,36 +115,44 @@ public final class VehicleDbc {
             } catch(Exception e) {failed(activity,refresh,e);}
         });
     }
+    private Active loadSelection(String car,String version,String label)throws Exception {
+        File directory=new File(context.getFilesDir(),"dbc");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Stockage DBC indisponible");
+        String key=car.isEmpty()?"embedded-v1":"psa-v1-"+REVISION+"-"+car+"-"+version;
+        if(!key.matches("[A-Za-z0-9_.-]+"))throw new IOException("Sélection DBC invalide");
+        File target=new File(directory,key+".dbc");File notes=new File(directory,key+".txt");String text,details;
+        if(target.isFile()&&notes.isFile()) {text=read(new FileInputStream(target));details=read(new FileInputStream(notes));}
+        else {
+            if(car.isEmpty()) {
+                text=read(context.getAssets().open("dbc/comfort-embedded.dbc"));details="DBC confort embarquée précédente\nPSA-RE "+REVISION+"\nBus "+BUS+"\n0x4A8 : deux variantes exclues car ambiguës.";
+            } else {
+                try(PsaDbcConverter.ZipRepository repository=new PsaDbcConverter.ZipRepository(archive())) {
+                    PsaDbcConverter.Result generated=new PsaDbcConverter(repository,REVISION).generate(car,version,BUS);
+                    text=generated.dbc;details="PSA-RE "+REVISION+"\nVéhicule "+car+" / "+version+"\nArchitecture "+generated.architecture+"\nBus "+BUS;
+                    for(String warning:generated.warnings)details+="\n"+warning;
+                    details+="\nLes transports ISO-TP restent bruts dans la DBC.";
+                }
+            }
+            new DbcCatalogue(text);write(target,text);write(notes,details);
+        }
+        return new Active(target,label,details,text);
+    }
     private void select(Activity activity,String car,String version,String label,Runnable refresh,boolean notify) {
+        select(activity,car,version,label,refresh,notify,null);
+    }
+    boolean selectDashboardPreset(Activity activity,Runnable ready){if(busy)return false;select(activity,"B5","c4","Citroën C4 I (2004–2011)",()->{},true,ready);return true;}
+    private void select(Activity activity,String car,String version,String label,Runnable refresh,boolean notify,Runnable ready) {
         if(busy)return;busy=true;error="";
         worker.execute(()->{
             try {
-                File directory=new File(context.getFilesDir(),"dbc");if(!directory.isDirectory()&&!directory.mkdirs())throw new IOException("Stockage DBC indisponible");
-                String key=car.isEmpty()?"embedded-v1":"psa-v1-"+REVISION+"-"+car+"-"+version;
-                if(!key.matches("[A-Za-z0-9_.-]+"))throw new IOException("Sélection DBC invalide");
-                File target=new File(directory,key+".dbc");File notes=new File(directory,key+".txt");String text,details;
-                if(target.isFile()&&notes.isFile()) {text=read(new FileInputStream(target));details=read(new FileInputStream(notes));}
-                else {
-                    if(car.isEmpty()) {
-                        text=read(context.getAssets().open("dbc/comfort-embedded.dbc"));details="DBC confort embarquée précédente\nPSA-RE "+REVISION+"\nBus "+BUS+"\n0x4A8 : deux variantes exclues car ambiguës.";
-                    } else {
-                        try(PsaDbcConverter.ZipRepository repository=new PsaDbcConverter.ZipRepository(archive())) {
-                            PsaDbcConverter.Result generated=new PsaDbcConverter(repository,REVISION).generate(car,version,BUS);
-                            text=generated.dbc;details="PSA-RE "+REVISION+"\nVéhicule "+car+" / "+version+"\nArchitecture "+generated.architecture+"\nBus "+BUS;
-                            for(String warning:generated.warnings)details+="\n"+warning;
-                            details+="\nLes transports ISO-TP restent bruts dans la DBC.";
-                        }
-                    }
-                    new DbcCatalogue(text);write(target,text);write(notes,details);
-                }
-                Active loaded=new Active(target,label,details,text);
-                if(!car.isEmpty())try(DbcUploadStore outbox=new DbcUploadStore(context)){outbox.enqueue(label.length()>128?label.substring(0,128):label,details,text);}
-                if(!car.isEmpty())DbcUploadSync.queued(context);
+                Active loaded=loadSelection(car,version,label);String text=new String(loaded.raw,StandardCharsets.UTF_8),details=loaded.details;
+                if(!car.isEmpty()&&ready==null)try(DbcUploadStore outbox=new DbcUploadStore(context)){outbox.enqueue(label.length()>128?label.substring(0,128):label,details,text);}
+                if(!car.isEmpty()&&ready==null)DbcUploadSync.queued(context);
                 if(!preferences.edit().remove("bridge_hash").putString("car",car).putString("version",version).putString("label",label).commit())throw new IOException("Sélection non enregistrée");
+                if(ready!=null)DashboardConfig.prefs(context).edit().putString("migrated_dbc",loaded.catalogue.fingerprint).apply();
                 active=loaded;selectionRevision++;busy=false;
                 changed();
-                if(!car.isEmpty())DbcUploadSync.request(context);
-                post(activity,()->{if(notify)Toast.makeText(activity,"DBC sélectionnée · "+loaded.catalogue.frames+" trames",Toast.LENGTH_SHORT).show();});
+                if(!car.isEmpty()&&ready==null)DbcUploadSync.request(context);
+                post(activity,()->{if(notify)Toast.makeText(activity,"DBC sélectionnée · "+loaded.catalogue.frames+" trames",Toast.LENGTH_SHORT).show();if(ready!=null)ready.run();});
             } catch(Exception e) {failed(activity,refresh,e);}
         });
         if(notify)refresh.run();

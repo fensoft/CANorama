@@ -15,7 +15,7 @@ de cette préparation : cette version reste expérimentale.
 | CAN par USB | Hôte USB/OTG ; ESP32-C5 Serial/JTAG natif VID:PID 303A:1001 | Code et tests de transport ; essai Android physique restant |
 | Adaptateurs USB série CH340/CP210x | Non pris en charge par le sélecteur actuel | Non compatible dans ce périmètre |
 | DBC et associations | CAN classique standard/étendu ; références PSA-RE embarquées | Génération des 77 variantes et comparaison indépendante B5 |
-| Radar en superposition | Distances reçues et associées ; permission de superposition | Tests logiciels ; essais véhicule restants |
+| Radar en superposition | Niveaux en barres, échelles min/max DBC par capteur ; permission de superposition | Tests logiciels ; essais véhicule restants |
 | Vidéo CVBS/AUX | Interfaces système spécifiques au QF 7862 | Validation sur cet autoradio restant nécessaire ; pas une compatibilité caméra universelle |
 | Synchronisation HTTPS | Serveur et jeton configurés par l'utilisateur ; backend HA optionnel | Tests locaux du backend ; aucune preuve de déploiement HA réel donnée ici |
 

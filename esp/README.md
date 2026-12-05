@@ -36,9 +36,65 @@ pare-feu Windows si Android doit y accéder depuis le réseau local.
 L'interface propose : signaux DBC et valeurs énumérées/physiques, aperçu des octets,
 édition brute, moniteur RX/TX filtrable, bibliothèque nommée, duplication,
 import/export JSON, rejeu unique/périodique avec arrêt global et masque KEY 0–15.
-Les envois périodiques et la génération simulée ne redémarrent pas automatiquement.
+Les lectures et pauses de la bibliothèque sont restaurées au redémarrage de la
+source, avec leurs intervalles et variations. La génération simulée reste arrêtée.
+Les paramètres de lecture sont repliés par défaut ; « Tout arrêter » reste visible.
 
-**Périodique** applique par défaut une variation aléatoire de **±5 % de l'étendue
+Le bouton **Log / Dernières valeurs** bascule entre les 300 dernières trames et
+la dernière trame de chaque couple bus/ID/type CAN observé depuis l’ouverture
+de la page, le changement de démarrage de la source ou le dernier effacement.
+Le mode sans doublons conserve aussi les ID peu fréquents sortis du log.
+Le moniteur propose une recherche instantanée dans le mode choisi :
+ID hexadécimal/décimal, octets avec ou sans espaces, bus, direction, type CAN
+et noms de messages/signaux DBC. Les mots sont combinés, sans distinction de
+casse ni d’accents, et la recherche se cumule avec les filtres bus/ID/direction.
+Sans DBC, les critères bruts restent disponibles.
+
+La disposition compacte regroupe les réglages sur une ligne. Les actions des
+modèles sont de petites icônes en haut à droite, avec libellés accessibles et
+infobulles : ▶ devient ⏸ pendant la lecture. Le détail « Trame brute » des modèles
+est retiré ; l'édition des octets reste disponible via Modifier.
+Toutes les sections et les modèles sont repliables ; leurs boutons restent
+accessibles dans les en-têtes. Sur mobile, la bibliothèque passe avant la
+composition. Les liens de navigation ouvrent leur panneau ; Modifier ouvre la
+composition et sélectionner une trame ouvre automatiquement son décodage.
+Les modèles de la bibliothèque sont repliés par défaut. Leur dernière valeur
+RX/TX reste visible : signal décodé avec unité/libellé si la DBC correspond,
+sinon octets bruts. « — » signifie qu'aucune trame correspondante n'est connue.
+Les mises à jour ne referment pas un détail ouvert manuellement.
+Le bouton ↺ remet réellement le signal CAN à **0**, l'émet immédiatement et met
+son rejeu en pause. Les autres signaux de la trame sont conservés et continuent
+leur rejeu. Le zéro reste dans les trames communes même si le signal était déjà
+en pause. La DBC correspondante est nécessaire pour encoder le zéro physique ;
+un modèle brut remet toute la trame à zéro. Les modèles enregistrés restent inchangés.
+Cette commande nécessite une source mise à jour (`replay_reset` dans le statut).
+Un ancien serveur/firmware sans statut Lecture/Pause est signalé explicitement :
+le mettre à jour et le redémarrer avant d'utiliser ces boutons. Servir les nouveaux
+fichiers web avec un ancien exécutable Windows ne met pas à jour le cœur CAN.
+
+Le bouton ☾ / ☀ de l'en-tête bascule entre thème clair et sombre. Sans choix
+enregistré, le thème suit celui du système, y compris ses changements en direct.
+Le choix explicite est mémorisé dans ce navigateur et appliqué avant le chargement
+des styles. Si le stockage local est bloqué, le bouton reste utilisable pour la
+session sans empêcher les fonctions CAN.
+
+Chaque modèle possède un bouton **▶ Lecture / ⏸ Pause**. Démarrez plusieurs
+modèles pour envoyer plusieurs ID en parallèle ; ceux du même ID sont fusionnés.
+Le bouton reflète l'état réel de la source, y compris après rechargement de la page.
+Pause fige uniquement ce signal à sa dernière valeur pendant que les autres
+continuent. Si tous les modèles d'un ID sont en pause, cet ID cesse d'émettre.
+Lecture reprend les réglages et le rythme conservés, sans rattrapage des périodes
+manquées. L'arrêt global efface aussi les configurations en pause ; le prochain
+démarrage utilise l'intervalle et la variation choisis dans le formulaire.
+Modifier ou supprimer un modèle retire uniquement son rejeu ; les modèles
+inchangés conservent leur état, même si leurs indices changent.
+La bibliothèque et les lectures sont sauvegardées ensemble dans `presets.json`
+(version 1, champ optionnel `replay_state`), à chaque commande, pas à chaque trame.
+Les octets figés sont ceux de la dernière commande sauvegardée ; les variations
+reprennent sans rattrapage des périodes écoulées. Un ancien fichier reste lisible.
+Un échec de sauvegarde est signalé et conserve les configurations actives.
+
+**▶ Lecture** applique par défaut une variation aléatoire de **±5 % de l'étendue
 DBC**, centrée sur la valeur enregistrée du **seul signal sélectionné** et bornée
 à son range. Tous les autres bits de la trame sont conservés à l'identique.
 Le pourcentage est réglable (0 % conserve les octets à l'identique).
@@ -52,6 +108,18 @@ avec la même règle de durée selon leur nombre de bits. Le multiplexeur et ses
 branches inactives restent fixes. Les mesures plus larges conservent la fenêtre
 en pourcentage et leur résolution DBC. La DBC correspondante doit être chargée pour une variation
 non nulle. Un envoi unique conserve toujours les octets enregistrés.
+Les modèles périodiques du même **bus + ID + type standard/étendu** sont
+fusionnés : **une seule trame par période**, avec toutes leurs variations
+indépendantes. Le dernier intervalle choisi s'applique au groupe ; réactiver le
+même signal remplace son réglage sans doublon. Les bits non sélectionnés restent
+ceux du premier modèle, même si les modèles suivants ont d'autres octets de fond.
+À 0 %, le signal reste fixe et participe toujours à la fusion si sa DBC est chargée.
+Des ID, bus ou types différents fonctionnent en parallèle (128 groupes maximum).
+L'arrêt global coupe tous les groupes. Les DLC, empreintes DBC, signaux superposés
+ou sélecteurs multiplexés incompatibles sont refusés sans modifier les envois actifs.
+Sans DBC correspondante, le rejeu brut à 0 % remplace toute la trame de son groupe,
+sans arrêter les autres groupes. Un rejeu brut variable doit être arrêté avant
+d'y ajouter des signaux ciblés.
 Le modèle mémorise le nom du signal et l'empreinte DBC lors de son ajout depuis
 **Message > Signal** ; duplication, import/export et modification brute du même
 message conservent ce choix. Un ancien modèle brut sans signal mémorisé doit
@@ -77,12 +145,14 @@ signalées. Modifier un signal préserve les autres bits du dernier message du
 même bus, ID et type standard/étendu. Les modèles sauvegardent des **octets** et
 restent rejouables si la DBC change.
 
-Android gzippe sa DBC avant publication. Au premier branchement, un serveur sans
-DBC reçoit automatiquement celle d'Android. Ensuite, le SHA-256 du **contenu
-décompressé** annoncé par le serveur détermine si Android doit télécharger une
-nouvelle référence. Le bouton Android « Publier la DBC sélectionnée » permet de
-remplacer explicitement la référence serveur. L'interface web peut aussi importer
-une archive `.dbc.gz` existante. Aucune compression n'est effectuée par l'ESP.
+Android gzippe sa DBC avant publication. À chaque connexion, le SHA-256 du
+**contenu décompressé** est comparé : si la référence source est absente ou
+différente, Android lui envoie automatiquement sa DBC sélectionnée. Si les hashes
+sont identiques, aucun transfert n’est effectué. Android ne télécharge plus
+automatiquement une référence différente à la connexion, et le bouton manuel
+de publication Android est retiré. Une importation web reste possible, mais une
+future connexion Android la remplacera si elle diffère de sa sélection locale.
+Aucune compression n'est effectuée par l'ESP.
 
 Limites : archive gzip 1 Mio, contenu 2 Mio, 128 modèles, noms de 96 octets UTF-8,
 blocs protocole de 768 octets et lignes JSON de 2048 octets. Le firmware vérifie
@@ -101,6 +171,12 @@ ESP-IDF **5.5.2** et les outils sont présents dans `../tools/esp-idf/` et
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
 ```
+
+Pour compiler uniquement le firmware applicatif, sans préparer une nouvelle image
+LittleFS, utiliser `-AppOnly`. Cela suffit pour une mise à jour d’application qui
+conserve le stockage existant. Si `ccache` reste bloqué avant le lancement de GCC,
+une relance avec `$env:CCACHE_DISABLE='1'` permet de compiler sans ce cache.
+Le choix ne flashe rien et n’efface aucune donnée.
 
 Sous Windows, le script réutilise/crée un lecteur `R:` via `subst` lorsque le SDK
 est dans le long chemin du projet. Cela évite les erreurs d'en-têtes/librairies
@@ -175,6 +251,15 @@ broches mémoire, USB, boot, UART console et les GPIO4/5 réservés au futur CAN
 Les masques restent maintenus jusqu'au prochain ordre ; démarrage et déconnexion
 ramènent à zéro. Windows simule ce même masque. Aucune commande en attente n'est
 rejouée après reconnexion.
+
+Le test flottant Android utilise **`keys_pulse`** : délai local de trois secondes,
+puis impulsion de 500 ms temporisée côté ESP/Windows, indépendante de l’accusé.
+La capacité `key_pulse:true` est annoncée dans hello/statut ; une ancienne
+passerelle doit être mise à jour. Les impulsions ne se chevauchent pas et ne
+remplacent pas un masque manuel déjà maintenu. `keys:0` libère et annule ; une
+commande manuelle valide peut remplacer une impulsion. Un échec GPIO à la
+libération est signalé sans faux zéro et la libération est retentée aux ticks
+suivants. Aucun appui n’est persisté ou rejoué.
 
 ## Vérification
 

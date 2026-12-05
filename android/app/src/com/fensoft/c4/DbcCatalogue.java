@@ -35,6 +35,11 @@ public final class DbcCatalogue {
         public String description(){return info.name+" = "+displayValue()+"\n"+info.message+" · "+info.idLabel()+" · "+bus;}
     }
     public List<SignalInfo> signalDefinitions(){List<SignalInfo> result=new ArrayList<>();for(Long id:new TreeSet<>(messages.keySet())){Message message=messages.get(id);for(Signal signal:message.values)result.add(new SignalInfo(id,message,signal));}return result;}
+    String signalUnit(String key){
+        int separator=key.indexOf(':');if(separator<1)return "";
+        try{Message message=messages.get(Long.parseLong(key.substring(0,separator)));if(message!=null){String name=key.substring(separator+1);for(Signal signal:message.values)if(signal.name.equals(name))return signal.unit;}}catch(NumberFormatException ignored){}
+        return "";
+    }
     public DecodedSignal savedSignal(String bus,String key,String rawHex){
         if(rawHex==null||!rawHex.matches("[0-9a-fA-F]{1,16}"))return null;
         java.math.BigInteger bits=new java.math.BigInteger(rawHex,16);
@@ -71,6 +76,21 @@ public final class DbcCatalogue {
         return result;
     }
     private static String simulatedFrame(Random random,long id,int length){StringBuilder out=new StringBuilder(String.format(Locale.ROOT,"0x%03X · %d ·",id,length));for(int i=0;i<length;i++)out.append(String.format(Locale.ROOT," %02X",random.nextInt(256)));return out.toString();}
+    private static String normalizeSearch(String text){return java.text.Normalizer.normalize(text,java.text.Normalizer.Form.NFD).replaceAll("\\p{M}+","").toLowerCase(Locale.ROOT);}
+    public static boolean matchesLog(String line,String query,DbcCatalogue catalogue){
+        String normalized=normalizeSearch(query).trim();if(normalized.isEmpty())return true;
+        StringBuilder text=new StringBuilder(line);
+        String[] parts=line.split(" · ",3);
+        ParsedFrame frame=parts.length==3?parseFrame(parts[2]):null;
+        if(frame!=null){
+            text.append(' ').append(frame.id).append(" 0x").append(Long.toHexString(frame.id)).append(frame.extended?" Étendu ":" Standard ");
+            for(byte value:frame.data)text.append(String.format(Locale.ROOT,"%02X",value&255));
+            if(catalogue!=null){Message message=catalogue.messages.get(frame.extended?frame.id|0x80000000L:frame.id);if(message!=null){text.append(' ').append(message.name);for(Signal signal:message.values)text.append(' ').append(signal.name);}}
+        }
+        String searchable=normalizeSearch(text.toString());
+        for(String term:normalized.split("\\s+"))if(!searchable.contains(term))return false;
+        return true;
+    }
     public String formatLog(String line){
         String[] parts=line.split(" · ");String time=parts.length>0?parts[0]:"";
         if(line.contains("MARQUEUR ·"))return time+" - Marqueur - "+line.substring(line.indexOf("MARQUEUR ·")+"MARQUEUR ·".length()).trim();

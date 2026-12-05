@@ -4,6 +4,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const emptyFrames = () => ({ rows: [], markers: [], total: 0, marker_total: 0, has_more: false });
   const initial = () => ({
+    accounts: [], pairingRequests: [], accessAvailable: false, accessChecked: false, accessBusy: false,
     connected: false, tokenInput: '', busy: false, pendingTasks: 0, error: '', notice: '', tab: 'editor',
     projects: [], dumps: [], trips: [], project: null, draft: null, history: [],
     messageIndex: 0, signalIndex: 0, messageFilter: '', newOpen: false,
@@ -15,8 +16,8 @@
     listsSequence: 0, bindingSequence: 0,
     projectSequence: 0, dumpSequence: 0, frameSequence: 0, previewSequence: 0,
   });
-  let vm;
-  const session = new C4Session(reason => { if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
+  let vm, access, accessTimer;
+  const session = new C4Session(reason => { access?.invalidate(); if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
   const app = createApp({
     data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
     computed: {
@@ -73,6 +74,23 @@
       draft: { deep: true, handler() { this.preview = null; this.previewOffset = 0; this.previewSequence++; } },
     },
     methods: {
+      async refreshAccess() { if (access) await access.refresh(); },
+      async selectAccount(id) {
+        if (this.busy || this.accessBusy) return;
+        this.accessBusy = true; this.error = '';
+        try { this.tokenInput = await access.select(id); await this.login(); }
+        catch (error) { if (error.name !== 'AbortError') this.error = error.message; }
+        finally { this.accessBusy = false; }
+      },
+      async decidePairing(id, decision) {
+        if (this.accessBusy) return;
+        this.accessBusy = true; this.error = '';
+        try { await access.decide(id, decision); await access.refresh(); }
+        catch (error) { if (error.name !== 'AbortError') this.error = error.message; }
+        finally { this.accessBusy = false; }
+      },
+      deviceDetails(device) { return [device.manufacturer, device.model, device.android_version && 'Android ' + device.android_version, device.app_version && 'Appli ' + device.app_version].filter(Boolean).join(' · '); },
+      pairingDate(value) { return value ? new Date(value).toLocaleString('fr-FR') : ''; },
       async task(fn) {
         const generation = session.generation; this.pendingTasks++; this.busy = true; this.error = ''; this.notice = '';
         try { await fn(generation); }
@@ -351,7 +369,19 @@
       number(value, unit) { return value == null ? 'Indisponible' : Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 3 }) + (unit ? ' ' + unit : ''); },
       projectName(id) { return this.projects.find(p => p.id === id)?.title || id; },
     },
-    mounted() { const remembered = session.remembered(); if (remembered) { this.tokenInput = remembered; this.login(); } },
+    mounted() {
+      access = new C4Accounts({token:() => session.token, update:data => {
+        this.accounts = data.accounts; this.pairingRequests = data.requests; this.accessAvailable = data.available; this.accessChecked = true;
+      }});
+      const poll = async () => {
+        try { if (!this.accessBusy && (!this.accessChecked || this.accessAvailable || session.token)) await access.refresh(); }
+        catch (error) { if (error.name !== 'AbortError') this.error = 'Appairage : ' + error.message; }
+        accessTimer = setTimeout(poll, 3000);
+      };
+      poll();
+      const remembered = session.remembered(); if (remembered) { this.tokenInput = remembered; this.login(); }
+    },
+    beforeUnmount() { clearTimeout(accessTimer); access?.invalidate(); },
   });
   vm = app.mount('#app');
 })();

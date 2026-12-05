@@ -1,62 +1,68 @@
 <!doctype html>
 <html lang="fr">
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Atelier CAN</title><link rel="stylesheet" href="/style.css"><script defer src="/dbc.js"></script><script defer src="/app.js"></script></head>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><title>Atelier CAN</title>
+<script>(()=>{let saved;try{saved=localStorage.getItem('atelier-can-theme');}catch{}const preference=saved==='dark'||saved==='light'?saved:'system';document.documentElement.dataset.themePreference=preference;document.documentElement.dataset.theme=preference==='system'?(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light'):preference;})();</script>
+<link rel="stylesheet" href="/style.css"><script defer src="/dbc.js"></script><script defer src="/app.js"></script></head>
 <body>
-<header><div><span class="eyebrow">ESP32-C5 · WINDOWS</span><h1>Atelier CAN</h1><p>Composer, observer et rejouer les trames de vos deux bus.</p></div><span id="connection" class="badge">Connexion…</span></header>
+<header><div><span class="eyebrow">ESP32-C5 · WINDOWS</span><h1>Atelier CAN</h1><p>Composer, observer et rejouer les trames de vos deux bus.</p></div><div class="header-actions"><button id="theme-toggle" class="secondary" type="button" aria-label="Thème sombre" aria-pressed="false" title="Passer au thème sombre">☾</button><span id="connection" class="badge">Connexion…</span></div></header>
 <nav aria-label="Sections"><a href="#compose">Composition</a><a href="#library">Bibliothèque</a><a href="#monitor">Moniteur</a><a href="#decode">Décodage</a><a href="#controls">Contrôles</a></nav>
 <main>
 <div id="notice" role="status" aria-live="polite" hidden></div>
-<section class="panel full" aria-labelledby="status-title"><h2 id="status-title">Source CAN</h2><div id="status" class="metrics">En attente du serveur…</div><p id="storage-error" class="error" hidden></p></section>
-<section class="panel" id="compose" aria-labelledby="compose-title">
- <div class="section-head"><h2 id="compose-title">Composer une trame</h2><span class="badge">CAN classique · 8 octets</span></div>
- <label>Bus<select id="bus"><option>Confort</option><option>Chargeur CD</option></select></label>
+<p id="storage-error" class="error panel full" role="alert" hidden></p>
+<details class="panel full section-details" id="source-summary" aria-labelledby="status-title" open><summary id="status-title">Source CAN</summary><div id="status" class="metrics">En attente du serveur…</div></details>
+<details class="panel section-details" id="compose" aria-labelledby="compose-title" open>
+ <summary class="section-head"><h2 id="compose-title">Composer une trame</h2><span class="badge">CAN classique · 8 octets</span></summary>
+ <div class="compose-toolbar"><label>Bus<select id="bus"><option>Confort</option><option>Chargeur CD</option></select></label>
  <div class="tabs" role="group" aria-label="Mode de composition"><button id="mode-dbc" type="button" aria-pressed="true">Depuis la DBC</button><button id="mode-raw" type="button" aria-pressed="false">Trame brute</button></div>
+ </div>
  <div id="dbc-editor">
-  <p id="dbc-state" class="muted">Aucune DBC chargée.</p>
-  <div class="row"><button id="reload-dbc" type="button" class="secondary">Recharger la DBC</button><label class="file-button">Publier une archive .gz<input id="dbc-file" type="file" accept=".gz,application/gzip"></label></div>
+  <div class="dbc-toolbar"><p id="dbc-state" class="muted">Aucune DBC chargée.</p>
+  <details class="compact-details" id="dbc-tools"><summary>Gérer la DBC</summary><div class="row"><button id="reload-dbc" type="button" class="secondary">Recharger la DBC</button><label class="file-button">Publier une archive .gz<input id="dbc-file" type="file" accept=".gz,application/gzip"></label></div></details></div>
   <label>Rechercher un message ou un signal DBC<input id="search" type="search" placeholder="Ex. RADIO > VOLUME, VITESSE, 0x128" autocomplete="off"></label>
-  <label>Message &gt; Signal<select id="signal" size="5" aria-describedby="result-count"></select></label><p id="result-count" class="muted"></p>
-  <p id="signal-info" class="muted"></p>
-  <label>Valeur énumérée<select id="enum"><option value="">Valeur physique libre</option></select></label>
+  <label>Message &gt; Signal<select id="signal" size="4" aria-describedby="result-count"></select></label><div class="signal-caption"><p id="result-count" class="muted"></p>
+  <p id="signal-info" class="muted"></p></div>
+  <div class="field-grid"><label>Valeur énumérée<select id="enum"><option value="">Valeur physique libre</option></select></label>
   <label>Valeur physique exacte<input id="physical" type="text" inputmode="decimal" value="0" autocomplete="off" placeholder="Ex. 18446744073709551615"></label>
-  <p class="muted">Les autres bits sont conservés depuis la dernière trame du même bus. Un signal multiplexé sélectionne son multiplexeur.</p>
+  </div><details class="compact-details"><summary>Aide à la composition</summary><p class="muted">Les autres bits sont conservés depuis la dernière trame du même bus. Un signal multiplexé sélectionne son multiplexeur.</p></details>
  </div>
  <div id="raw-editor" hidden>
-  <div class="row"><label>Identifiant (décimal ou 0x…)<input id="raw-id" value="0x128" autocomplete="off"></label><label>Type<select id="raw-type"><option value="standard">Standard · 11 bits</option><option value="extended">Étendu · 29 bits</option></select></label></div>
-  <label>DLC<input id="raw-dlc" type="number" min="0" max="8" step="1" value="8"></label>
+  <div class="field-grid raw-fields"><label>Identifiant (décimal ou 0x…)<input id="raw-id" value="0x128" autocomplete="off"></label><label>Type<select id="raw-type"><option value="standard">Standard · 11 bits</option><option value="extended">Étendu · 29 bits</option></select></label><label>DLC<input id="raw-dlc" type="number" min="0" max="8" step="1" value="8"></label></div>
   <label>Octets hexadécimaux<input id="raw-data" class="mono" value="00 00 00 00 00 00 00 00" autocomplete="off" spellcheck="false"></label>
  </div>
  <div class="preview"><span id="preview-meta">Aperçu</span><output id="preview" class="mono">—</output><span id="preview-error" class="error"></span></div>
- <div class="row"><button id="send" type="button" disabled>Envoyer une fois</button><button id="save" type="button" class="secondary" disabled>Enregistrer le modèle</button></div>
- <label>Nom du modèle (96 octets UTF-8 maximum)<input id="preset-name" maxlength="96" placeholder="Ex. Réveil afficheur"></label><button id="cancel-edit" class="secondary" type="button" hidden>Annuler la modification</button>
-</section>
-<section class="panel" id="library" aria-labelledby="library-title">
- <div class="section-head"><h2 id="library-title">Bibliothèque</h2><span id="preset-count" class="badge">0 / 128</span></div>
- <p class="muted">Les modèles conservent leurs octets de référence. L’envoi unique les restitue à l’identique ; le mode périodique peut faire varier les signaux selon la DBC active. Aucun envoi périodique ne redémarre après un import ou un redémarrage.</p>
- <div class="row"><button id="export" class="secondary" type="button">Exporter JSON</button><label class="file-button">Importer JSON<input id="import" type="file" accept=".json,application/json"></label></div>
- <label>Intervalle du rejeu (ms)<input id="replay-period" type="number" min="20" max="60000" step="1" value="1000"></label>
+ <div class="save-toolbar"><label>Nom du modèle<input id="preset-name" maxlength="96" placeholder="Ex. Réveil afficheur" title="96 octets UTF-8 maximum"></label>
+ <div class="row"><button id="send" type="button" disabled>Envoyer une fois</button><button id="save" type="button" class="secondary" disabled>Enregistrer le modèle</button><button id="cancel-edit" class="secondary" type="button" hidden>Annuler la modification</button></div>
+ </div>
+</details>
+<details class="panel section-details" id="library" aria-labelledby="library-title" open>
+ <summary class="section-head"><h2 id="library-title">Bibliothèque</h2><span id="preset-count" class="badge">0 / 128</span></summary>
+ <div class="library-utility"><details class="compact-details" id="replay-settings"><summary title="Paramètres de lecture">Paramètres</summary><div class="replay-toolbar">
+ <label>Intervalle au démarrage (ms)<input id="replay-period" type="number" min="20" max="60000" step="1" value="1000"></label>
  <label>Variation aléatoire ± (% du range DBC)<input id="replay-variation" type="number" min="0" max="100" step="1" value="5"></label>
- <p class="muted">Seul le signal choisi lors de l’enregistrement varie. Petits états : 1 bit change après 2 à 10 envois, 2 bits après 3 envois, 3 bits après 4, 4 bits après 5. Les valeurs énumérées suivent ce rythme et restent dans les états DBC autorisés. Les mesures plus larges varient autour de leur valeur, dans leurs limites DBC. Tous les autres bits restent identiques. 0 % = rejeu identique.</p>
- <button id="stop" class="danger" type="button">Arrêter tous les envois périodiques</button>
+ </div></details>
+ <details class="compact-details" id="library-tools"><summary>Import / Export</summary><div class="row"><button id="export" class="secondary" type="button">Exporter JSON</button><label class="file-button">Importer JSON<input id="import" type="file" accept=".json,application/json"></label></div></details>
+ <details class="compact-details" id="replay-help"><summary title="Aide à la lecture">Aide</summary><p class="muted">Les modèles conservent leurs octets de référence. L’envoi unique les restitue à l’identique. Les signaux du même bus, ID et type CAN sont fusionnés en une seule trame par période ; le dernier intervalle choisi s’applique au groupe. Plusieurs ID peuvent être en lecture en même temps.</p><p class="muted">Chaque signal garde ses valeurs et variations. Les autres bits restent ceux du premier modèle. Petits états : 1 bit change après 2 à 10 envois, 2 bits après 3 envois, 3 bits après 4, 4 bits après 5. Les valeurs énumérées restent dans les états DBC autorisés. 0 % fixe le signal sans supprimer les autres. Sans DBC correspondante, un rejeu brut à 0 % remplace toute la trame du groupe.</p><p class="muted">Pause garde la dernière valeur d’un signal si d’autres signaux du même ID continuent. Si tous sont en pause, l’ID n’est plus envoyé. La reprise conserve les réglages ; l’arrêt global les réinitialise. Les lectures et pauses sont conservées après redémarrage de la source, avec leurs réglages. Un import arrête les envois.</p></details><button id="stop" class="danger" type="button" title="Arrêter tous les envois périodiques et réinitialiser leurs réglages">Tout arrêter</button></div>
  <div id="presets" class="preset-list"></div>
-</section>
-<section class="panel full" id="monitor" aria-labelledby="monitor-title">
- <div class="section-head"><h2 id="monitor-title">Moniteur RX / TX</h2><span class="badge">300 trames maximum</span></div>
- <div class="row filters"><label>Bus<select id="filter-bus"><option value="">Tous les bus</option><option>Confort</option><option>Chargeur CD</option></select></label><label>ID exact<input id="filter-id" placeholder="Tous · décimal ou 0x…"></label><label>Direction<select id="filter-direction"><option value="">RX et TX</option><option value="rx">RX</option><option value="tx">TX</option></select></label><button id="clear" class="secondary" type="button">Vider l’affichage</button></div>
- <p id="monitor-info" class="muted">Horodatages monotones en µs depuis le démarrage de la source.</p>
+</details>
+<details class="panel full section-details" id="monitor" aria-labelledby="monitor-title" open>
+ <summary class="section-head"><h2 id="monitor-title">Moniteur RX / TX</h2><span id="monitor-capacity" class="badge">300 trames maximum</span></summary>
+ <div class="filters monitor-toolbar"><label>Bus<select id="filter-bus"><option value="">Tous les bus</option><option>Confort</option><option>Chargeur CD</option></select></label><label>ID exact<input id="filter-id" placeholder="Tous · décimal ou 0x…"></label><label>Direction<select id="filter-direction"><option value="">RX et TX</option><option value="rx">RX</option><option value="tx">TX</option></select></label><button id="monitor-mode" type="button" class="secondary" aria-pressed="false" aria-label="Afficher uniquement les dernières valeurs" title="Basculer entre le log et une seule dernière trame par bus, ID et type CAN">Log</button><button id="clear" class="secondary" type="button">Vider l’affichage</button></div>
+ <label>Rechercher dans les trames<input id="monitor-search" type="search" placeholder="ID, octets, message ou signal DBC…" autocomplete="off" spellcheck="false" aria-describedby="monitor-search-help monitor-info"></label>
+ <p id="monitor-search-help" class="muted">Log : 300 dernières trames. Dernières valeurs : une trame par bus, ID et type CAN depuis l’ouverture ou le dernier effacement. Recherche : ID hexadécimal ou décimal, octets, bus, direction et noms DBC. Plusieurs mots affinent la recherche et se cumulent avec les filtres.</p>
+ <p id="monitor-info" class="muted" role="status">Horodatages monotones en µs depuis le démarrage de la source.</p>
  <div class="table-scroll"><table><thead><tr><th>Séquence</th><th>Temps (µs)</th><th>Bus</th><th>Direction</th><th>ID</th><th>Type</th><th>DLC</th><th>Octets</th></tr></thead><tbody id="frames"></tbody></table></div>
-</section>
-<section class="panel full" id="decode" aria-labelledby="decode-title">
- <h2 id="decode-title">Décodage de la trame sélectionnée</h2>
+</details>
+<details class="panel full section-details" id="decode" aria-labelledby="decode-title">
+ <summary id="decode-title">Décodage de la trame sélectionnée</summary>
  <p id="decode-frame" class="mono"></p><p id="decode-status" role="status">Cliquez sur une trame du moniteur pour afficher ses signaux.</p>
  <div class="table-scroll"><table><thead><tr><th>Signal</th><th>Valeur DBC</th><th>Unité</th><th>Libellé</th><th>Valeur brute</th></tr></thead><tbody id="decoded-signals"></tbody></table></div>
-</section>
-<section class="panel full" id="controls" aria-labelledby="controls-title">
- <h2 id="controls-title">Contrôles</h2><div class="control-grid">
+</details>
+<details class="panel full section-details" id="controls" aria-labelledby="controls-title">
+ <summary id="controls-title">Contrôles · simulation, source et sorties KEY</summary><div class="control-grid">
  <form id="simulation-form"><h3>Simulation</h3><label class="check"><input id="simulation-enabled" type="checkbox">Génération active</label><label>Période (ms)<input id="simulation-period" type="number" min="20" max="60000" step="1" value="1000"></label><p class="muted">Jusqu’à 256 définitions valides de la DBC sont transmises à la source.</p><button>Appliquer la simulation</button></form>
  <form id="backend-form"><h3>Source</h3><label>Backend<select id="backend"><option value="simulated">Simulateur</option><option value="hardware">CAN matériel</option></select></label><p class="muted">Le CAN matériel est indisponible dans cette version.</p><button class="secondary">Choisir la source</button></form>
  <form id="keys-form"><h3>KEY1 / KEY2</h3><label>Masque des quatre sorties (0–15)<input id="keys" type="number" min="0" max="15" step="1" value="0"></label><output id="keys-bits" class="mono">0000</output><p class="muted">Le bit 0 pilote la sortie 0. Le masque reste appliqué jusqu’à la prochaine commande, puis revient à 0 à la déconnexion.</p><button>Appliquer le masque</button></form>
  </div>
-</section>
+</details>
 </main><footer>CAN brut et commandes KEY disponibles sans DBC. Les erreurs d’envoi ne sont jamais réessayées automatiquement.</footer>
 </body></html>

@@ -73,6 +73,12 @@ fichiers générés pour corriger un problème de source.
   connexion ; une ancienne commande ne doit pas migrer sur la suivante.
   Ne pas tenir le verrou d'état pendant une écriture bloquante : la fermeture
   doit pouvoir interrompre le transport. Le délai d'écriture actuel est de 5 s.
+- Le test KEY Android est flottant : délai local de 3 s puis unique `keys_pulse`
+  de 500 ms. Préserver la capacité `key_pulse:true`, l’échéance monotone côté
+  source, l’annulation par zéro/déconnexion et le refus de chevauchement/maintien
+  préalable. Aucun repli vers des KEY maintenues sur un ancien firmware. Ne pas
+  persister/rejouer une impulsion ; en cas d’échec GPIO au relâchement, conserver
+  l’état confirmé et retenter zéro aux ticks.
 - Ne pas réintroduire la génération CAN locale Android qui masquerait une panne
   de liaison. Le simulateur CAN Windows/ESP fonctionne indépendamment du logger.
 
@@ -80,8 +86,12 @@ fichiers générés pour corriger un problème de source.
 
 - **Android produit le gzip.** Windows/ESP stockent cette archive inchangée.
   SHA-256 compare les octets DBC UTF-8 **décompressés**, pas l'en-tête gzip.
-  Un serveur vide reçoit la DBC Android ; si le hash diffère ensuite, Android
-  télécharge la référence serveur. Une publication explicite inverse ce sens.
+  À chaque connexion, un serveur vide ou de hash différent reçoit automatiquement
+  la DBC sélectionnée sur Android ; hash identique = aucun transfert. Android fait
+  référence à la connexion : l’ancien téléchargement automatique sur divergence
+  et le bouton Android de publication manuelle sont retirés. `dbc_get` reste
+  disponible dans le protocole. Charger la sélection locale mémorisée avant
+  comparaison/envoi et figer un instantané pour toute la transaction.
 - Vérifier tailles, gzip/CRC et hash avant activation. Limites actuelles :
   1 Mio compressé / 2 Mio décompressés. Interruption ou erreur : garder la DBC
   précédente. Le CAN et les commandes de contrôle doivent rester utilisables.
@@ -92,7 +102,20 @@ fichiers générés pour corriger un problème de source.
 - Bibliothèque : instantanés bruts nommés, bus/ID/type/DLC/octets, rejouables sans
   DBC. Un échec de sauvegarde ne doit pas remplacer l'état actif ni annoncer un
   succès. Fichiers sur PC, LittleFS sur ESP. Ne pas écrire le journal en flash à
-  chaque trame. Aucun rejeu périodique automatique au redémarrage.
+  chaque trame. À la demande utilisateur, les lectures et pauses sont désormais
+  restaurées au redémarrage avec leurs réglages. `presets.json` version 1 inclut
+  `replay_state` optionnel : bibliothèque et lectures sauvegardées atomiquement
+  à chaque commande, jamais à chaque tick. Un ancien fichier sans ce champ
+  démarre sans rejeu ; un état de lecture invalide ne doit lancer aucun groupe.
+- Rejeu périodique : regrouper par bus/ID/type CAN et n'émettre qu'une trame par
+  période. `signal_bits` fusionne le signal même à 0 %, `context_bits` verrouille
+  le multiplexeur. Préserver les autres états/variations ; le dernier intervalle
+  choisi vaut pour tout le groupe. Sans masque, remplacer seulement ce groupe.
+  Toute incompatibilité doit laisser les envois actifs inchangés.
+  Chaque modèle dispose de Lecture/Pause : `replays` expose index/pause dans le
+  statut. Pause conserve sa dernière valeur et son compteur discret ; le groupe
+  n'émet plus si tous sont en pause. Les autres ID continuent. Réindexer les
+  modèles inchangés après sauvegarde ; retirer seulement les modèles modifiés.
 - Codec navigateur : Intel/Motorola, signe, facteur/décalage, énumérations,
   multiplexage simple ; préserver les bits non modifiés du même bus/ID/type.
   Garder les entiers 64 bits exacts avec BigInt et refuser les valeurs impossibles
@@ -143,13 +166,37 @@ powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
 - [build-windows.ps1](build-windows.ps1) utilise le Zig portable de `../tools/zig/`
   ou g++. Sorties dans `build-native/`. Arrêter uniquement l'instance concernée
   si Windows verrouille son exécutable pendant la reconstruction.
+  Pour conserver l'instance en cours, utiliser `-BuildDirectory` avec un dossier
+  de sortie distinct ; les tests réseau/navigateur acceptent `CAN_BRIDGE_EXE`.
 - [build-esp.ps1](build-esp.ps1) utilise ESP-IDF 5.5.2 et les outils locaux voisins,
   ou `IDF_PATH`/`IDF_TOOLS_PATH`. Il gère `subst R:` pour les chemins GCC longs
   (`-ShortDrive S:` si occupé) et l'expansion de `%PATH%` exporté par IDF.
   Garder Python/SDK/outils sur des chemins cohérents dans un même build.
   Sorties dans `build-idf/` ; les vieux `sdkconfig` Zigbee ne sont pas la nouvelle
   configuration active. Ne pas modifier le SDK pour contourner ce problème.
+  En environnement restreint, placer `CCACHE_DIR` sous `build-idf/` : le cache
+  externe par défaut peut bloquer la compilation faute d'accès en écriture.
 - Web : `node esp/tests/web_codec.test.cjs` et `node esp/tests/web_app.test.cjs`.
+  La disposition compacte replie les contrôles et les outils d'import/export :
+  ouvrir via le lien de navigation ou le résumé avant une action de test.
+  Le décodage s'ouvre automatiquement à la sélection d'une trame. Préserver les
+  noms accessibles des actions, y compris les boutons à icône sur mobile.
+  Tous les panneaux et modèles sont désormais repliables. Les actions compactes
+  et la dernière valeur restent visibles avec les modèles repliés par défaut.
+  Le polling met à jour les valeurs sans reconstruire ni refermer les cartes.
+  Le bouton ↺ remet réellement le signal CAN à zéro, l'émet et met ce seul rejeu
+  en pause, sans effacer seulement son affichage. Vérifier `replay_reset` dans le
+  statut et tester les trames communes : les autres signaux doivent rester intacts.
+  Les actions
+  restent en haut à droite hors du contenu replié. Un statut sans `replays` indique
+  une ancienne source incompatible : ne pas inventer d'état Lecture/Pause local.
+  Vérifier la version du processus Windows lancé : les fichiers web peuvent être
+  récents alors que son exécutable est ancien. Pour le remplacer, relever ses
+  paramètres et conserver les mêmes ports, dossier de données et racine web.
+  Thème : initialisation avant la feuille de style dans index.html ; préférence
+  locale `atelier-can-theme` (clair/sombre), sinon suivi du système. Le bouton
+  reste utilisable si localStorage est bloqué. Couvrir les surfaces via les
+  variables de couleur, sans modifier la logique CAN pour un changement visuel.
   Tests navigateur supplémentaires : [web_browser.test.cjs](tests/web_browser.test.cjs)
   et [web_native.test.cjs](tests/web_native.test.cjs), avec Playwright/Edge selon
   le [README](README.md). À défaut de Node, `Code.exe` peut servir de runtime avec

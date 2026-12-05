@@ -3,6 +3,9 @@ import asyncio
 import json
 import ipaddress
 import re
+import hashlib
+import time
+from collections import OrderedDict
 
 import aiohttp
 from aiohttp import web
@@ -24,8 +27,11 @@ def backend_url_from_discovery(slug, host=None):
 
 class TripBridge:
     def __init__(self, session, backend_url, collection="trips"):
-        if collection not in ("trips", "captures", "dbcs"):
+        if collection not in ("trips", "captures", "dbcs", "pairing/requests", "pairing/status"):
             raise ValueError("Invalid collection")
+        self.pairing = collection.startswith("pairing/")
+        self.new_candidates = collection == "pairing/requests"
+        self.candidate_rates = OrderedDict()
         self.session = session
         self.url = backend_url.rstrip("/") + "/api/v1/" + collection
         self.slots = asyncio.Semaphore(8)
@@ -37,6 +43,18 @@ class TripBridge:
             return web.json_response({"detail": "Bearer token required"}, status=401)
         if len(auth[0]) > 4096:
             return web.json_response({"detail": "Invalid bearer token"}, status=401)
+        if self.new_candidates:
+            now, peer = time.monotonic(), request.remote
+            previous = [(key, started) for key, started in self.candidate_rates.pop(peer, []) if now - started < 60]
+            candidate = hashlib.sha256(auth[0].encode()).digest()
+            limited = candidate not in [key for key, _ in previous] and len(previous) >= 8
+            if not limited and candidate not in [key for key, _ in previous]:
+                previous.append((candidate, now))
+            self.candidate_rates[peer] = previous
+            while len(self.candidate_rates) > 1024:
+                self.candidate_rates.popitem(last=False)
+            if limited:
+                return web.json_response({"detail": "Too many new pairing requests; retry later"}, status=429, headers={"Retry-After": "60"})
         if self.slots.locked():
             return web.json_response({"detail": "Relay busy; retry later"}, status=503)
         async with self.slots:
@@ -45,8 +63,8 @@ class TripBridge:
                 async with asyncio.timeout(self.receive_timeout):
                     async for chunk in request.content.iter_chunked(65536):
                         body.extend(chunk)
-                        if len(body) > MAX_BODY:
-                            return web.json_response({"detail": "Request exceeds 2 MiB"}, status=413)
+                        if len(body) > (8192 if self.pairing else MAX_BODY):
+                            return web.json_response({"detail": "Request exceeds 8 KiB" if self.pairing else "Request exceeds 2 MiB"}, status=413)
             except TimeoutError:
                 return web.json_response({"detail": "Upload timeout; retry later"}, status=408)
             headers = {"Authorization": auth[0],
@@ -70,6 +88,10 @@ class TripBridge:
                                      and isinstance(ack, dict) and type(sent.get("id")) is int
                                      and type(ack.get("id")) is int and ack["id"] == sent["id"]
                                      and type(ack.get("created")) is bool)
+                            if self.pairing:
+                                valid = (upstream.status in (200, 201) and isinstance(ack, dict)
+                                         and isinstance(ack.get("id"), str) and 0 < len(ack["id"]) <= 128
+                                         and ack.get("status") in ("pending", "accepted", "rejected"))
                         except (ValueError, UnicodeError):
                             valid = False
                         if not valid:

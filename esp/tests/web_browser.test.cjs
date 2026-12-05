@@ -7,11 +7,11 @@ const http=require('node:http');
 const zlib=require('node:zlib');
 const crypto=require('node:crypto');
 const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
-const dbc='BO_ 42 Example: 8 ECU\n SG_ Value : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ Other : 4|4@1+ (1,0) [0|15] "" ECU\nBO_ 43 Wide: 8 ECU\n SG_ Counter : 0|64@1+ (1,0) [0|0] "" ECU\n';
+const dbc='BO_ 42 Example: 8 ECU\n SG_ Value : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ Other : 4|4@1+ (1,0) [0|15] "" ECU\nBO_ 43 Wide: 8 ECU\n SG_ Counter : 0|64@1+ (1,0) [0|0] "" ECU\nVAL_ 42 Other 0 "Run" 10 "Stop";\n';
 let archive=zlib.gzipSync(dbc),hash=crypto.createHash('sha256').update(dbc).digest('hex'),size=Buffer.byteLength(dbc),presets=[];
-let boot='browser-test';let seq=1;const commands=[];
+let boot='browser-test';let seq=1;const commands=[];let replays=[],replayFailure=false,replayStateSupported=true;
 let frames=[{seq:'1',timestamp_us:'1000',bus:'Confort',id:42,extended:false,dlc:8,data:'AF00000000000000',direction:'rx'}];
-const metadata=()=>({boot,capacity:500,lost:'0',latest:String(seq),oldest:'1',clock_us:'2000',backend:'simulated',simulation:false,period_ms:1000,keys:0,dbc:{hash,size,compressed:archive.length},storage_error:''});
+const metadata=()=>({boot,capacity:500,lost:'0',latest:String(seq),oldest:'1',clock_us:'2000',backend:'simulated',simulation:false,period_ms:1000,keys:0,dbc:{hash,size,compressed:archive.length},storage_error:'',replay_reset:true,...(replayStateSupported?{replays}:{})});
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost');let body=[];for await(const chunk of req)body.push(chunk);body=Buffer.concat(body);
@@ -30,6 +30,19 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname.startsWith('/api/')){
    const data=JSON.parse(body);commands.push([url.pathname,data]);
+   if(url.pathname==='/api/replay'){
+    if(replayFailure){res.statusCode=503;return json({message:'Rejeu indisponible'});}
+    if(data.stop)replays=[];
+    else if(data.reset){
+     const preset=presets[data.index],previous=[...frames].reverse().find(f=>f.bus===preset.bus&&f.id===preset.id&&f.extended===preset.extended)||preset;
+     const bytes=Buffer.from(previous.data,'hex'),zero=Buffer.from(data.data,'hex');
+     for(const bit of data.signal_bits||Array.from({length:preset.dlc*8},(_,i)=>i)){const flag=1<<(bit%8);bytes[bit>>3]=(bytes[bit>>3]&~flag)|(zero[bit>>3]&flag);}
+     frames.push({...preset,data:bytes.toString('hex').toUpperCase(),seq:String(++seq),timestamp_us:String(seq*1000),direction:'tx'});
+     replays=replays.map(r=>r.index===data.index?{...r,paused:true}:r);
+    }
+    else {replays=replays.filter(r=>r.index!==data.index);replays.push({index:data.index,paused:data.paused===true});}
+    return json(metadata());
+   }
    if(url.pathname==='/api/send'){frames.push({...data,seq:String(++seq),timestamp_us:String(seq*1000),direction:'tx'});return json({seq:String(seq)});}
    if(url.pathname==='/api/backend'&&data.mode==='hardware'){res.statusCode=409;return json({message:'CAN matériel indisponible'});}
    return json({ok:true});
@@ -44,9 +57,27 @@ const server=http.createServer(async(req,res)=>{
  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true});
  try{
   const page=await browser.newPage({viewport:{width:1360,height:1000}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  await page.emulateMedia({colorScheme:'dark'});
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','system dark preference applies initially');
+  assert.equal(await page.locator('html').evaluate(el=>getComputedStyle(el).colorScheme),'dark','native controls use the dark color scheme');
+  assert.notEqual(await page.locator('#raw-data').evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 255, 255)','inputs are dark too');
+  await page.emulateMedia({colorScheme:'light'});await page.waitForFunction(()=>document.documentElement.dataset.theme==='light');
+  await page.locator('#theme-toggle').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'dark');
+  await page.reload();await page.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
+  assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','explicit theme survives reload despite a light system');
+  await page.locator('#theme-toggle').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
+  const blockedTheme=await browser.newPage();blockedTheme.on('pageerror',error=>errors.push(error.message));
+  await blockedTheme.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Unavailable','SecurityError');}}));
+  await blockedTheme.emulateMedia({colorScheme:'dark'});await blockedTheme.goto(`http://127.0.0.1:${server.address().port}/`);
+  await blockedTheme.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
+  assert.equal(await blockedTheme.locator('html').getAttribute('data-theme'),'dark');
+  await blockedTheme.locator('#theme-toggle').click();assert.equal(await blockedTheme.locator('html').getAttribute('data-theme'),'light','toggle works when browser storage is blocked');await blockedTheme.close();
   await page.waitForFunction(()=>document.querySelector('#frames').children.length===1);
+  assert.equal(await page.locator('main > details.panel').count(),6,'all main panels can collapse');
+  await page.locator('#compose > summary').click();assert.equal(await page.locator('#compose').getAttribute('open'),null);
+  await page.locator('nav a[href="#compose"]').click();assert.notEqual(await page.locator('#compose').getAttribute('open'),null,'navigation opens a folded panel');
   await page.locator('#frames tr').first().click();
   assert.ok((await page.locator('#decode-status').textContent()).includes('Example'));
   assert.equal(await page.locator('#decoded-signals tr').first().locator('td').nth(1).textContent(),'15');
@@ -64,21 +95,74 @@ const server=http.createServer(async(req,res)=>{
   await page.locator('#signal').selectOption({label:'0x2A · Example > Other'});await page.locator('#physical').fill('3');assert.equal(await page.locator('#preview').textContent(),'32 00 00 00 00 00 00 00');
   await page.locator('#preset-name').fill('Premier modèle');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelectorAll('.preset-card').length===1);
   assert.equal(presets[0].signal,'Other');assert.equal(presets[0].dbc_hash,hash);
+  assert.equal(await page.locator('.preset-info').first().getAttribute('open'),null,'models start collapsed');
+  await page.waitForFunction(()=>document.querySelector('.preset-value').textContent.includes('10'));
+  assert.match(await page.locator('.preset-value').first().textContent(),/Stop/,'reproduce reset with an enum label');
+  const commandCountBeforeReset=commands.length;
+  await page.getByRole('button',{name:'Remettre le signal à zéro',exact:true}).click();
+  await page.waitForFunction(()=>document.querySelector('.preset-value').textContent==='Dernière valeur : 0 · Run');
+  assert.equal(commands.length,commandCountBeforeReset+1,'reset sends an actual CAN reset command');
+  assert.equal(commands.at(-1)[1].reset,true);
+  assert.equal(frames.at(-1).data,'0200000000000000','real zero preserves unrelated bits');
+  assert.equal(presets[0].data,'3200000000000000','reset does not modify saved preset');
+  assert.equal(await page.locator('.preset-info').first().evaluate(el=>el.open),false,'reset does not unfold model');
+  frames.push({...frames[0],seq:String(++seq),data:'A700000000000000'});
+  await page.waitForFunction(sequence=>document.querySelector('#monitor-info').textContent.endsWith(sequence),String(seq));
+  assert.equal(await page.locator('.preset-value').first().textContent(),'Dernière valeur : 10 · Stop','display continues reflecting actual CAN values');
+  await page.locator('.preset-info>summary').first().click();
+  frames.push({...frames[0],seq:String(++seq),data:'0200000000000000'});
+  await page.waitForFunction(()=>document.querySelector('.preset-value').textContent==='Dernière valeur : 0 · Run');
+  assert.equal(await page.locator('.preset-info').first().evaluate(el=>el.open),true,'polling preserves expanded state');
+  await page.locator('.preset-info>summary').first().click();
+  assert.ok((await page.locator('.preset-card').first().boundingBox()).height<=60,'compact desktop card');
+  await page.setViewportSize({width:390,height:844});
+  assert.ok((await page.locator('.preset-card').first().boundingBox()).height<=95,'compact mobile card');
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
+  await page.setViewportSize({width:1360,height:1000});
   await page.getByRole('button',{name:'Dupliquer',exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('.preset-card').length===2);
   await page.getByRole('button',{name:'Modifier',exact:true}).first().click();await page.locator('#raw-data').fill('01 02 03 04 05 06 07 08');await page.locator('#preset-name').fill('Modifié');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('.preset-card h3').textContent==='Modifié');
   assert.equal(presets[0].signal,'Other','raw editing retains the selected random target');
-  await page.locator('#replay-period').fill('250');await page.getByRole('button',{name:'Périodique',exact:true}).first().click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('démarré'));
-  assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].period_ms===250));await page.locator('#stop').click();
+  replayStateSupported=false;
+  const legacy=await browser.newPage();await legacy.goto(`http://127.0.0.1:${server.address().port}/`);
+  await legacy.waitForFunction(()=>document.querySelectorAll('.preset-card').length===2&&document.querySelector('#connection').textContent==='Source connectée');
+  assert.equal(await legacy.locator('[data-replay-index="0"]').isDisabled(),true,'old source without replay state cannot pretend play/pause works');
+  assert.match(await legacy.locator('#storage-error').textContent(),/version|jour|redémarr/i);
+  await legacy.locator('#import').setInputFiles({name:'unchanged.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify(presets))});
+  await legacy.waitForFunction(()=>document.querySelector('#notice').textContent.length>0);
+  assert.match(await legacy.locator('#notice').textContent(),/importée/,'legacy source still supports JSON import after its global stop');
+  await legacy.close();replayStateSupported=true;
+  const replayButton=page.locator('[data-replay-index="0"]');
+  assert.equal(await replayButton.textContent(),'▶');
+  assert.equal(await page.locator('.preset-card').first().getByText('Trame brute',{exact:true}).count(),0,'raw-frame disclosure removed from models');
+  assert.equal(await page.locator('.preset-info').first().getAttribute('open'),null);
+  assert.equal(await replayButton.isVisible(),true,'top-right actions remain usable when the model is folded');
+  assert.equal(await page.locator('#replay-settings').getAttribute('open'),null,'playback settings start collapsed');assert.equal(await page.locator('#stop').isVisible(),true,'global stop stays visible');await page.locator('#replay-settings > summary').click();
+  await page.locator('#replay-period').fill('250');await replayButton.click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('démarré'));
+  assert.equal(await replayButton.textContent(),'⏸');assert.equal(await replayButton.getAttribute('aria-pressed'),'true');
+  replayFailure=true;await replayButton.click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Rejeu indisponible');
+  assert.equal(await replayButton.getAttribute('aria-pressed'),'true','failed pause never claims source stopped');replayFailure=false;
+  assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].period_ms===250&&JSON.stringify(c[1].signal_bits)==='[4,5,6,7]'));
+  await replayButton.click();await page.waitForFunction(()=>document.querySelector('[data-replay-index="0"]').getAttribute('aria-pressed')==='false');
+  assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].index===0&&c[1].paused===true),'pause is targeted');
+  await replayButton.click();await page.waitForFunction(()=>document.querySelector('[data-replay-index="0"]').getAttribute('aria-pressed')==='true');
+  assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].index===0&&c[1].paused===false),'play resumes existing source configuration');
+  await page.locator('#stop').click();await page.waitForFunction(()=>document.querySelector('[data-replay-index="0"]').getAttribute('aria-pressed')==='false');
+  await page.locator('#replay-variation').fill('0');await replayButton.click();
+  await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('valeurs fixes'));
+  assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].variations?.length===0&&JSON.stringify(c[1].signal_bits)==='[4,5,6,7]'),'UI preserves signal mask at zero variation');
+  await page.locator('#stop').click();
   await page.locator('#raw-id').fill('2048');assert.equal(await page.locator('#send').isDisabled(),true);
   await page.locator('#raw-type').selectOption('extended');assert.equal(await page.locator('#send').isDisabled(),false);
   await page.locator('#mode-dbc').click();await page.locator('#search').fill('Counter');await page.locator('#physical').fill('18446744073709551615');assert.equal(await page.locator('#preview').textContent(),'FF FF FF FF FF FF FF FF',await page.locator('#preview-error').textContent());
   await page.locator('#send').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Trame envoyée.');
+  await page.locator('nav a[href="#controls"]').click();
   await page.locator('#simulation-enabled').check();await page.locator('#simulation-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('définitions DBC'));
   assert.equal(commands.find(c=>c[0]==='/api/simulation')[1].definitions.length,2);
   await page.locator('#keys').fill('15');await page.locator('#keys-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Masque 15 appliqué.');
   assert.equal(await page.locator('#keys-bits').textContent(),'1111');
   await page.locator('#backend').selectOption('hardware');await page.locator('#backend-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='CAN matériel indisponible');
   await page.locator('#dbc-file').setInputFiles({name:'reference.dbc.gz',mimeType:'application/gzip',buffer:archive});await page.waitForFunction(()=>document.querySelector('#notice').textContent==='DBC publiée et vérifiée.');assert.ok(commands.some(c=>c[0]==='dbc'));
+  await page.locator('#library-tools > summary').click();
   const download=page.waitForEvent('download');await page.locator('#export').click();assert.equal((await download).suggestedFilename(),'bibliotheque-can.json');
   await page.locator('#import').setInputFiles({name:'library.json',mimeType:'application/json',buffer:Buffer.from(JSON.stringify([{name:'Importé',bus:'Chargeur CD',id:12,extended:false,dlc:0,data:''}]))});await page.waitForFunction(()=>document.querySelector('.preset-card h3').textContent==='Importé');
   assert.equal(presets[0].bus,'Chargeur CD');assert.ok(commands.some(c=>c[0]==='/api/replay'&&c[1].stop===true));
