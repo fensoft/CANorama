@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 
 from .store import Conflict, DeletionPending
 from .can_dumps import parse_dump
+from .ownership import account_scope, clause, owner_id
 
 
 def now():
@@ -39,6 +40,9 @@ class EditorStore:
             if 'storage_key' not in {r['name'] for r in db.execute('PRAGMA table_info(editor_dumps)')}:
                 db.execute('ALTER TABLE editor_dumps ADD COLUMN storage_key TEXT')
                 db.execute('UPDATE editor_dumps SET storage_key=id')
+            if 'owner_id' not in {r['name'] for r in db.execute('PRAGMA table_info(editor_dumps)')}:
+                db.execute("ALTER TABLE editor_dumps ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
+            db.execute('CREATE INDEX IF NOT EXISTS dumps_owner ON editor_dumps(owner_id,deleting)')
         self.finish_deletions()
         with store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
@@ -122,13 +126,15 @@ class EditorStore:
             db.execute('BEGIN IMMEDIATE')
             if db.execute('SELECT 1 FROM editor_dump_tombstones WHERE id=?', (identity,)).fetchone():
                 return None
-            old = db.execute('SELECT storage_key FROM editor_dumps WHERE id=?', (identity,)).fetchone()
+            old = db.execute('SELECT storage_key,owner_id FROM editor_dumps WHERE id=?', (identity,)).fetchone()
+            if old and owner_id.get() is not None and old['owner_id'] != owner_id.get():
+                raise Conflict('Dump identifier already belongs to another account')
             previous = old['storage_key'] if old else None
             self._atomic(self.files / (storage_key + '.txt'), content)
             self._atomic(self.files / (storage_key + '.json'), json.dumps({'frames': parsed['frames'], 'markers': parsed['markers']}, allow_nan=False))
-            db.execute('''INSERT INTO editor_dumps(id,metadata,storage_key) VALUES (?,?,?)
+            db.execute('''INSERT INTO editor_dumps(id,metadata,storage_key,owner_id) VALUES (?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET metadata=excluded.metadata,storage_key=excluded.storage_key''',
-                (identity, json.dumps(metadata, allow_nan=False), storage_key))
+                (identity, json.dumps(metadata, allow_nan=False), storage_key, owner_id.get() or ''))
         if previous and previous != storage_key:
             for suffix in ('.txt', '.json'):
                 try:
@@ -138,8 +144,9 @@ class EditorStore:
         return self.dump(identity)
 
     def dump(self, identity, rows=False):
+        condition, args = clause()
         with self.store.connection() as db:
-            row = db.execute('SELECT metadata,storage_key FROM editor_dumps WHERE id=? AND deleting=0', (identity,)).fetchone()
+            row = db.execute('SELECT metadata,storage_key FROM editor_dumps WHERE id=? AND deleting=0' + condition, (identity, *args)).fetchone()
             if row is None:
                 raise KeyError('Dump not found')
             result = json.loads(row['metadata'])
@@ -150,8 +157,9 @@ class EditorStore:
             return result
 
     def dumps(self):
+        condition, args = clause()
         with self.store.connection() as db:
-            ids = [r['id'] for r in db.execute('SELECT id FROM editor_dumps WHERE deleting=0 ORDER BY rowid DESC')]
+            ids = [r['id'] for r in db.execute('SELECT id FROM editor_dumps WHERE deleting=0' + condition + ' ORDER BY rowid DESC', args)]
             return [{k: v for k, v in self.dump(identity).items() if k not in ('stats', 'warnings')} for identity in ids]
 
     def link(self, identity, project_id, revision, channel):
@@ -165,10 +173,11 @@ class EditorStore:
         return {'project_id': project_id, 'revision': revision, 'channel': channel}
 
     def delete_dump(self, identity):
+        condition, args = clause()
         with self.store._lock:
             with self.store.connection() as db:
                 db.execute('BEGIN IMMEDIATE')
-                if not db.execute('SELECT 1 FROM editor_dumps WHERE id=?', (identity,)).fetchone():
+                if not db.execute('SELECT 1 FROM editor_dumps WHERE id=?' + condition, (identity, *args)).fetchone():
                     raise KeyError('Dump not found')
                 db.execute('UPDATE editor_dumps SET deleting=1 WHERE id=?', (identity,))
                 db.execute('INSERT OR IGNORE INTO editor_dump_tombstones VALUES (?)', (identity,))
@@ -177,18 +186,20 @@ class EditorStore:
                 if db.execute('SELECT 1 FROM editor_dumps WHERE id=?', (identity,)).fetchone():
                     raise DeletionPending('Dump deletion pending; unlock storage and retry')
 
+    @account_scope(None)
     def finish_deletions(self):
         failed = set()
         with self.store.connection() as db:
-            pending = db.execute('SELECT id,metadata FROM editor_dumps WHERE deleting=1').fetchall()
+            pending = db.execute('SELECT id,metadata,owner_id FROM editor_dumps WHERE deleting=1').fetchall()
         for row in pending:
             origin = json.loads(row['metadata']).get('origin')
             if origin:
-                for capture in self.capture_group(origin['device_id'], origin['upload_id'], include_pending=True):
-                    try:
-                        self.store.delete('capture', capture['device_id'], capture['id'])
-                    except DeletionPending:
-                        failed.add(row['id'])
+                with account_scope(row['owner_id']):
+                    for capture in self.capture_group(origin['device_id'], origin['upload_id'], include_pending=True):
+                        try:
+                            self.store.delete('capture', capture['device_id'], capture['id'])
+                        except DeletionPending:
+                            failed.add(row['id'])
         with self.store.connection() as db:
             db.execute('BEGIN IMMEDIATE')
             for row in db.execute('SELECT id,storage_key FROM editor_dumps WHERE deleting=1').fetchall():
@@ -204,8 +215,9 @@ class EditorStore:
                 db.execute('DELETE FROM editor_dumps WHERE id=?', (row['id'],))
 
     def source(self, identity):
+        condition, args = clause()
         with self.store.connection() as db:
-            row = db.execute('SELECT storage_key FROM editor_dumps WHERE id=? AND deleting=0', (identity,)).fetchone()
+            row = db.execute('SELECT storage_key FROM editor_dumps WHERE id=? AND deleting=0' + condition, (identity, *args)).fetchone()
             if row is None:
                 raise KeyError('Dump not found')
             return (self.files / (row['storage_key'] + '.txt')).read_text(encoding='utf-8')
@@ -215,6 +227,8 @@ class EditorStore:
         with self.store._lock:
             with self.store.connection() as db:
                 db.execute('BEGIN IMMEDIATE')
+                if self.store.record('capture', payload['device_id'], payload['id'], db) is None:
+                    raise KeyError('Capture not found')
                 db.execute('INSERT OR IGNORE INTO editor_dump_tombstones VALUES (?)', (identity,))
                 indexed = db.execute('SELECT 1 FROM editor_dumps WHERE id=?', (identity,)).fetchone()
             if indexed:
@@ -236,16 +250,25 @@ class EditorStore:
         return uuid.uuid5(uuid.NAMESPACE_URL, f"c4-upload:{payload['device_id']}:{payload.get('upload_id') or payload['id']}").hex
 
     def capture_group(self, device, upload_id, include_pending=False):
+        condition, args = clause()
         with self.store.connection() as db:
             rows = db.execute('''SELECT body FROM records WHERE kind='capture' AND device=?
                 AND COALESCE(json_extract(body,'$.upload_id'),local_id)=?''' +
                 ('' if include_pending else ' AND file NOT IN (SELECT file FROM pending_deletions)') +
-                ' ORDER BY local_id', (device, upload_id)).fetchall()
+                condition + ' ORDER BY local_id', (device, upload_id, *args)).fetchall()
             return [json.loads(row['body']) for row in rows]
 
     def plan_capture(self, payload):
         if not payload.get('raw_entries'):
             return None
+        if owner_id.get() is not None:
+            with self.store.connection() as db:
+                dump = db.execute('SELECT owner_id FROM editor_dumps WHERE id=?', (self.capture_identity(payload),)).fetchone()
+                foreign = db.execute('''SELECT 1 FROM records WHERE kind='capture' AND device=?
+                    AND COALESCE(json_extract(body,'$.upload_id'),local_id)=? AND owner_id<>? LIMIT 1''',
+                    (payload['device_id'], payload.get('upload_id') or payload['id'], owner_id.get())).fetchone()
+                if foreign or (dump and dump['owner_id'] != owner_id.get()):
+                    raise Conflict('Capture group already belongs to another account')
         chunks = self.capture_group(payload['device_id'], payload.get('upload_id') or payload['id'])
         for chunk in chunks:
             if chunk['id'] == payload['id']:
@@ -269,6 +292,16 @@ class EditorStore:
                   'chunk_count': count, 'complete': len(chunks) == count}
         return text, parsed, origin
 
+    def capture_owner(self, payload):
+        current = owner_id.get()
+        if current is None:
+            return None
+        with self.store.connection() as db:
+            row = db.execute('''SELECT owner_id FROM migrated_capture_groups
+                WHERE device=? AND upload_id=? AND producer_owner=?''',
+                (payload['device_id'], payload.get('upload_id') or payload['id'], current)).fetchone()
+            return row['owner_id'] if row else current
+
     def receive_capture(self, payload, plan=None):
         plan = plan or self.plan_capture(payload)
         if plan is None:
@@ -284,15 +317,18 @@ class EditorStore:
             groups = {}
             for row in rows:
                 payload = self.store._decode(row)
-                groups[self.capture_identity(payload)] = payload
-        for identity, payload in groups.items():
+                groups[(row['owner_id'], self.capture_identity(payload))] = payload
+        for (owner, identity), payload in groups.items():
             with self.store.connection() as db:
                 if db.execute('SELECT 1 FROM editor_dump_tombstones WHERE id=?', (identity,)).fetchone():
                     continue
             try:
-                self.receive_capture(payload)
+                with account_scope(owner):
+                    self.receive_capture(payload)
             except ValueError:
                 logging.getLogger(__name__).warning('Legacy capture could not be indexed as a dump')
+            except Conflict:
+                logging.getLogger(__name__).warning('Capture group ownership conflict; existing dump preserved')
 
     @staticmethod
     def logical_channel(channel):

@@ -20,12 +20,14 @@ final class SettingsPanel extends LinearLayout {
     private static final String[][] CATEGORIES={
         {"can","Liaison CAN","lucide_radio"},
         {"vehicle","Véhicule et DBC","lucide_car_front"},
+        {"favorites","Signaux favoris","lucide_star"},
+        {"associations","Association","lucide_link"},
         {"appearance","Apparence","lucide_pencil"},
-        {"overlays","Overlay","lucide_list_filter"},
+        {"overlays","Overlay","lucide_layers"},
         {"backup","Sauvegarde / restauration","lucide_history"},
-        {"sync","Synchronisation","lucide_history"},
-        {"permissions","Autorisations","lucide_settings"},
-        {"applications","Applications","lucide_list_filter"}
+        {"sync","Synchronisation · HA","lucide_refresh_cw"},
+        {"permissions","Autorisations","lucide_shield_check"},
+        {"applications","Applications","lucide_layout_grid"}
     };
     static final class State {
         String category="can";

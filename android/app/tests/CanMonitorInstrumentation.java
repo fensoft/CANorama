@@ -27,7 +27,7 @@ public final class CanMonitorInstrumentation extends Instrumentation {
     private String log(){try{return ((TextView)field("live").get(activity)).getText().toString();}catch(Exception e){throw new AssertionError(e);}}
     private void click(String label){View view=find(activity.getWindow().getDecorView(),label);check(view!=null,"Missing "+label);check(view.performClick(),"Cannot click "+label);}
     @Override public void onCreate(Bundle args){super.onCreate(args);start();}
-    @Override public void onStart(){Bundle result=new Bundle();VehicleStore fixture=null;Object previous=null;try{
+    @Override public void onStart(){Bundle result=new Bundle();int outcome=Activity.RESULT_CANCELED;VehicleStore fixture=null;Object previous=null;try{
         Context isolated=new ContextWrapper(getTargetContext()){
             @Override public Context getApplicationContext(){return this;}
             @Override public java.io.File getDatabasePath(String name){return super.getDatabasePath("can-monitor-regression.db");}
@@ -89,8 +89,8 @@ public final class CanMonitorInstrumentation extends Instrumentation {
             search=(EditText)find(activity.getWindow().getDecorView(),"Rechercher dans les trames CAN");search.setText("no-such-frame");check(log().contains("0 / 100"),"No results");
             search.setText("");check(log().contains("100 / 100"),"Clearing search restores log");
         }catch(Exception e){throw new AssertionError(e);}});
-        result.putString("stream","PASS CAN monitor: latest SQL, ID/type/bus separation, quiet IDs, search, pause, mode toggle\n");finish(Activity.RESULT_OK,result);
-    }catch(Throwable e){result.putString("stream","FAIL CAN monitor: "+android.util.Log.getStackTraceString(e));finish(Activity.RESULT_CANCELED,result);}
-    finally{if(activity!=null&&previous!=null){final Object original=previous;main(()->{try{field("vehicleStore").set(activity,original);}catch(Exception e){throw new AssertionError(e);}});}if(fixture!=null)fixture.close();getTargetContext().deleteDatabase("can-monitor-regression.db");}
+        result.putString("stream","PASS CAN monitor: latest SQL, ID/type/bus separation, quiet IDs, search, pause, mode toggle\n");outcome=Activity.RESULT_OK;
+    }catch(Throwable e){result.putString("stream","FAIL CAN monitor: "+android.util.Log.getStackTraceString(e));outcome=Activity.RESULT_CANCELED;}
+    finally{if(activity!=null&&previous!=null){final Object original=previous;main(()->{try{field("vehicleStore").set(activity,original);}catch(Exception e){throw new AssertionError(e);}});}if(fixture!=null)fixture.close();getTargetContext().deleteDatabase("can-monitor-regression.db");finish(outcome,result);}
     }
 }

@@ -8,7 +8,7 @@ import android.view.*;
 import android.widget.*;
 import java.util.*;
 
-/** Visual model chooser; previews read available values without saving or creating windows. */
+/** Visual model chooser; isolated illustrative previews never save or create operational windows. */
 final class DashboardCatalogue {
     static void show(Activity a,boolean overlay,DashboardEditor.Chosen selected){
         DashboardThemes.Palette t=ThemeUi.current(a);Dialog dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
@@ -28,11 +28,11 @@ final class DashboardCatalogue {
                 if(!group.equals(category)){if(row!=null)pad(a,row,used,columns);group=category;TextView caption=text(a,group,13,t.muted);caption.setPadding(dp(a,4),dp(a,14),0,dp(a,7));cards.addView(caption);row=null;used=0;}
                 if(row==null||used==columns){row=new LinearLayout(a);cards.addView(row,new LinearLayout.LayoutParams(-1,-2));used=0;}
                 LinearLayout card=new LinearLayout(a);card.setGravity(Gravity.CENTER_VERTICAL);card.setPadding(dp(a,10),dp(a,overlay?8:12),dp(a,10),dp(a,overlay?8:12));android.graphics.drawable.GradientDrawable background=SettingsUi.surface(a,t.surface,12);background.setStroke(dp(a,1),ThemeUi.alpha(t.muted,50));card.setBackground(background);card.setMinimumHeight(dp(a,overlay?76:100));card.setContentDescription(type.name);card.setFocusable(true);card.setOnClickListener(v->{dialog.dismiss();selected.select(DashboardLayout.create(type.id));});
-                DashboardLayout.Item example=DashboardLayout.create(type.id);example.title="";DashboardTile preview=new DashboardTile(a,example);preview.setFocusable(false);preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);preview.update(values);card.addView(preview,new LinearLayout.LayoutParams(dp(a,overlay?54:70),dp(a,overlay?54:70)));
+                DashboardLayout.Item example=DashboardLayout.create(type.id);example.title="";DashboardTile preview=new DashboardTile(a,example);preview.thumbnail(true);preview.setFocusable(false);preview.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);preview.update(DashboardValues.example(values,example));card.addView(preview,new LinearLayout.LayoutParams(dp(a,overlay?54:70),dp(a,overlay?54:70)));
                 LinearLayout labels=column(a);labels.setPadding(dp(a,10),0,0,0);card.addView(labels,new LinearLayout.LayoutParams(0,-2,1));TextView name=text(a,type.name,15,t.text);name.setTypeface(null,Typeface.BOLD);name.setMaxLines(overlay?1:2);name.setEllipsize(TextUtils.TruncateAt.END);labels.addView(name);TextView description=text(a,description(type,overlay),12,t.muted);description.setPadding(0,dp(a,5),0,0);description.setMaxLines(overlay?1:2);description.setEllipsize(TextUtils.TruncateAt.END);labels.addView(description);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(dp(a,4),dp(a,4),dp(a,4),dp(a,4));row.addView(card,lp);used++;total++;
             }
-            if(row!=null)pad(a,row,used,columns);count.setText(total+" modèle"+(total==1?"":"s")+" · aperçu avec les valeurs disponibles");if(total==0){TextView empty=text(a,"Aucun modèle correspondant",16,t.muted);empty.setPadding(0,dp(a,24),0,0);cards.addView(empty);}
+            if(row!=null)pad(a,row,used,columns);count.setText(total+" modèle"+(total==1?"":"s")+" · exemples visuels");if(total==0){TextView empty=text(a,"Aucun modèle correspondant",16,t.muted);empty.setPadding(0,dp(a,24),0,0);cards.addView(empty);}
         };
         search.addTextChangedListener(new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int c,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){filter.run();}public void afterTextChanged(Editable e){}});filter.run();dialog.setContentView(root);
         Application.ActivityLifecycleCallbacks owner=new Application.ActivityLifecycleCallbacks(){public void onActivityDestroyed(Activity activity){if(activity==a)dialog.dismiss();}public void onActivityCreated(Activity activity,Bundle b){}public void onActivityStarted(Activity activity){}public void onActivityResumed(Activity activity){}public void onActivityPaused(Activity activity){}public void onActivityStopped(Activity activity){}public void onActivitySaveInstanceState(Activity activity,Bundle b){}};

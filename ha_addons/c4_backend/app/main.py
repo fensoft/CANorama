@@ -3,6 +3,7 @@ import json
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
+from urllib.parse import parse_qs
 
 from fastapi import FastAPI, Header, HTTPException, Query, Response
 from fastapi.exceptions import RequestValidationError
@@ -16,6 +17,8 @@ from .editor_api import editor_router
 from .editor_store import EditorStore
 from .dbc_uploads import dbc_upload_router
 from .pairing import Pairing, ingress, pairing_router
+from .dashboard_backups import BASE_PATH, MAX_ENVELOPE, backup_path, dashboard_backup_router
+from .ownership import account_scope
 
 
 MAX_BODY = 2 * 1024 * 1024
@@ -26,6 +29,14 @@ class ApiBoundary:
     def __init__(self, app, token, pairing):
         self.app, self.token = app, ("Bearer " + token).encode("utf-8")
         self.pairing = pairing
+
+    def dashboard_device(self, principal):
+        # Resolve browser identity from the accepted account, never the request.
+        if principal[0] == 'device':
+            return principal[1]
+        with self.pairing.store.connection() as db:
+            row = db.execute('SELECT device_id FROM paired_accounts WHERE id=?', (principal[2],)).fetchone()
+            return row['device_id'] if row else None
 
     async def __call__(self, scope, receive, send):
         if scope["type"] != "http":
@@ -52,13 +63,15 @@ class ApiBoundary:
             # SQLite and the store lock must not block the ASGI event loop.
             principal = await run_in_threadpool(self.pairing.principal, token)
         upload = scope["method"] == "POST" and scope["path"] in ("/api/v1/trips", "/api/v1/captures", "/api/v1/dbcs")
+        dashboard = ((scope['method'] == 'GET' and backup_path(scope['path'])) or
+                     (scope['method'] == 'POST' and scope['path'] == BASE_PATH))
         allowed = ((admin or ingress(scope)) if access else
-                   admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload)))
+                   admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload or dashboard)))
         if len(credentials) > 1 or not allowed:
             return await JSONResponse({"detail": "Invalid bearer token"}, 401,
                                       headers={"WWW-Authenticate": "Bearer"})(scope, receive, secured_send)
         chunks, size = [], 0
-        maximum = (8192 if candidate or access else
+        maximum = (MAX_ENVELOPE if dashboard else 8192 if candidate or access else
                    16 * 1024 * 1024 if scope['path'] == '/api/v1/editor/dumps/import' else MAX_BODY)
         while True:
             message = await receive()
@@ -71,11 +84,17 @@ class ApiBoundary:
             chunks.append(chunk)
             if not message.get("more_body", False):
                 break
-        if principal and principal[0] == "device":
+        if principal and (principal[0] == "device" or upload or dashboard):
+            expected_device = (await run_in_threadpool(self.dashboard_device, principal)
+                               if dashboard else principal[1])
             try:
-                payload = json.loads(b"".join(chunks))
-                own_device = isinstance(payload, dict) and payload.get("device_id") == principal[1]
-            except (ValueError, UnicodeError):
+                if dashboard and scope['method'] == 'GET':
+                    values = parse_qs(scope.get('query_string', b'').decode('ascii'), keep_blank_values=True)
+                    own_device = bool(expected_device) and values.get('device_id') == [expected_device]
+                else:
+                    payload = json.loads(b"".join(chunks))
+                    own_device = bool(expected_device) and isinstance(payload, dict) and payload.get("device_id") == expected_device
+            except (ValueError, UnicodeError, RecursionError):
                 own_device = False
             if not own_device:
                 return await JSONResponse({"detail": "Token réservé à cet appareil"}, 403)(scope, receive, secured_send)
@@ -88,7 +107,8 @@ class ApiBoundary:
                 return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
             return await receive()
 
-        await self.app(scope, replay, secured_send)
+        with account_scope(principal[2] if principal else ''):
+            await self.app(scope, replay, secured_send)
 
 
 def create_app(data_dir, api_token, publisher=None):
@@ -108,10 +128,11 @@ def create_app(data_dir, api_token, publisher=None):
             if publisher:
                 publisher.stop()
 
-    app = FastAPI(title="C4 VTS backend", version="0.6.0", lifespan=lifespan,
+    app = FastAPI(title="C4 VTS backend", version="0.7.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiBoundary, token=api_token, pairing=pairing)
     app.include_router(pairing_router(pairing))
+    app.include_router(dashboard_backup_router(store))
     app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 
     @app.exception_handler(KeyError)
@@ -138,7 +159,7 @@ def create_app(data_dir, api_token, publisher=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.6.0"}
+        return {"status": "ok", "version": "0.7.0"}
 
     @app.get("/")
     def index():
@@ -164,7 +185,7 @@ def create_app(data_dir, api_token, publisher=None):
         for key in ('session_id', 'upload_id', 'chunk_index', 'chunk_count'):
             if payload[key] is None:
                 del payload[key]
-        with store._lock:
+        with store._lock, account_scope(editor.capture_owner(payload)):
             with store.connection() as db:
                 removed = db.execute('SELECT 1 FROM editor_dump_tombstones WHERE id=?', (editor.capture_identity(payload),)).fetchone()
             if removed:
@@ -200,7 +221,7 @@ def create_app(data_dir, api_token, publisher=None):
         if kind == 'capture':
             with store._lock:
                 with store.connection() as db:
-                    row = db.execute("SELECT body FROM records WHERE kind='capture' AND device=? AND local_id=?", (device, local_id)).fetchone()
+                    row = store.record('capture', device, local_id, db)
                 if row and json.loads(row['body']).get('raw_entries'):
                     editor.delete_capture_upload(json.loads(row['body']))
                     return Response(status_code=204)

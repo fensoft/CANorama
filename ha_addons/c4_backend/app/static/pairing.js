@@ -35,4 +35,5 @@
     }
   }
   global.C4Accounts = C4Accounts;
+  global.C4PairingPanel = {props:['requests','accounts','busy','details','date'],emits:['decide','refresh'],template:'#pairing-panel-template'};
 })(globalThis);

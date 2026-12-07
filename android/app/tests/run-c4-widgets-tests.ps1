@@ -1,0 +1,12 @@
+$ErrorActionPreference='Stop'
+$project=Split-Path $PSScriptRoot -Parent
+$workspace=Split-Path (Split-Path $project -Parent) -Parent
+$jdk=(Get-ChildItem (Join-Path $workspace 'tools/jdk') -Directory | Select-Object -First 1).FullName
+$build=Join-Path $project 'build/c4-widgets-tests'
+$dbc=Join-Path $project 'build/c4-dashboard-presets-tests/B5_LS.CONF.dbc'
+if(!(Test-Path -LiteralPath $dbc)){throw 'Generate the audited DBC first with run-c4-dashboard-presets-tests.ps1'}
+New-Item -ItemType Directory -Force $build | Out-Null
+& "$jdk/bin/javac.exe" -encoding UTF-8 -source 8 -target 8 -d $build "$project/src/com/fensoft/c4/DbcCatalogue.java" "$project/src/com/fensoft/c4/DashboardLayout.java" "$project/src/com/fensoft/c4/C4Widgets.java" "$PSScriptRoot/com/fensoft/c4/C4WidgetsTest.java"
+if($LASTEXITCODE -ne 0){throw 'C4 widget tests compilation failed'}
+& "$jdk/bin/java.exe" -cp $build com.fensoft.c4.C4WidgetsTest $dbc
+if($LASTEXITCODE -ne 0){throw 'C4 widget tests failed'}

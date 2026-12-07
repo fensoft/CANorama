@@ -10,6 +10,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
+from .ownership import Ownership
 
 
 def digest(token):
@@ -38,6 +39,18 @@ class AccountSelection(BaseModel):
     account_id: str = Field(min_length=1, max_length=128)
 
 
+class MigrationTotals(BaseModel):
+    model_config = ConfigDict(extra='forbid')
+    trips: int = Field(ge=0, strict=True)
+    captures: int = Field(ge=0, strict=True)
+    dumps: int = Field(ge=0, strict=True)
+
+
+class Migration(AccountSelection):
+    operation_id: str = Field(pattern=r'^[a-f0-9]{32}$')
+    expected_totals: MigrationTotals
+
+
 class Pairing:
     def __init__(self, store):
         self.store = store
@@ -45,6 +58,7 @@ class Pairing:
         self.requests = OrderedDict()
         self.sessions = OrderedDict()
         self.recent_submissions = deque()
+        self.ownership = Ownership(store)
         with store.connection() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS paired_accounts (
                 id TEXT PRIMARY KEY, device_id TEXT UNIQUE NOT NULL,
@@ -82,10 +96,14 @@ class Pairing:
                 return db.execute("SELECT 1 FROM paired_accounts WHERE id=?", (session[0],)).fetchone() is not None
 
     def principal(self, token):
-        if self.browser_authorized(token):
-            return ("browser", None)
+        with self.lock:
+            if self.browser_authorized(token):
+                identity = self.sessions[digest(token)][0]
+                with self.store.connection() as db:
+                    row = db.execute('SELECT device_id FROM paired_accounts WHERE id=?', (identity,)).fetchone()
+                return ("browser", row['device_id'], identity)
         account = self.device_account(token)
-        return ("device", account["device_id"]) if account else None
+        return ("device", account["device_id"], account['id']) if account else None
 
     def status(self, token):
         with self.lock:
@@ -183,6 +201,14 @@ def pairing_router(pairing):
     @router.get("/access")
     def listing():
         return pairing.listing()
+
+    @router.get('/access/ownership')
+    def inventory():
+        return pairing.ownership.inventory()
+
+    @router.post('/access/migrate')
+    def migrate(request: Migration):
+        return pairing.ownership.migrate(request.account_id, request.operation_id, request.expected_totals.model_dump())
 
     @router.post("/access/requests/{request_id}/accept")
     def accept(request_id: str):

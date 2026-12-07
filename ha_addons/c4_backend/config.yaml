@@ -1,5 +1,5 @@
 name: C4 VTS Backend
-version: "0.6.0"
+version: "0.7.0"
 slug: c4_vts_backend
 description: Trajets Android, captures CAN et capteurs MQTT locaux
 arch:

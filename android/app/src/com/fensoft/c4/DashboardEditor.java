@@ -14,6 +14,7 @@ final class DashboardEditor {
     interface Chosen {void select(DashboardLayout.Item item);}
     static final String[] SENSOR_KEYS={"frontLeft","frontCenter","frontRight","rearLeft","rearCenter","rearRight"};
     static final String[] SENSOR_NAMES={"Avant gauche","Avant centre","Avant droite","Arrière gauche","Arrière centre","Arrière droite"};
+    // Display names for existing saved sources, not a catalogue of selectable CAN measurements.
     static final String[] SOURCE_KEYS={"","speed","rpm","temp","fuel","averageFuel","climate","ignition","reverse","fault","volume","brightness","tripDistance","tripLitres","tripAverage","tripStarted","esp","comfort","cd","frontLeft","frontCenter","frontRight","rearLeft","rearCenter","rearRight"};
     static final String[] SOURCE_NAMES={"Aucune source","Vitesse","Régime moteur","Température moteur","Consommation instantanée","Consommation moyenne","Climatisation","Contact","Marche arrière","Défaut moteur","Volume","Luminosité","Distance du trajet","Carburant consommé","Moyenne du trajet","Début du trajet","Liaison CAN","Bus Confort","Bus Chargeur CD","Radar avant gauche","Radar avant centre","Radar avant droite","Radar arrière gauche","Radar arrière centre","Radar arrière droite"};
     static final String[] RENDERERS={"digital","dial","arc","segments","bar","vertical","history","led","condition","minmax"};
@@ -25,24 +26,14 @@ final class DashboardEditor {
     static void catalogue(Activity a,boolean overlay,Chosen selected){DashboardCatalogue.show(a,overlay,selected);}
     static void configure(Activity a,DashboardLayout.Item original,boolean overlay,boolean fresh,Saved save,Runnable delete){DashboardWidgetEditor.show(a,original,overlay,fresh,save,delete);}
     static String sourceName(DashboardLayout.Source s){if(s.key.equals("dbc"))return (s.label.isEmpty()?s.signal:s.label)+" · "+s.bus;for(int n=0;n<SOURCE_KEYS.length;n++)if(SOURCE_KEYS[n].equals(s.key))return SOURCE_NAMES[n];return s.key;}
-    static void sourceButton(Activity a,LinearLayout f,String heading,DashboardLayout.Source source,SourceSelected selected){
-        final DashboardLayout.Source[] current={source.copy()};Button b=action(a,f,heading+" : "+sourceName(source),()->{});b.setOnClickListener(v->chooseSource(a,current[0],s->{current[0]=s;b.setText(heading+" : "+sourceName(s));selected.set(s);}));
-    }
-    private static void chooseSource(Activity a,DashboardLayout.Source current,SourceSelected selected){
-        String[] names=new String[SOURCE_NAMES.length+3];names[0]="Configurer la source actuelle · "+sourceName(current);names[1]="Choisir un signal DBC…";names[2]="Reprendre une association existante…";System.arraycopy(SOURCE_NAMES,0,names,3,SOURCE_NAMES.length);
-        new AlertDialog.Builder(a).setTitle("Source du widget / overlay").setItems(names,(d,n)->{
-            if(n==0){sourceScale(a,current.copy(),selected);}
-            else if(n==1){DbcSignalPicker.showSingle(a,VehicleDbc.getInstance(a),(catalogue,signals,function)->{
-                if(signals.size()!=1)return;DbcSignalPicker.Input picked=signals.get(0);DashboardLayout.Source s=new DashboardLayout.Source("dbc");s.dbc=catalogue.fingerprint;s.bus=picked.bus;s.signal=picked.signal.key;s.label=picked.signal.name;s.min=DashboardLayout.finite(picked.signal.min)?picked.signal.min:0;s.max=DashboardLayout.finite(picked.signal.max)&&picked.signal.max>s.min?picked.signal.max:s.min+1;sourceScale(a,s,selected);
-            });}else if(n==2){Map<String,DashboardLayout.Source> sources=DashboardConfig.legacySources(a);String[] labels=sources.keySet().toArray(new String[0]);if(labels.length==0){Toast.makeText(a,"Aucune association de signal sans filtre à reprendre",Toast.LENGTH_LONG).show();return;}new AlertDialog.Builder(a).setTitle("Reprendre le signal sans supprimer l’association").setItems(labels,(dialog,index)->sourceScale(a,sources.get(labels[index]).copy(),selected)).setNegativeButton("Annuler",null).show();}
-            else{DashboardLayout.Source s=new DashboardLayout.Source(SOURCE_KEYS[n-3]);sourceScale(a,s,selected);}
-        }).setNegativeButton("Annuler",null).show();
-    }
-    private static void sourceScale(Activity a,DashboardLayout.Source s,SourceSelected selected){
-        LinearLayout f=form(a);label(a,f,sourceName(s));EditText factor=edit(a,f,"Facteur du signal",num(s.factor),true),offset=edit(a,f,"Décalage du signal",num(s.offset),true);
-        EditText min=edit(a,f,"Minimum du signal / capteur",num(s.min),true),max=edit(a,f,"Maximum du signal / capteur",num(s.max),true);
-        AlertDialog d=new AlertDialog.Builder(a).setTitle("Configurer la source").setView(scroll(a,f)).setNegativeButton("Annuler",null).setPositiveButton("Utiliser cette source",null).create();
-        d.setOnShowListener(v->d.getButton(-1).setOnClickListener(b->{try{s.factor=parse(factor);s.offset=parse(offset);s.min=parse(min);s.max=parse(max);if(s.max<=s.min)throw new IllegalArgumentException("Le maximum du signal doit dépasser le minimum.");selected.set(s);d.dismiss();}catch(IllegalArgumentException e){Toast.makeText(a,e.getMessage(),Toast.LENGTH_LONG).show();}}));show(a,d,580);
+    static void chooseSource(Activity a,DashboardLayout.Source current,SourceSelected selected){
+        DbcSignalPicker.showSingle(a,VehicleDbc.getInstance(a),(catalogue,signals,function)->{
+            if(signals.isEmpty()){selected.set(new DashboardLayout.Source(""));return;}
+            DbcSignalPicker.Input picked=signals.get(0);DashboardLayout.Source s;
+            if(current.key.equals("dbc")&&current.dbc.equals(catalogue.fingerprint)&&current.bus.equals(picked.bus)&&current.signal.equals(picked.signal.key))s=current.copy();
+            else{s=new DashboardLayout.Source("dbc");s.min=DashboardLayout.finite(picked.signal.min)?picked.signal.min:0;s.max=DashboardLayout.finite(picked.signal.max)&&picked.signal.max>s.min?picked.signal.max:s.min+1;}
+            s.dbc=catalogue.fingerprint;s.bus=picked.bus;s.signal=picked.signal.key;s.label=FavoriteSignals.name(a,catalogue.fingerprint,picked.bus,picked.signal.key,picked.signal.name);selected.set(s);
+        });
     }
     static void overlaySettings(Activity a,LinearLayout parent,Runnable refresh){
         label(a,parent,"Overlay");label(a,parent,"Ajoutez chaque superposition, puis configurez ses signaux, son apparence et son déclencheur.");

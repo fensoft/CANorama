@@ -16,7 +16,8 @@ function Signal($Key,[double]$Factor=1,[double]$Offset=0,$Guard=''){
 }
 function Widget($Id,$Type,$Title,$Key,$Unit,[int]$X,[int]$Y,[int]$W,[int]$H,$Renderer='digital',[double]$Min=0,[double]$Max=100,$Guard=''){
  $source=if($Key -and $Key.Contains(':')){Signal $Key 1 0 $Guard}else{[ordered]@{key=$Key}}
- return [ordered]@{id=$Id;type=$Type;title=$Title;unit=$Unit;source=$source;x=$X;y=$Y;w=$W;h=$H;renderer=$Renderer;min=$Min;max=$Max;decimals=1;color=0;enabled=$true;threshold=0;onText='Actif';offText='Inactif';trigger='always';position='top_right';seconds=3;size=100;inputs=[ordered]@{}}
+ $precision=if($Unit -in @('L/100 km','V')){1}else{0}
+ return [ordered]@{id=$Id;type=$Type;title=$Title;unit=$Unit;source=$source;x=$X;y=$Y;w=$W;h=$H;renderer=$Renderer;min=$Min;max=$Max;decimals=$precision;color=0;enabled=$true;threshold=0;onText='Actif';offText='Inactif';trigger='always';position='top_right';seconds=3;size=100;inputs=[ordered]@{}}
 }
 function CommonOverlays($Prefix){
  $radar=Widget "$Prefix-overlay-radar" 'radar' 'Radar de recul' '246:REVERSE_STATUS' '' 0 0 3 3 'radar' 0 1
@@ -89,6 +90,6 @@ foreach($entry in $profiles.GetEnumerator()){
  if($entry.Key -eq 'c4-i-diagnostic'){$alert=Widget 'diag-overlay-temp' 'alarm' 'Température moteur élevée' '246:COOLANT_TEMPERATURE' '°C' 0 0 3 1 'condition' -40 150;$alert.threshold=105;$alert.trigger='above';$alert.onText='TEMPÉRATURE MOTEUR ÉLEVÉE';$alert.position='center';$alert.color=-346766;$overlays+=@($alert)}
  $document=[ordered]@{format='CANorama.dashboard';version=1;columns=8;rows=5;name=$names[$index];description='Citroën C4 I / B5-c4 (2004–2011), bus Confort. Signaux PSA-RE décodés, valeurs hors plage masquées. Conso instantanée et autonomie respectent leurs indicateurs de validité. Radar en barres de proximité inversées ; pas de distance en cm. Volume en affichage uniquement ; luminosité avec autorisation Android. Température habitacle mesurée, pas une fausse consigne de climatisation.';vehicle=[ordered]@{car='B5';version='c4';bus='LS.CONF';revision='67f7581e7622410efdbb29c7eda3b86982b9b450'};dbc=[ordered]@{sha256=$expected;label='Citroën C4 I · B5/c4 · AEE2004.full'};widgets=@($entry.Value);overlays=$overlays;overlayPositions=[ordered]@{}}
  $text=($document | ConvertTo-Json -Depth 20)+"`n";$path=Join-Path $destination ($entry.Key+'.json')
- if($Check){if(![IO.File]::Exists($path) -or [IO.File]::ReadAllText($path) -cne $text){throw "Preset not reproducible: $path"}}else{[IO.File]::WriteAllText($path,$text,(New-Object Text.UTF8Encoding($false)))}
+ if($Check){if(![IO.File]::Exists($path) -or [IO.File]::ReadAllText($path).Replace("`r`n","`n") -cne $text.Replace("`r`n","`n")){throw "Preset not reproducible: $path"}}else{[IO.File]::WriteAllText($path,$text,(New-Object Text.UTF8Encoding($false)))}
  Write-Output "$($entry.Key): $($entry.Value.Count) widgets, $($overlays.Count) overlays, verified C4 I signal keys";$index++
 }

@@ -145,8 +145,9 @@ def editor_router(store, editor=None):
     @router.post('/dumps/from-capture', status_code=201)
     def from_capture(request: FromCapture):
         with store.connection() as db:
-            row = db.execute('''SELECT * FROM records WHERE kind='capture' AND device=? AND local_id=?
-                AND file NOT IN (SELECT file FROM pending_deletions)''', (request.device_id, request.id)).fetchone()
+            row = store.record('capture', request.device_id, request.id, db)
+            if row and db.execute('SELECT 1 FROM pending_deletions WHERE file=?', (row['file'],)).fetchone():
+                row = None
             if row is None:
                 raise KeyError('Capture not found')
             capture = store._decode(row)
@@ -156,7 +157,7 @@ def editor_router(store, editor=None):
         writer = csv.writer(stream)
         writer.writerow(['session', 'horodatage_ms', 'bus', 'type', 'donnees'])
         for entry in capture['raw_entries']:
-            writer.writerow([f'{request.device_id}-{request.id}', entry['time'], entry['bus'], entry['kind'], entry['body']])
+            writer.writerow([str(request.id), entry['time'], entry['bus'], entry['kind'], entry['body']])
         text = stream.getvalue()
         return editor.import_dump(f'capture-{request.id}.csv', text, parse_dump(text, 'android_csv'), capture['source'])
 

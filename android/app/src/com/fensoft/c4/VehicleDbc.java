@@ -66,7 +66,6 @@ public final class VehicleDbc {
         String status=current==null?"Chargement de la DBC…":current.label+" · "+current.catalogue.frames+" trames / "+current.catalogue.signals+" signaux";
         if(busy)status+="\nChargement…";
         if(!error.isEmpty())status+="\n"+error;
-        if(!preferences.getString("car","").isEmpty())status+="\n"+DbcUploadSync.status;
         return status;
     }
     public String decorate(String line) {Active current=active;return current==null?line:current.catalogue.decorate(line);}
@@ -77,7 +76,6 @@ public final class VehicleDbc {
         SettingsUi.status(activity,parent,summary());
         addButton(activity,parent,"Choisir mon véhicule",()->choose(activity,refresh),!busy);
         addButton(activity,parent,"Utiliser la DBC confort embarquée",()->select(activity,"","","DBC confort embarquée",refresh,true),!busy);
-        if(!preferences.getString("car","").isEmpty())addButton(activity,parent,"Réessayer l’envoi au backend",()->DbcUploadSync.request(context),!busy);
         addButton(activity,parent,"Détails de la référence",()->{
             Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.label).setMessage(current.details+"\n\nRéférence de décodage à valider sur le véhicule.").setPositiveButton("Fermer",null).show();
         },active!=null);

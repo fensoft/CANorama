@@ -14,6 +14,10 @@ dans **Appareils et services** grâce à la découverte Supervisor.
 Voir [installation et API](DOCS.md). Le port hôte est désactivé par défaut.
 Le backend refuse de démarrer tant qu'un jeton privé n'est pas configuré.
 
+Depuis **0.7.0** (add-on et intégration), les sauvegardes nommées du tableau de
+bord peuvent être conservées dans SQLite puis restaurées via le HTTPS HA existant,
+avec le token C4 accepté. Redémarrer Home Assistant après mise à jour.
+
 ## État
 
 - API des trajets compatible avec `SimulationService.syncTrips()` existant.

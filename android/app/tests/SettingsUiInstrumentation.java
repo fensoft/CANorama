@@ -38,9 +38,30 @@ public final class SettingsUiInstrumentation extends Instrumentation {
         activity=startActivitySync(launch);waitForIdleSync();click("Réglages");
         final View[] panel={null};final ScrollView[] content={null};
         main(()->{panel[0]=root().findViewWithTag("settings-panel");check(panel[0]!=null,"Missing left settings categories");content[0]=(ScrollView)root().findViewWithTag("settings-content-scroll");check(content[0]!=null,"Missing independent settings content scroll");});
-        for(String category:new String[]{"Liaison CAN","Véhicule et DBC","Apparence","Overlay","Sauvegarde / restauration","Synchronisation","Autorisations","Applications"}){
+        for(String category:new String[]{"Liaison CAN","Véhicule et DBC","Signaux favoris","Association","Apparence","Overlay","Sauvegarde / restauration","Synchronisation · HA","Autorisations","Applications"}){
             click("Catégorie : "+category);main(()->check(find(root(),"Catégorie : "+category).isSelected(),"Selected category not exposed"));
         }
+        click("Catégorie : Synchronisation · HA");
+        main(()->{
+            check(find(root(),"Enregistrer et envoyer la capture CAN")==null,"Capture action duplicated in sync settings");
+            check(find(root(),"Annuler les envois CAN en attente")==null,"Cancellation exposed outside advanced options");
+            check(find(root(),"Synchroniser maintenant")==null,"Unconditional synchronization action remains");
+            try{
+                Class<?> service=activity.getClassLoader().loadClass("com.fensoft.c4.SimulationService");
+                java.lang.reflect.Field retry=service.getDeclaredField("syncNeedsRetry");retry.setAccessible(true);
+                boolean previous=retry.getBoolean(null);
+                try{
+                    retry.setBoolean(null,false);refreshActivity();
+                    check(find(root(),"Réessayer").getVisibility()==View.GONE,"Retry visible without failure");
+                    retry.setBoolean(null,true);refreshActivity();
+                    check(find(root(),"Réessayer").getVisibility()==View.VISIBLE,"Retry missing after failure");
+                    retry.setBoolean(null,false);refreshActivity();
+                    check(find(root(),"Réessayer").getVisibility()==View.GONE,"Retry remains after recovery");
+                }finally{retry.setBoolean(null,previous);refreshActivity();}
+            }catch(Exception e){throw new AssertionError(e);}
+        });
+        click("Options avancées");
+        sendKeyDownUpSync(android.view.KeyEvent.KEYCODE_BACK);waitForIdleSync();
         click("Catégorie : Liaison CAN");
         main(()->content[0].scrollTo(0,10000));waitForIdleSync();SystemClock.sleep(250);
         int before=scrollY(content[0]);check(before>0,"CAN test must exercise a scrolled pane");
@@ -52,7 +73,7 @@ public final class SettingsUiInstrumentation extends Instrumentation {
         check(Math.abs(scrollY(content[0])-before)<=2,"Action reset scroll: "+before+" -> "+scrollY(content[0]));
         java.lang.reflect.Field shortcutField=activity.getClass().getDeclaredField("shortcuts");shortcutField.setAccessible(true);
         @SuppressWarnings("unchecked") java.util.List<String> shortcuts=(java.util.List<String>)shortcutField.get(activity);
-        String temporaryShortcut="{\"page\":\"Mesures\",\"label\":\"Settings UI regression shortcut\"}";
+        String temporaryShortcut="{\"page\":\"Entretien\",\"label\":\"Settings UI regression shortcut\"}";
         try{
             main(()->{shortcuts.add(temporaryShortcut);refreshActivity();});waitForIdleSync();
             main(()->{check(find(root(),"Settings UI regression shortcut")!=null,"Added shortcut not rendered while Settings is open");check(root().findViewWithTag("settings-panel")==panel[0],"Shortcut update replaced settings");});

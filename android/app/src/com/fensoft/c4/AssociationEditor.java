@@ -21,6 +21,8 @@ final class AssociationEditor {
         TextView targetTitle=new TextView(activity);targetTitle.setText("Fonction cible");targetTitle.setTextSize(16);targetTitle.setPadding(0,12,0,4);form.addView(targetTitle);
         java.util.ArrayList<String> availableActions=new java.util.ArrayList<>(),availableLabels=new java.util.ArrayList<>();int selected=0;
         for(int i=0;i<actions.length;i++){if(!hasSignal&&SignalAssociation.isSet(actions[i]))continue;if(actions[i].equals(existing.action))selected=availableActions.size();availableActions.add(actions[i]);availableLabels.add(labels[i]);}
+        // Keep only this rule's retired target available, never silently select another one.
+        if(preferences.contains(key)&&!availableActions.contains(existing.action)){selected=availableActions.size();availableActions.add(existing.action);availableLabels.add(existing.action+" · ancienne cible conservée");}
         Spinner target=new Spinner(activity);target.setContentDescription("Fonction cible");target.setAdapter(new ArrayAdapter<String>(activity,android.R.layout.simple_spinner_dropdown_item,availableLabels));target.setSelection(selected);form.addView(target);
         TextView helper=new TextView(activity);helper.setTextSize(14);helper.setPadding(0,8,0,4);form.addView(helper);
         final boolean[] wasSet={SignalAssociation.isSet(existing.action)};

@@ -11,14 +11,18 @@ import java.util.*;
 
 /** Shared preview-first widget/overlay editor. Only Save hands the draft to its owner. */
 final class DashboardWidgetEditor {
+    private static final int SIGNALS=0,VALUES=1,APPEARANCE=2,PLACEMENT=3,TRIGGER=4;
     private final Activity a;private final DashboardLayout.Item draft;private final DashboardEditor.Saved save;private final Runnable delete;
     private final DashboardThemes.Palette theme;private final Dialog dialog;private final Handler handler=new Handler();
-    private final LinearLayout[] pages=new LinearLayout[3];private final ScrollView[] scrolls=new ScrollView[3];private final TextView[] tabs=new TextView[3];
-    private final LinearLayout root,rangeGroup,textGroup,decimalGroup;private final TextView error;private final Preview preview;private final PlacementMap map;
+    private final LinearLayout[] pages;private final ScrollView[] scrolls;private final TextView[] tabs;
+    private final LinearLayout root,rangeGroup,textGroup,decimalGroup;private final TextView error,precisionHelp;private final Preview preview;private final PlacementMap map;
     private final EditText title,unit,min,max,on,off,threshold;private final Spinner renderer,decimals,width,height,column,row,dashboardPage;private final org.json.JSONArray dashboardPages;private final Switch enabled;
-    private final boolean overlay;private final Spinner trigger;private final EditText seconds;private final SeekBar overlaySize;
+    private final CheckBox automaticUnit;
+    private final boolean overlay;private Spinner bodyStyle;private final Spinner trigger;private final EditText seconds;private final SeekBar overlaySize;
     private final LinearLayout durationGroup,triggerSourceGroup;private final TextView scaleCaption;private final ArrayList<TextView> anchors=new ArrayList<>();private boolean ready;
     private final ArrayList<View> swatches=new ArrayList<>();
+    private final ArrayList<SourceFields> sourceFields=new ArrayList<>();
+    private final ArrayList<TextView> sizePresets=new ArrayList<>();
     private final int[] colors={0,0xff38d9cf,0xff60a5fa,0xff4ade80,0xfffbbf24,0xfff87171,0xffc084fc,Color.WHITE};
     private final String[] colorNames={"Accent du thème","Turquoise","Bleu","Vert","Ambre","Rouge","Violet","Blanc"};
     private boolean observing;
@@ -31,70 +35,78 @@ final class DashboardWidgetEditor {
     static void show(Activity a,DashboardLayout.Item original,boolean overlay,boolean fresh,DashboardEditor.Saved save,Runnable delete){new DashboardWidgetEditor(a,original,overlay,fresh,save,delete).open();}
     private DashboardWidgetEditor(Activity activity,DashboardLayout.Item original,boolean overlay,boolean fresh,DashboardEditor.Saved save,Runnable delete){
         a=activity;draft=original.copy();dashboardPages=DashboardPages.load(a);this.overlay=overlay;this.save=save;this.delete=delete;theme=ThemeUi.current(a);
+        pages=new LinearLayout[overlay?5:4];scrolls=new ScrollView[pages.length];tabs=new TextView[pages.length];if(fresh)draft.autoPrecision=true;
         boolean wide=a.getResources().getDisplayMetrics().widthPixels>a.getResources().getDisplayMetrics().heightPixels;
         dialog=new Dialog(a);dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);dialog.setCanceledOnTouchOutside(false);
         root=vertical();root.setTag(overlay?"overlay-editor":"widget-editor");root.setPadding(dp(18),dp(12),dp(18),dp(8));
         LinearLayout heading=new LinearLayout(a);heading.setGravity(Gravity.CENTER_VERTICAL);root.addView(heading,new LinearLayout.LayoutParams(-1,dp(58)));
         TextView icon=label("▦",26,theme.accent);icon.setGravity(Gravity.CENTER);icon.setBackground(surface(theme.raised,12));heading.addView(icon,new LinearLayout.LayoutParams(dp(42),dp(42)));
         LinearLayout headingText=vertical();headingText.setPadding(dp(12),0,dp(8),0);heading.addView(headingText,new LinearLayout.LayoutParams(0,-2,1));
-        TextView name=label(overlay?(fresh?"Nouvel overlay":"Configurer l’overlay"):(fresh?"Nouveau widget":"Configurer le widget"),wide?22:18,theme.text);name.setSingleLine(true);name.setEllipsize(TextUtils.TruncateAt.END);name.setTypeface(null,Typeface.BOLD);headingText.addView(name);TextView subtitle=label(DashboardLayout.type(draft.type).name+(overlay?"  ·  Superposition":"  ·  Tableau de bord"),13,theme.muted);subtitle.setSingleLine(true);subtitle.setEllipsize(TextUtils.TruncateAt.END);headingText.addView(subtitle);
+        title=new EditText(a);title.setSingleLine(true);title.setText(draft.title);title.setTextSize(wide?20:17);title.setTextColor(theme.text);title.setContentDescription(overlay?"Titre de l’overlay":"Titre du widget");title.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);title.setBackground(surface(theme.raised,8));title.setPadding(dp(8),0,dp(8),0);headingText.addView(title,new LinearLayout.LayoutParams(-1,dp(36)));TextView subtitle=label(DashboardLayout.type(draft.type).name+(overlay?"  ·  Superposition":"  ·  Tableau de bord"),12,theme.muted);subtitle.setSingleLine(true);subtitle.setEllipsize(TextUtils.TruncateAt.END);headingText.addView(subtitle);
         enabled=new Switch(a);enabled.setText(wide?"Activé  ":"");enabled.setTextColor(theme.text);enabled.setTextSize(14);enabled.setContentDescription(overlay?"Overlay activé":"Widget activé");enabled.setChecked(draft.enabled);heading.addView(enabled);
         LinearLayout body=new LinearLayout(a);
         body.setOrientation(wide?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);body.setPadding(0,dp(10),0,dp(10));root.addView(body,new LinearLayout.LayoutParams(-1,0,1));
         preview=new Preview();LinearLayout.LayoutParams previewParams=wide?new LinearLayout.LayoutParams(0,-1,.32f):new LinearLayout.LayoutParams(-1,dp(200));if(wide)previewParams.setMargins(0,0,dp(18),0);else previewParams.setMargins(0,0,0,dp(10));body.addView(preview,previewParams);
         if(!wide)root.getViewTreeObserver().addOnGlobalLayoutListener(()->{Rect visible=new Rect();root.getWindowVisibleDisplayFrame(visible);int visibility=a.getResources().getDisplayMetrics().heightPixels-visible.bottom>dp(140)?View.GONE:View.VISIBLE;if(preview.getVisibility()!=visibility)preview.setVisibility(visibility);});
         LinearLayout settings=vertical();body.addView(settings,wide?new LinearLayout.LayoutParams(0,-1,.68f):new LinearLayout.LayoutParams(-1,0,1));
-        LinearLayout navigation=new LinearLayout(a);navigation.setPadding(dp(4),dp(4),dp(4),dp(4));navigation.setBackground(surface(theme.surface,12));settings.addView(navigation,new LinearLayout.LayoutParams(-1,dp(46)));
+        HorizontalScrollView navigationScroll=new HorizontalScrollView(a);navigationScroll.setHorizontalScrollBarEnabled(false);navigationScroll.setFillViewport(true);settings.addView(navigationScroll,new LinearLayout.LayoutParams(-1,dp(48)));LinearLayout navigation=new LinearLayout(a);navigation.setPadding(dp(4),dp(4),dp(4),dp(4));navigation.setBackground(surface(theme.surface,12));navigationScroll.addView(navigation,new HorizontalScrollView.LayoutParams(-2,-1));
         FrameLayout content=new FrameLayout(a);settings.addView(content,new LinearLayout.LayoutParams(-1,0,1));
-        String[] names={"Données","Apparence",overlay?"Affichage":"Disposition"};
-        for(int n=0;n<3;n++){
-            final int tab=n;TextView button=label(names[n],15,theme.muted);button.setGravity(Gravity.CENTER);button.setContentDescription("Onglet "+names[n]);button.setFocusable(true);button.setOnClickListener(v->select(tab));tabs[n]=button;navigation.addView(button,new LinearLayout.LayoutParams(0,-1,1));
+        String[] names={"Signaux","Valeurs","Apparence","Disposition","Déclenchement"};
+        for(int n=0;n<pages.length;n++){
+            final int tab=n;TextView button=label(names[n],14,theme.muted);button.setGravity(Gravity.CENTER);button.setMinWidth(dp(96));button.setPadding(dp(10),0,dp(10),0);button.setContentDescription("Onglet "+names[n]);button.setFocusable(true);button.setOnClickListener(v->select(tab));tabs[n]=button;navigation.addView(button,new LinearLayout.LayoutParams(-2,-1,1));
             pages[n]=vertical();pages[n].setPadding(dp(2),dp(14),dp(2),dp(12));ScrollView scroll=new ScrollView(a);scroll.setFillViewport(false);scroll.setClipToPadding(false);scroll.addView(pages[n]);scrolls[n]=scroll;content.addView(scroll,new FrameLayout.LayoutParams(-1,-1));
         }
-        title=entry(pages[0],overlay?"Titre de l’overlay":"Titre du widget",draft.title,false);
-        boolean special=Arrays.asList("clock","date","duration","connection","radar","shortcut").contains(draft.renderer);
+        LinearLayout valueBasics=vertical();pages[VALUES].addView(valueBasics);
+        boolean special=Arrays.asList("clock","date","duration","connection","radar","shortcut","vehicle_panel").contains(draft.renderer);
         if(!special){
-            caption(pages[0],"MESURE À AFFICHER");DashboardEditor.sourceButton(a,pages[0],"Source de la valeur",draft.source,s->{draft.source=s;preview.reset();refresh();});
-            help(pages[0],"Choisissez un signal CAN/DBC ou une mesure interne.");
+            caption(pages[SIGNALS],"MESURE À AFFICHER");sourceEditor(pages[SIGNALS],"Source de la valeur",draft.source,"",s->{draft.source=s;preview.reset();refresh();});
+            help(pages[SIGNALS],"Choisissez un signal CAN/DBC dans vos favoris, les signaux récents ou tous les signaux.");
+        }else if(C4Widgets.isPanel(draft.type)){
+            caption(pages[SIGNALS],"MESURES DU VÉHICULE");
+            help(pages[SIGNALS],"Préréglages Citroën C4 I · Confort. Les données restent indisponibles si le signal n’est pas reçu ou si une autre DBC est sélectionnée. Chaque mesure peut être réaffectée ci-dessous.");
+            if(draft.type.equals("openings"))bodyStyle=selectField(pages[SIGNALS],"Carrosserie",new String[]{"3 portes","5 portes"},draft.doors==3?0:1);
+            for(String key:C4Widgets.keys(draft.type))source(pages[SIGNALS],C4Widgets.label(draft.type,key)+(C4Widgets.unit(draft.type,key).isEmpty()?"":" ("+C4Widgets.unit(draft.type,key)+")"),key);
         }else if(draft.type.equals("radar")){
-            caption(pages[0],"DÉCLENCHEMENT ET CAPTEURS");
-            source(pages[0],"Marche arrière","reverse");source(pages[0],"Affichage radar (optionnel)","parkingVisible");
-            for(int n=0;n<DashboardEditor.SENSOR_KEYS.length;n++)source(pages[0],DashboardEditor.SENSOR_NAMES[n],DashboardEditor.SENSOR_KEYS[n]);
-        }else help(pages[0],draft.renderer.equals("shortcut")?"Ce raccourci ouvre « "+draft.source.key+" ». Son action reste disponible hors du mode Disposition.":"Les données de ce widget sont renseignées automatiquement.");
-        unit=entry(pages[0],"Unité",draft.unit,false);unit.setHint("auto, km/h, °C, %…");((View)unit.getParent()).setVisibility(special?View.GONE:View.VISIBLE);
-        if(!special)help(pages[0],"auto utilise l’unité du signal DBC (ou de la mesure interne). Saisissez une unité pour la remplacer, ou videz le champ pour la masquer.");
-        if(draft.type.equals("volume"))help(pages[0],"Affichage uniquement : le volume reste géré par le véhicule.");
-        if(draft.type.equals("brightness")){help(pages[0],"Une source DBC peut régler la luminosité Android avec l’autorisation correspondante.");if(!android.provider.Settings.System.canWrite(a))DashboardEditor.action(a,pages[0],"Autoriser le réglage de luminosité",()->a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+a.getPackageName()))));}
-        renderer=special?null:selectField(pages[1],"Présentation",DashboardEditor.RENDER_NAMES,DashboardEditor.index(DashboardEditor.RENDERERS,draft.renderer));
-        caption(pages[1],"COULEUR");HorizontalScrollView palette=new HorizontalScrollView(a);palette.setHorizontalScrollBarEnabled(false);LinearLayout paletteRow=new LinearLayout(a);palette.addView(paletteRow);pages[1].addView(palette);
+            caption(pages[SIGNALS],"DÉCLENCHEMENT ET CAPTEURS");
+            source(pages[SIGNALS],"Marche arrière","reverse");source(pages[SIGNALS],"Affichage radar (optionnel)","parkingVisible");
+            for(int n=0;n<DashboardEditor.SENSOR_KEYS.length;n++)source(pages[SIGNALS],DashboardEditor.SENSOR_NAMES[n],DashboardEditor.SENSOR_KEYS[n]);
+        }else help(pages[SIGNALS],draft.renderer.equals("shortcut")?"Ce raccourci ouvre « "+draft.source.key+" ». Son action reste disponible hors du mode Disposition.":"Les données de ce widget sont renseignées automatiquement.");
+        automaticUnit=new CheckBox(a);automaticUnit.setText("Unité automatique (DBC)");automaticUnit.setContentDescription("Unité automatique (DBC)");automaticUnit.setTextColor(theme.text);automaticUnit.setChecked(draft.unit.trim().equalsIgnoreCase("auto"));automaticUnit.setVisibility(special?View.GONE:View.VISIBLE);valueBasics.addView(automaticUnit,new LinearLayout.LayoutParams(-1,dp(48)));
+        unit=entry(valueBasics,"Unité",automaticUnit.isChecked()?"":draft.unit,false);unit.setHint("km/h, °C, %…");((View)unit.getParent()).setVisibility(special||automaticUnit.isChecked()?View.GONE:View.VISIBLE);
+        if(!special)help(valueBasics,"Décochez pour saisir une unité personnalisée. Un champ vide masque l’unité.");
+        if(draft.type.equals("volume"))help(pages[SIGNALS],"Affichage uniquement : le volume reste géré par le véhicule.");
+        if(draft.type.equals("brightness")){help(pages[SIGNALS],"Une source DBC peut régler la luminosité Android avec l’autorisation correspondante.");if(!android.provider.Settings.System.canWrite(a))DashboardEditor.action(a,pages[SIGNALS],"Autoriser le réglage de luminosité",()->a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+a.getPackageName()))));}
+        renderer=special?null:selectField(pages[APPEARANCE],"Présentation",DashboardEditor.RENDER_NAMES,DashboardEditor.index(DashboardEditor.RENDERERS,draft.renderer));
+        caption(pages[APPEARANCE],"COULEUR");HorizontalScrollView palette=new HorizontalScrollView(a);palette.setHorizontalScrollBarEnabled(false);LinearLayout paletteRow=new LinearLayout(a);palette.addView(paletteRow);pages[APPEARANCE].addView(palette);
         for(int n=0;n<colors.length;n++){
             final int color=n;TextView swatch=label(n==0?"A":"",16,theme.background);swatch.setGravity(Gravity.CENTER);swatch.setContentDescription("Couleur : "+colorNames[n]);swatch.setFocusable(true);swatch.setOnClickListener(v->{draft.color=colors[color];refresh();});swatches.add(swatch);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(dp(36),dp(36));lp.setMargins(0,dp(5),dp(10),dp(8));paletteRow.addView(swatch,lp);
         }
-        rangeGroup=vertical();pages[1].addView(rangeGroup);LinearLayout limits=pair(rangeGroup);min=entry(cell(limits),"Minimum de la jauge",DashboardEditor.num(draft.min),true);max=entry(cell(limits),"Maximum de la jauge",DashboardEditor.num(draft.max),true);
-        decimalGroup=vertical();pages[1].addView(decimalGroup);decimals=selectField(decimalGroup,"Décimales",new String[]{"0","1","2","3"},draft.decimals);
-        textGroup=vertical();pages[1].addView(textGroup);EditText thresholdField=overlay?null:entry(textGroup,"Seuil d’alerte",DashboardEditor.num(draft.threshold),true);LinearLayout texts=pair(textGroup);on=entry(cell(texts),"Texte actif",draft.onText,false);off=entry(cell(texts),"Texte inactif",draft.offText,false);if(overlay)help(textGroup,"Le seuil du texte conditionnel se règle dans Affichage.");
-        if(special)help(pages[1],"La présentation de ce widget est dédiée à sa fonction.");
+        rangeGroup=vertical();pages[APPEARANCE].addView(rangeGroup);LinearLayout limits=pair(rangeGroup);min=entry(cell(limits),"Minimum de la jauge",DashboardEditor.num(draft.min),true);max=entry(cell(limits),"Maximum de la jauge",DashboardEditor.num(draft.max),true);
+        decimalGroup=vertical();valueBasics.addView(decimalGroup,0);String[] precisionNames=new String[DashboardLayout.MAX_PRECISION-DashboardLayout.MIN_PRECISION+2];precisionNames[0]="Auto (DBC)";for(int n=1;n<precisionNames.length;n++){int value=n-1+DashboardLayout.MIN_PRECISION;precisionNames[n]=value+" · pas de "+DashboardLayout.format(Math.pow(10,-value),Math.max(0,value));}decimals=selectField(decimalGroup,"Précision",precisionNames,draft.autoPrecision?0:draft.decimals-DashboardLayout.MIN_PRECISION+1);precisionHelp=label("",13,theme.muted);decimalGroup.addView(precisionHelp);
+        textGroup=vertical();pages[APPEARANCE].addView(textGroup);EditText thresholdField=overlay?null:entry(textGroup,"Seuil d’alerte",DashboardEditor.num(draft.threshold),true);LinearLayout texts=pair(textGroup);on=entry(cell(texts),"Texte actif",draft.onText,false);off=entry(cell(texts),"Texte inactif",draft.offText,false);if(overlay)help(textGroup,"Le seuil se règle dans Déclenchement.");
+        if(special)help(pages[APPEARANCE],"La présentation de ce widget est dédiée à sa fonction.");
         if(overlay){
             width=height=column=row=dashboardPage=null;map=null;
-            trigger=selectField(pages[2],"Déclencheur",DashboardEditor.TRIGGER_NAMES,DashboardEditor.index(DashboardEditor.TRIGGERS,draft.trigger));
-            seconds=entry(pages[2],"Durée sur changement (secondes)",Integer.toString(draft.seconds),true);durationGroup=(LinearLayout)seconds.getParent();
-            thresholdField=entry(pages[2],"Seuil d’alerte",DashboardEditor.num(draft.threshold),true);
-            caption(pages[2],"ANCRAGE SUR L’ÉCRAN");
-            for(int y=0;y<3;y++){LinearLayout anchorRow=pair(pages[2]);for(int x=0;x<3;x++){
+            trigger=selectField(pages[TRIGGER],"Déclencheur",DashboardEditor.TRIGGER_NAMES,DashboardEditor.index(DashboardEditor.TRIGGERS,draft.trigger));
+            seconds=entry(pages[TRIGGER],"Durée sur changement (secondes)",Integer.toString(draft.seconds),true);durationGroup=(LinearLayout)seconds.getParent();
+            thresholdField=entry(pages[TRIGGER],"Seuil d’alerte",DashboardEditor.num(draft.threshold),true);
+            caption(pages[PLACEMENT],"ANCRAGE SUR L’ÉCRAN");
+            for(int y=0;y<3;y++){LinearLayout anchorRow=pair(pages[PLACEMENT]);for(int x=0;x<3;x++){
                 final int index=y*3+x;TextView anchor=label(DashboardEditor.POSITION_NAMES[index],13,theme.muted);anchor.setGravity(Gravity.CENTER);anchor.setMaxLines(2);anchor.setPadding(dp(4),dp(4),dp(4),dp(4));anchor.setContentDescription("Position : "+DashboardEditor.POSITION_NAMES[index]);anchor.setFocusable(true);anchor.setOnClickListener(v->{draft.position=DashboardEditor.POSITIONS[index];refresh();});anchors.add(anchor);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(40),1);lp.setMargins(0,0,dp(5),dp(5));anchorRow.addView(anchor,lp);
             }}
-            scaleCaption=label("",13,theme.muted);scaleCaption.setPadding(0,dp(8),0,dp(3));pages[2].addView(scaleCaption);overlaySize=new SeekBar(a);overlaySize.setMax(150);overlaySize.setProgress(draft.size-50);overlaySize.setContentDescription("Taille de l’overlay");pages[2].addView(overlaySize,new LinearLayout.LayoutParams(-1,dp(44)));
-            triggerSourceGroup=vertical();pages[2].addView(triggerSourceGroup);LinearLayout advanced=vertical();advanced.setVisibility(View.GONE);TextView advancedButton=label("Source avancée du déclencheur",13,theme.accent);advancedButton.setPadding(0,dp(8),0,dp(8));advancedButton.setFocusable(true);advancedButton.setOnClickListener(v->advanced.setVisibility(advanced.getVisibility()==View.VISIBLE?View.GONE:View.VISIBLE));triggerSourceGroup.addView(advancedButton);triggerSourceGroup.addView(advanced);source(advanced,"Source du déclencheur (optionnelle)","trigger");
-            help(pages[2],"L’overlay pourra aussi être déplacé au doigt une fois affiché.");
-            if(!android.provider.Settings.canDrawOverlays(a))DashboardEditor.action(a,pages[2],"Autoriser les overlays Android",()->a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+a.getPackageName()))));
+            scaleCaption=label("",13,theme.muted);scaleCaption.setPadding(0,dp(8),0,dp(3));pages[PLACEMENT].addView(scaleCaption);overlaySize=new SeekBar(a);overlaySize.setMax(150);overlaySize.setProgress(draft.size-50);overlaySize.setContentDescription("Taille de l’overlay");pages[PLACEMENT].addView(overlaySize,new LinearLayout.LayoutParams(-1,dp(44)));
+            triggerSourceGroup=vertical();pages[TRIGGER].addView(triggerSourceGroup);source(triggerSourceGroup,"Source du déclencheur (optionnelle)","trigger");help(pages[TRIGGER],"Sans source dédiée, la condition utilise la valeur du widget. Les conversions se règlent dans Valeurs.");
+            help(pages[PLACEMENT],"L’overlay pourra aussi être déplacé au doigt une fois affiché.");
+            if(!android.provider.Settings.canDrawOverlays(a))DashboardEditor.action(a,pages[PLACEMENT],"Autoriser les overlays Android",()->a.startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+a.getPackageName()))));
         }else{
             trigger=null;seconds=null;overlaySize=null;durationGroup=null;triggerSourceGroup=null;scaleCaption=null;
-        String[] pageNames=new String[dashboardPages.length()];for(int n=0;n<pageNames.length;n++)pageNames[n]=DashboardPages.title(dashboardPages,n);dashboardPage=selectField(pages[2],"Page du widget",pageNames,DashboardPages.index(dashboardPages,draft.page));
-        caption(pages[2],"TAILLE DU WIDGET");LinearLayout size=pair(pages[2]);width=selectField(cell(size),"Largeur (cases)",DashboardEditor.numbers(8),draft.w-1);height=selectField(cell(size),"Hauteur (cases)",DashboardEditor.numbers(5),draft.h-1);
-        LinearLayout locationHeading=new LinearLayout(a);locationHeading.setGravity(Gravity.CENTER_VERTICAL);pages[2].addView(locationHeading,new LinearLayout.LayoutParams(-1,dp(38)));locationHeading.addView(label("EMPLACEMENT SUR LA GRILLE",12,theme.muted),new LinearLayout.LayoutParams(0,-2,1));
-        LinearLayout position=pair(pages[2]);position.setVisibility(View.GONE);column=selectField(cell(position),"Colonne",DashboardEditor.numbers(8),draft.x);row=selectField(cell(position),"Ligne",DashboardEditor.numbers(5),draft.y);
+        presetSizes(pages[PLACEMENT]);
+        caption(pages[PLACEMENT],"TAILLE DU WIDGET");LinearLayout size=pair(pages[PLACEMENT]);width=selectField(cell(size),"Largeur (cases)",DashboardEditor.numbers(8),draft.w-1);height=selectField(cell(size),"Hauteur (cases)",DashboardEditor.numbers(5),draft.h-1);
+        String[] pageNames=new String[dashboardPages.length()];for(int n=0;n<pageNames.length;n++)pageNames[n]=DashboardPages.title(dashboardPages,n);dashboardPage=selectField(pages[PLACEMENT],"Page du widget",pageNames,DashboardPages.index(dashboardPages,draft.page));
+        LinearLayout locationHeading=new LinearLayout(a);locationHeading.setGravity(Gravity.CENTER_VERTICAL);pages[PLACEMENT].addView(locationHeading,new LinearLayout.LayoutParams(-1,dp(38)));locationHeading.addView(label("EMPLACEMENT SUR LA GRILLE",12,theme.muted),new LinearLayout.LayoutParams(0,-2,1));
+        LinearLayout position=pair(pages[PLACEMENT]);position.setVisibility(View.GONE);column=selectField(cell(position),"Colonne",DashboardEditor.numbers(8),draft.x);row=selectField(cell(position),"Ligne",DashboardEditor.numbers(5),draft.y);
         TextView precise=label("Position précise",13,theme.accent);precise.setPadding(dp(8),dp(8),0,dp(8));precise.setFocusable(true);precise.setOnClickListener(v->{boolean open=position.getVisibility()==View.VISIBLE;position.setVisibility(open?View.GONE:View.VISIBLE);precise.setSelected(!open);});locationHeading.addView(precise);
-        map=new PlacementMap();map.setContentDescription("Emplacement du widget sur la grille 8 par 5");pages[2].addView(map,new LinearLayout.LayoutParams(-1,dp(144)));help(pages[2],"Touchez une case libre, ou déplacez le widget au doigt sur l’accueil.");
+        map=new PlacementMap();map.setContentDescription("Emplacement du widget sur la grille 8 par 5");pages[PLACEMENT].addView(map,new LinearLayout.LayoutParams(-1,dp(144)));help(pages[PLACEMENT],"Touchez une case libre, ou déplacez le widget au doigt sur l’accueil.");
         }
         threshold=thresholdField;
         error=label("",14,0xfff87171);error.setPadding(dp(4),dp(6),dp(4),dp(6));error.setContentDescription("Erreur de configuration");error.setVisibility(View.GONE);root.addView(error);
@@ -104,8 +116,8 @@ final class DashboardWidgetEditor {
         TextWatcher changed=new TextWatcher(){public void beforeTextChanged(CharSequence s,int st,int count,int after){}public void onTextChanged(CharSequence s,int st,int before,int count){refresh();}public void afterTextChanged(Editable e){}};
         for(EditText field:new EditText[]{title,unit,min,max,threshold,on,off})field.addTextChangedListener(changed);
         AdapterView.OnItemSelectedListener selected=new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> p,View v,int pos,long id){refresh();}public void onNothingSelected(AdapterView<?> p){}};
-        ready=true;for(Spinner field:new Spinner[]{renderer,decimals,width,height,column,row,dashboardPage,trigger})if(field!=null)field.setOnItemSelectedListener(selected);
-        if(seconds!=null)seconds.addTextChangedListener(changed);if(overlaySize!=null)overlaySize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int progress,boolean user){refresh();}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}});enabled.setOnCheckedChangeListener((v,checked)->refresh());dialog.setOnDismissListener(d->stop());root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){}public void onViewDetachedFromWindow(View v){stop();}});dialog.setContentView(root);select(0);
+        ready=true;for(Spinner field:new Spinner[]{renderer,decimals,width,height,column,row,dashboardPage,trigger,bodyStyle})if(field!=null)field.setOnItemSelectedListener(selected);
+        if(seconds!=null)seconds.addTextChangedListener(changed);if(overlaySize!=null)overlaySize.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){public void onProgressChanged(SeekBar bar,int progress,boolean user){refresh();}public void onStartTrackingTouch(SeekBar bar){}public void onStopTrackingTouch(SeekBar bar){}});enabled.setOnCheckedChangeListener((v,checked)->refresh());automaticUnit.setOnCheckedChangeListener((v,checked)->refresh());dialog.setOnDismissListener(d->stop());root.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener(){public void onViewAttachedToWindow(View v){}public void onViewDetachedFromWindow(View v){stop();}});dialog.setContentView(root);select(0);
     }
     private void open(){
         if(a.isDestroyed()||a.isFinishing())return;
@@ -113,39 +125,76 @@ final class DashboardWidgetEditor {
         window.setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-dp(24),dp(1060)),Math.min(a.getResources().getDisplayMetrics().heightPixels-dp(24),dp(680)));a.getApplication().registerActivityLifecycleCallbacks(lifecycle);observing=true;handler.post(live);
     }
     private void stop(){handler.removeCallbacksAndMessages(null);if(observing){observing=false;a.getApplication().unregisterActivityLifecycleCallbacks(lifecycle);}}
-    private void select(int tab){for(int n=0;n<3;n++){scrolls[n].setVisibility(n==tab?View.VISIBLE:View.GONE);tabs[n].setSelected(n==tab);tabs[n].setTextColor(n==tab?theme.text:theme.muted);tabs[n].setTypeface(null,n==tab?Typeface.BOLD:Typeface.NORMAL);tabs[n].setBackground(n==tab?surface(theme.raised,8):null);}}
+    private void presetSizes(LinearLayout parent){
+        caption(parent,"TAILLES PRÉDÉFINIES");String[] names={"Compact","Petit","Carré","Large","Vertical","Pleine page"};int[][] shapes={{1,1},{2,1},{2,2},{4,2},{2,3},{8,5}};
+        for(int row=0;row<2;row++){LinearLayout line=pair(parent);for(int col=0;col<3;col++){int n=row*3+col,w=shapes[n][0],h=shapes[n][1];TextView button=label(names[n]+"\n"+w+" × "+h,14,theme.muted);button.setGravity(Gravity.CENTER);button.setPadding(dp(6),dp(4),dp(6),dp(4));button.setContentDescription("Taille prédéfinie : "+names[n]+" "+w+" × "+h);button.setTag(shapes[n]);button.setFocusable(true);button.setOnClickListener(v->applySize(w,h));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,dp(54),1);lp.setMargins(0,0,col==2?0:dp(6),dp(6));line.addView(button,lp);sizePresets.add(button);}}
+    }
+    private void applySize(int columns,int rows){width.setSelection(columns-1);height.setSelection(rows-1);}
+    private void select(int tab){for(int n=0;n<pages.length;n++){scrolls[n].setVisibility(n==tab?View.VISIBLE:View.GONE);tabs[n].setSelected(n==tab);tabs[n].setTextColor(n==tab?theme.text:theme.muted);tabs[n].setTypeface(null,n==tab?Typeface.BOLD:Typeface.NORMAL);tabs[n].setBackground(n==tab?surface(theme.raised,8):null);}}
     private boolean range(){return Arrays.asList("dial","arc","segments","bar","vertical","history").contains(draft.renderer);}
     private boolean needsThreshold(){return draft.renderer.equals("condition")||overlay&&(draft.trigger.equals("above")||draft.trigger.equals("below"));}
     private void read(boolean strict){
         draft.title=title.getText().toString().trim();if(strict&&draft.title.isEmpty())throw new Invalid(title,0,overlay?"Donnez un titre à l’overlay.":"Donnez un titre au widget.");
-        draft.unit=unit.getText().toString().trim();draft.enabled=enabled.isChecked();if(renderer!=null)draft.renderer=DashboardEditor.RENDERERS[renderer.getSelectedItemPosition()];draft.decimals=decimals.getSelectedItemPosition();
-        if(overlay){draft.trigger=DashboardEditor.TRIGGERS[trigger.getSelectedItemPosition()];draft.size=overlaySize.getProgress()+50;if(draft.trigger.equals("change")){double duration=number(seconds,draft.seconds,strict,2);if(duration>=1&&duration<=120&&duration==Math.rint(duration))draft.seconds=(int)duration;else if(strict)throw new Invalid(seconds,2,"Choisissez une durée entière de 1 à 120 secondes.");}}
-        if(range()){double lower=number(min,draft.min,strict,1),upper=number(max,draft.max,strict,1);if(upper>lower){draft.min=lower;draft.max=upper;}else if(strict)throw new Invalid(max,1,"Le maximum doit être supérieur au minimum.");}
-        if(needsThreshold())draft.threshold=number(threshold,draft.threshold,strict,overlay?2:1);draft.onText=on.getText().toString();draft.offText=off.getText().toString();
+        draft.unit=automaticUnit.isChecked()?"auto":unit.getText().toString().trim();draft.enabled=enabled.isChecked();if(bodyStyle!=null)draft.doors=bodyStyle.getSelectedItemPosition()==0?3:5;if(renderer!=null)draft.renderer=DashboardEditor.RENDERERS[renderer.getSelectedItemPosition()];draft.autoPrecision=decimals.getSelectedItemPosition()==0;if(!draft.autoPrecision)draft.decimals=decimals.getSelectedItemPosition()-1+DashboardLayout.MIN_PRECISION;
+        if(overlay){draft.trigger=DashboardEditor.TRIGGERS[trigger.getSelectedItemPosition()];draft.size=overlaySize.getProgress()+50;if(draft.trigger.equals("change")){double duration=number(seconds,draft.seconds,strict,TRIGGER);if(duration>=1&&duration<=120&&duration==Math.rint(duration))draft.seconds=(int)duration;else if(strict)throw new Invalid(seconds,TRIGGER,"Choisissez une durée entière de 1 à 120 secondes.");}}
+        if(range()){double lower=number(min,draft.min,strict,APPEARANCE),upper=number(max,draft.max,strict,APPEARANCE);if(upper>lower){draft.min=lower;draft.max=upper;}else if(strict)throw new Invalid(max,APPEARANCE,"Le maximum doit être supérieur au minimum.");}
+        if(needsThreshold())draft.threshold=number(threshold,draft.threshold,strict,overlay?TRIGGER:APPEARANCE);draft.onText=on.getText().toString();draft.offText=off.getText().toString();
         if(!overlay){draft.page=DashboardPages.id(dashboardPages,dashboardPage.getSelectedItemPosition());draft.w=width.getSelectedItemPosition()+1;draft.h=height.getSelectedItemPosition()+1;draft.x=column.getSelectedItemPosition();draft.y=row.getSelectedItemPosition();}
+        for(SourceFields source:sourceFields)source.read(strict);
     }
     private double number(EditText field,double fallback,boolean strict,int tab){try{return DashboardEditor.parse(field);}catch(IllegalArgumentException e){if(strict)throw new Invalid(field,tab,"Saisissez un nombre valide.");return fallback;}}
     private void refresh(){
         // Selection callbacks can be posted by Android while the form is being attached.
         if(!ready)return;read(false);rangeGroup.setVisibility(range()?View.VISIBLE:View.GONE);boolean texts=draft.renderer.equals("led")||draft.renderer.equals("condition");textGroup.setVisibility(texts?View.VISIBLE:View.GONE);((View)threshold.getParent()).setVisibility(needsThreshold()?View.VISIBLE:View.GONE);
-        ((View)unit.getParent()).setVisibility(renderer!=null&&!texts?View.VISIBLE:View.GONE);
-        decimalGroup.setVisibility(renderer!=null&&!texts?View.VISIBLE:View.GONE);
+        automaticUnit.setVisibility(renderer!=null&&!texts?View.VISIBLE:View.GONE);((View)unit.getParent()).setVisibility(renderer!=null&&!texts&&!automaticUnit.isChecked()?View.VISIBLE:View.GONE);
+        decimalGroup.setVisibility((renderer!=null||C4Widgets.isPanel(draft.type))&&!texts?View.VISIBLE:View.GONE);
+        DashboardValues values=new DashboardValues(a);int digits=values.precision(draft);precisionHelp.setText(!draft.autoPrecision?"Précision manuelle · arrondi d’affichage uniquement.":C4Widgets.isPanel(draft.type)?"Auto DBC · précision calculée pour chaque signal.":draft.source.key.equals("dbc")&&values.catalogue!=null&&draft.source.dbc.equals(values.fingerprint)?"Auto DBC · "+(digits==0?"nombre entier":digits+" décimale"+(digits==1?"":"s"))+", conversion comprise.":"Auto DBC · choisissez un signal compatible pour calculer sa précision.");
         for(int n=0;n<swatches.size();n++){View swatch=swatches.get(n);boolean selected=draft.color==colors[n];GradientDrawable bg=surface(colors[n]==0?theme.accent:colors[n],18);bg.setStroke(dp(selected?3:1),selected?theme.text:ThemeUi.alpha(theme.muted,90));swatch.setBackground(bg);swatch.setSelected(selected);}
+        for(TextView preset:sizePresets){int[] shape=(int[])preset.getTag();boolean selected=draft.w==shape[0]&&draft.h==shape[1];preset.setSelected(selected);preset.setTextColor(selected?theme.text:theme.muted);GradientDrawable bg=surface(theme.raised,8);bg.setStroke(dp(selected?2:1),selected?theme.accent:ThemeUi.alpha(theme.muted,40));preset.setBackground(bg);}
         if(overlay){durationGroup.setVisibility(draft.trigger.equals("change")?View.VISIBLE:View.GONE);triggerSourceGroup.setVisibility(draft.trigger.equals("always")||draft.trigger.equals("reverse")?View.GONE:View.VISIBLE);scaleCaption.setText("Taille de l’overlay · "+draft.size+" %");for(int n=0;n<anchors.size();n++){TextView anchor=anchors.get(n);boolean selected=DashboardEditor.POSITIONS[n].equals(draft.position);anchor.setSelected(selected);anchor.setTextColor(selected?theme.text:theme.muted);GradientDrawable bg=surface(theme.raised,7);bg.setStroke(dp(selected?2:1),selected?theme.accent:ThemeUi.alpha(theme.muted,45));anchor.setBackground(bg);}}
         preview.refresh();if(map!=null)map.invalidate();
     }
     private void commit(){
         error.setVisibility(View.GONE);for(EditText field:new EditText[]{title,min,max,threshold,seconds})if(field!=null)field.setError(null);
-        try{read(true);if(save.save(draft)){dialog.dismiss();return;}select(2);error.setText(overlay?"Impossible d’enregistrer l’overlay.":"Emplacement indisponible : vérifiez la taille et la position du widget.");error.setVisibility(View.VISIBLE);}
-        catch(Invalid e){select(e.tab);error.setText(e.getMessage());error.setVisibility(View.VISIBLE);e.field.setError(e.getMessage());e.field.requestFocus();scrolls[e.tab].post(()->scrolls[e.tab].smoothScrollTo(0,((View)e.field.getParent()).getTop()));}
+        for(SourceFields source:sourceFields)for(EditText field:new EditText[]{source.factor,source.offset,source.lower,source.upper})field.setError(null);
+        try{read(true);if(save.save(draft)){dialog.dismiss();return;}select(PLACEMENT);error.setText(overlay?"Impossible d’enregistrer l’overlay.":"Emplacement indisponible : vérifiez la taille et la position du widget.");error.setVisibility(View.VISIBLE);}
+        catch(Invalid e){select(e.tab);error.setText(e.getMessage());error.setVisibility(View.VISIBLE);e.field.setError(e.getMessage());e.field.requestFocus();if(e.field!=title)scrolls[e.tab].post(()->{Rect bounds=new Rect();e.field.getDrawingRect(bounds);((ViewGroup)scrolls[e.tab].getChildAt(0)).offsetDescendantRectToMyCoords(e.field,bounds);scrolls[e.tab].smoothScrollTo(0,Math.max(0,bounds.top-dp(12)));});}
     }
-    private void source(LinearLayout parent,String name,String key){DashboardLayout.Source s=draft.inputs.get(key);if(s==null)s=new DashboardLayout.Source(key.equals("parkingVisible")||key.equals("trigger")?"":key);DashboardEditor.sourceButton(a,parent,name,s,picked->{draft.inputs.put(key,picked);preview.reset();refresh();});}
+    private void source(LinearLayout parent,String name,String key){DashboardLayout.Source s=draft.inputs.get(key);if(s==null)s=new DashboardLayout.Source(C4Widgets.isPanel(draft.type)||key.equals("parkingVisible")||key.equals("trigger")?"":key);sourceEditor(parent,name,s,key,picked->{draft.inputs.put(key,picked);preview.reset();refresh();});}
+    private void sourceEditor(LinearLayout parent,String name,DashboardLayout.Source initial,String key,DashboardEditor.SourceSelected selected){sourceFields.add(new SourceFields(parent,name,initial,key,selected));}
+    /** Conversion belongs to the widget draft; choosing/clearing a source never opens another editor. */
+    private final class SourceFields {
+        final LinearLayout details;final Button choose,settings;final EditText factor,offset,lower,upper;final String heading,key;final int tab;
+        DashboardLayout.Source value;boolean writing;
+        SourceFields(LinearLayout parent,String name,DashboardLayout.Source initial,String input,DashboardEditor.SourceSelected selected){
+            heading=name;key=input;tab=VALUES;value=initial.copy();
+            choose=DashboardEditor.action(a,parent,name+" : "+DashboardEditor.sourceName(value),()->{});
+            settings=DashboardEditor.action(a,pages[VALUES],key.isEmpty()?"Conversion du signal":name+" · Conversion",()->{});settings.setContentDescription(key.isEmpty()?"Conversion du signal":"Conversion · "+name);settings.setVisibility(value.key.isEmpty()?View.GONE:View.VISIBLE);
+            details=vertical();details.setPadding(dp(8),0,0,dp(8));pages[VALUES].addView(details);details.setVisibility(View.GONE);
+            LinearLayout conversion=pair(details);factor=entry(cell(conversion),"Facteur du signal",DashboardEditor.num(value.factor),true);offset=entry(cell(conversion),"Décalage du signal",DashboardEditor.num(value.offset),true);
+            LinearLayout limits=pair(details);lower=entry(cell(limits),"Minimum du signal / capteur",DashboardEditor.num(value.min),true);upper=entry(cell(limits),"Maximum du signal / capteur",DashboardEditor.num(value.max),true);
+            choose.setOnClickListener(v->DashboardEditor.chooseSource(a,value,picked->{
+                writing=true;value=picked;factor.setText(DashboardEditor.num(value.factor));offset.setText(DashboardEditor.num(value.offset));lower.setText(DashboardEditor.num(value.min));upper.setText(DashboardEditor.num(value.max));writing=false;
+                choose.setText(heading+" : "+DashboardEditor.sourceName(value));settings.setVisibility(value.key.isEmpty()?View.GONE:View.VISIBLE);details.setVisibility(View.GONE);settings.setSelected(false);if(value.key.equals("dbc")&&!key.equals("trigger")){draft.autoPrecision=true;decimals.setSelection(0);}selected.set(value);
+            }));
+            settings.setOnClickListener(v->{boolean open=details.getVisibility()!=View.VISIBLE;details.setVisibility(open?View.VISIBLE:View.GONE);settings.setSelected(open);});
+            TextWatcher changed=new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){if(writing)return;read(false);selected.set(value);}public void afterTextChanged(Editable s){}};
+            for(EditText field:new EditText[]{factor,offset,lower,upper})field.addTextChangedListener(changed);
+        }
+        void read(boolean strict){
+            if(value.key.isEmpty()||key.equals("trigger")&&(draft.trigger.equals("always")||draft.trigger.equals("reverse")))return;
+            try{double nextFactor=number(factor,value.factor,strict,tab),nextOffset=number(offset,value.offset,strict,tab),minValue=number(lower,value.min,strict,tab),maxValue=number(upper,value.max,strict,tab);
+                if(maxValue<=minValue){if(strict)throw new Invalid(upper,tab,"Le maximum du signal doit dépasser le minimum.");return;}
+                value.factor=nextFactor;value.offset=nextOffset;value.min=minValue;value.max=maxValue;
+            }catch(Invalid error){for(View ancestor=details;ancestor!=pages[tab];ancestor=(View)ancestor.getParent())ancestor.setVisibility(View.VISIBLE);settings.setSelected(true);throw error;}
+        }
+    }
     private static final class Invalid extends IllegalArgumentException {final EditText field;final int tab;Invalid(EditText field,int tab,String message){super(message);this.field=field;this.tab=tab;}}
     private final class Preview extends LinearLayout {
-        final FrameLayout frame;final TextView summary,source;DashboardTile tile;
-        Preview(){super(a);setOrientation(VERTICAL);setPadding(dp(14),dp(14),dp(14),dp(14));setBackground(surface(theme.surface,14));TextView heading=label("APERÇU EN DIRECT",12,theme.muted);heading.setLetterSpacing(.10f);addView(heading);frame=new FrameLayout(a);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);lp.setMargins(0,dp(12),0,dp(12));addView(frame,lp);summary=label("",14,theme.text);summary.setGravity(Gravity.CENTER);addView(summary);source=label("",12,theme.muted);source.setGravity(Gravity.CENTER);source.setMaxLines(2);source.setEllipsize(TextUtils.TruncateAt.END);source.setPadding(0,dp(6),0,0);addView(source);reset();frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize());}
+        final FrameLayout frame;final TextView heading,summary,source;DashboardTile tile;
+        Preview(){super(a);setOrientation(VERTICAL);setPadding(dp(14),dp(14),dp(14),dp(14));setBackground(surface(theme.surface,14));heading=label("APERÇU EN DIRECT",12,theme.muted);heading.setLetterSpacing(.10f);addView(heading);frame=new FrameLayout(a);LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,0,1);lp.setMargins(0,dp(12),0,dp(12));addView(frame,lp);summary=label("",14,theme.text);summary.setGravity(Gravity.CENTER);addView(summary);source=label("",12,theme.muted);source.setGravity(Gravity.CENTER);source.setMaxLines(2);source.setEllipsize(TextUtils.TruncateAt.END);source.setPadding(0,dp(6),0,0);addView(source);reset();frame.addOnLayoutChangeListener((v,l,t,r,b,ol,ot,or,ob)->resize());}
         void reset(){frame.removeAllViews();tile=new DashboardTile(a,draft);tile.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_YES);frame.addView(tile,new FrameLayout.LayoutParams(1,1,Gravity.CENTER));}
-        void refresh(){tile.setContentDescription((overlay?"Aperçu de l’overlay : ":"Aperçu du widget : ")+draft.title);tile.update(new DashboardValues(a));summary.setText(overlay?draft.size+" % · "+DashboardEditor.POSITION_NAMES[DashboardEditor.index(DashboardEditor.POSITIONS,draft.position)]:draft.w+" × "+draft.h+" cases");source.setText(draft.source.key.isEmpty()?(renderer==null?"Données automatiques":"Choisissez une source dans Données"):DashboardEditor.sourceName(draft.source));resize();}
+        void refresh(){tile.setContentDescription((overlay?"Aperçu de l’overlay : ":"Aperçu du widget : ")+draft.title);DashboardValues liveValues=new DashboardValues(a);boolean example=!liveValues.available(draft);tile.update(example?DashboardValues.example(liveValues,draft):liveValues);heading.setText(example?"EXEMPLE VISUEL":"APERÇU EN DIRECT");summary.setText(overlay?draft.size+" % · "+DashboardEditor.POSITION_NAMES[DashboardEditor.index(DashboardEditor.POSITIONS,draft.position)]:draft.w+" × "+draft.h+" cases");source.setText(C4Widgets.isPanel(draft.type)?C4Widgets.keys(draft.type).length+" mesures configurables":draft.source.key.isEmpty()?(renderer==null?"Données automatiques":"Choisissez une source dans Signaux"):DashboardEditor.sourceName(draft.source));resize();}
         void resize(){if(frame.getWidth()<1||frame.getHeight()<1)return;View grid=a.getWindow().getDecorView().findViewWithTag("dashboard-grid");float cellRatio=grid!=null&&grid.getHeight()>0?(grid.getWidth()/8f)/(grid.getHeight()/5f):1.25f,ratio=draft.w*cellRatio/draft.h;if(overlay){int nativeWidth=Math.min(a.getResources().getDisplayMetrics().widthPixels,Math.round(dp(draft.type.equals("radar")?220:280)*draft.size/100f)),nativeHeight=Math.min(a.getResources().getDisplayMetrics().heightPixels,Math.max(dp(60),draft.type.equals("radar")?Math.round(nativeWidth*1.5f):Math.round(nativeWidth*draft.h/(float)draft.w)));ratio=nativeWidth/(float)Math.max(1,nativeHeight);}int w=Math.max(1,Math.min(frame.getWidth(),Math.round(frame.getHeight()*ratio))),h=Math.max(1,Math.min(frame.getHeight(),Math.round(w/ratio)));if(overlay){float scale=.5f+draft.size/400f;w=Math.max(1,Math.round(w*scale));h=Math.max(1,Math.round(h*scale));}android.view.ViewGroup.LayoutParams lp=tile.getLayoutParams();if(lp.width!=w||lp.height!=h){lp.width=w;lp.height=h;tile.setLayoutParams(lp);}}
     }
     private final class PlacementMap extends View {

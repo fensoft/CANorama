@@ -21,7 +21,7 @@
         const { raw, ...init } = options;
         const response = await fetch('api/v1/' + path, { ...init, headers: { Authorization: 'Bearer ' + this.token, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers }, signal: controller.signal, cache: 'no-store' });
         this.assert(generation);
-        if (response.status === 401) { const message = 'Jeton refusé. Veuillez vous reconnecter.'; this.clear(true, message); throw Error(message); }
+        if (response.status === 401) { const message = 'Session expirée. Sélectionnez à nouveau un compte.'; this.clear(true, message); throw Error(message); }
         if (!response.ok) {
           let detail; try { detail = (await response.json()).detail; } catch (_) { /* Non-JSON proxy error. */ }
           this.assert(generation);

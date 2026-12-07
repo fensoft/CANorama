@@ -35,6 +35,10 @@ public final class DbcCatalogue {
         public String description(){return info.name+" = "+displayValue()+"\n"+info.message+" · "+info.idLabel()+" · "+bus;}
     }
     public List<SignalInfo> signalDefinitions(){List<SignalInfo> result=new ArrayList<>();for(Long id:new TreeSet<>(messages.keySet())){Message message=messages.get(id);for(Signal signal:message.values)result.add(new SignalInfo(id,message,signal));}return result;}
+    SignalInfo signalInfo(String key){
+        int split=key.indexOf(':');if(split<1)return null;
+        try{long id=Long.parseLong(key.substring(0,split));Message message=messages.get(id);if(message!=null)for(Signal signal:message.values)if(signal.name.equals(key.substring(split+1)))return new SignalInfo(id,message,signal);}catch(NumberFormatException ignored){}return null;
+    }
     String signalUnit(String key){
         int separator=key.indexOf(':');if(separator<1)return "";
         try{Message message=messages.get(Long.parseLong(key.substring(0,separator)));if(message!=null){String name=key.substring(separator+1);for(Signal signal:message.values)if(signal.name.equals(name))return signal.unit;}}catch(NumberFormatException ignored){}

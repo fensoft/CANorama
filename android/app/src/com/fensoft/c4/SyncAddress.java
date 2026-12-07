@@ -7,7 +7,7 @@ public final class SyncAddress {
     private static final String API_SUFFIX="/api/c4_vts";
     private SyncAddress() {}
     public static String endpoint(String prefix, String collection) {
-        if (!collection.equals("trips") && !collection.equals("captures") && !collection.equals("dbcs") && !collection.equals("pairing/requests") && !collection.equals("pairing/status")) throw new IllegalArgumentException("Destination invalide");
+        if (!collection.equals("trips") && !collection.equals("captures") && !collection.equals("dbcs") && !collection.equals("dashboard-backups") && !collection.equals("pairing/requests") && !collection.equals("pairing/status")) throw new IllegalArgumentException("Destination invalide");
         String server=serverAddress(prefix);
         if(server.isEmpty())throw new IllegalArgumentException("Adresse HTTPS invalide");
         return server+API_SUFFIX+"/"+collection;

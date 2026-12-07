@@ -4,6 +4,21 @@ import java.util.*;
 public final class DashboardLayoutTest {
     static void check(boolean value,String message){if(!value)throw new AssertionError(message);}
     public static void main(String[] args){
+        for(DashboardLayout.Type type:DashboardLayout.TYPES){DashboardLayout.Item item=DashboardLayout.create(type.id);DashboardLayout.Item before=item.copy();DashboardExamples.Sample example=DashboardExamples.create(item,10000000);
+            check(DashboardLayout.finite(example.value),"Representative value for "+type.id);check(item.id.equals(before.id)&&item.source.same(before.source)&&item.unit.equals(before.unit),"Examples never alter selected widget configuration");
+            check(example.sources.get(item.source)==example.value,"Example value belongs only to its preview frame");check(example.history[0]!=example.history[example.history.length-1],"Preview history is not flat");}
+        DashboardLayout.Item demoRadar=DashboardLayout.create("radar");DashboardExamples.Sample radarExample=DashboardExamples.create(demoRadar,10000000);check(((Number)radarExample.state.get("rearCenter")).doubleValue()==6&&Boolean.TRUE.equals(radarExample.state.get("reverse")),"Radar preview has visible sensor levels");
+        check(DashboardLayout.format(12.34,0).equals("12"),"Precision zero rounds to units");
+        check(DashboardLayout.format(12.34,1).equals("12,3"),"Precision one rounds to tenths");
+        check(DashboardLayout.format(12.34,-1).equals("10"),"Negative precision rounds to tens");
+        check(DashboardLayout.format(155,-2).equals("200"),"Precision minus two rounds to hundreds");
+        check(DashboardLayout.format(-15,-1).equals("-20"),"Halfway values round away from zero");
+        check(DashboardLayout.format(12.345,2).equals("12,35"),"Decimal rounding avoids binary scaling errors");
+        check(DashboardLayout.format(0.00012345,6).equals("0,000123"),"Small values support six decimal places");
+        check(DashboardLayout.format(.0078125,7).equals("0,0078125"),"Automatic precision can retain fractional DBC steps beyond six decimals");
+        DashboardLayout.Item automatic=DashboardLayout.create("digital");automatic.autoPrecision=true;check(automatic.copy().autoPrecision,"Draft copies preserve automatic precision");
+        check(DashboardLayout.format(-0.001,0).equals("0"),"Rounded zero has no minus sign");
+        check(DashboardLayout.format(Double.NaN,-1).equals("—"),"Precision never turns unknown into zero");
         List<DashboardLayout.Item> items=new ArrayList<>();
         DashboardLayout.Item first=DashboardLayout.create("dial");first.x=0;first.y=0;first.w=2;first.h=2;items.add(first);
         DashboardLayout.Item second=DashboardLayout.create("digital");second.w=2;second.h=2;

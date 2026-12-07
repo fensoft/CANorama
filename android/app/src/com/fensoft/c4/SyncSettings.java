@@ -36,7 +36,7 @@ final class SyncSettings {
         this.activity=activity;prefs=activity.getSharedPreferences("sync",Activity.MODE_PRIVATE);
         LinearLayout fields=new LinearLayout(activity);fields.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(20*activity.getResources().getDisplayMetrics().density);fields.setPadding(pad,0,pad,0);
-        TextView explanation=new TextView(activity);explanation.setText("Renseignez le serveur HTTPS, puis générez un token. Acceptez la demande dans l’application HA. Aucun envoi ne sera autorisé avec ce nouveau token avant acceptation.");fields.addView(explanation);
+        TextView explanation=new TextView(activity);explanation.setText("Connexion à l’intégration C4 VTS de Home Assistant (HA). Renseignez l’adresse HTTPS de Home Assistant, puis générez un token. Acceptez la demande dans l’application HA. Aucun envoi ne sera autorisé avec ce nouveau token avant acceptation.");fields.addView(explanation);
         String address=prefs.getString("url","");try{address=SyncAddress.serverAddress(address);}catch(IllegalArgumentException ignored){}
         url=entry(fields,"Adresse HTTPS du serveur",address);
         name=entry(fields,"Nom de l’appareil",prefs.getString("device_name",deviceName(activity)));
@@ -44,7 +44,7 @@ final class SyncSettings {
         state=new TextView(activity);state.setText("Les demandes expirent après 10 minutes ; HA conserve seulement les 10 dernières en RAM. Après acceptation, le compte reste enregistré.");fields.addView(state);
         TextView manual=new TextView(activity);manual.setText("Ou utiliser un token existant (configuration manuelle) :");fields.addView(manual);
         token=entry(fields,"Jeton d’accès",prefs.getString("token",""));token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        dialog=new AlertDialog.Builder(activity).setTitle("Synchronisation").setView(fields).setNegativeButton("Fermer",null)
+        dialog=new AlertDialog.Builder(activity).setTitle("Intégration Home Assistant").setView(fields).setNegativeButton("Fermer",null)
             .setPositiveButton("Enregistrer",null).create();
         dialog.setOnShowListener(d->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->saveManual());
             SyncPairing.Pending retained=SyncPairing.pending();if(retained!=null)resume(retained);

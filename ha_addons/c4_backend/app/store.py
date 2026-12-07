@@ -40,6 +40,9 @@ class Store:
                 CREATE TABLE IF NOT EXISTS pending_deletions (
                     file TEXT PRIMARY KEY, device TEXT NOT NULL, local_id INTEGER NOT NULL);
             """)
+            if 'owner_id' not in {r['name'] for r in db.execute('PRAGMA table_info(records)')}:
+                db.execute("ALTER TABLE records ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
+            db.execute('CREATE INDEX IF NOT EXISTS records_owner ON records(owner_id,kind,ended DESC)')
         self._finish_deletions()
         self._clean_orphans()
 
@@ -55,14 +58,20 @@ class Store:
                 db.close()
 
     def put(self, kind, payload):
+        from .ownership import owner_id
         body = json.dumps(payload, sort_keys=True, separators=(",", ":"), allow_nan=False)
         digest = hashlib.sha256(body.encode()).hexdigest()
         identity = (kind, payload["device_id"], payload["id"])
         with self.connection() as db:
             # Serialize readers/writers across processes as well as local threads.
             db.execute("BEGIN IMMEDIATE")
-            old = db.execute("SELECT digest,file FROM records WHERE kind=? AND device=? AND local_id=?", identity).fetchone()
+            old = db.execute("SELECT digest,file,owner_id FROM records WHERE kind=? AND device=? AND local_id=?", identity).fetchone()
             if old:
+                if owner_id.get() is not None and old['owner_id'] != owner_id.get():
+                    producer = db.execute('''SELECT 1 FROM migrated_record_producers
+                        WHERE kind=? AND device=? AND local_id=? AND producer_owner=?''', (*identity, owner_id.get())).fetchone()
+                    if not producer or old['digest'] != digest:
+                        raise Conflict('Identifier already belongs to another account')
                 if old["file"] and db.execute("SELECT 1 FROM pending_deletions WHERE file=?", (old["file"],)).fetchone():
                     raise Conflict("capture deletion pending; retry DELETE")
                 if old["digest"] != digest:
@@ -83,8 +92,8 @@ class Store:
                     temporary.unlink(missing_ok=True)
                 body = json.dumps({k: v for k, v in payload.items() if k != "frames"})
             try:
-                db.execute("INSERT INTO records VALUES (?,?,?,?,?,?,?)",
-                           (*identity, payload["ended"], digest, body, filename))
+                db.execute("INSERT INTO records(kind,device,local_id,ended,digest,body,file,owner_id) VALUES (?,?,?,?,?,?,?,?)",
+                           (*identity, payload["ended"], digest, body, filename, owner_id.get() or ''))
                 if kind == "trip":
                     db.execute("INSERT OR IGNORE INTO devices VALUES (?)", (payload["device_id"],))
             except Exception:
@@ -99,12 +108,23 @@ class Store:
         return trip_summary(json.loads(row["body"]))
 
     def list(self, kind, limit=100, offset=0):
+        from .ownership import clause
+        condition, args = clause()
         with self.connection() as db:
             rows = db.execute("""SELECT * FROM records WHERE kind=? AND
-                              (file IS NULL OR file NOT IN (SELECT file FROM pending_deletions))
+                              (file IS NULL OR file NOT IN (SELECT file FROM pending_deletions))""" + condition + """
                               ORDER BY ended DESC, local_id DESC LIMIT ? OFFSET ?""",
-                              (kind, limit, offset)).fetchall()
+                              (kind, *args, limit, offset)).fetchall()
             return [self._decode(row) for row in rows]
+
+    def record(self, kind, device, local_id, db=None):
+        from .ownership import clause
+        if db is None:
+            with self.connection() as connection:
+                return self.record(kind, device, local_id, connection)
+        condition, args = clause()
+        return db.execute('SELECT * FROM records WHERE kind=? AND device=? AND local_id=?' + condition,
+                          (kind, device, local_id, *args)).fetchone()
 
     def latest_trips(self):
         with self.connection() as db:
@@ -119,6 +139,8 @@ class Store:
 
     def annotate(self, device, local_id, annotation):
         with self.connection() as db:
+            if self.record('capture', device, local_id, db) is None:
+                return None
             if not db.execute("""SELECT 1 FROM records WHERE kind='capture' AND device=? AND local_id=?
                               AND file NOT IN (SELECT file FROM pending_deletions)""",
                               (device, local_id)).fetchone():
@@ -131,8 +153,7 @@ class Store:
         with self._lock:
             with self.connection() as db:
                 db.execute("BEGIN IMMEDIATE")
-                row = db.execute("SELECT file FROM records WHERE kind=? AND device=? AND local_id=?",
-                                 (kind, device, local_id)).fetchone()
+                row = self.record(kind, device, local_id, db)
                 if not row:
                     return False
                 if row["file"]:
@@ -176,12 +197,16 @@ class Store:
                         logging.getLogger(__name__).warning("Orphan capture cleanup deferred until next restart")
 
     def export(self):
+        from .ownership import clause
+        condition, args = clause()
         # A consistent view: same connection/transaction for all tables and files.
         with self.connection() as db:
             db.execute("BEGIN")
-            rows = db.execute("""SELECT * FROM records WHERE file IS NULL OR
-                              file NOT IN (SELECT file FROM pending_deletions) ORDER BY ended,local_id""").fetchall()
+            rows = db.execute("""SELECT * FROM records WHERE (file IS NULL OR
+                              file NOT IN (SELECT file FROM pending_deletions))""" + condition + ' ORDER BY ended,local_id', args).fetchall()
+            captures = {(r['device'], r['local_id']) for r in rows if r['kind'] == 'capture'}
             return {"schema_version": 1,
                     "trips": [self._decode(row) for row in rows if row["kind"] == "trip"],
                     "captures": [self._decode(row) for row in rows if row["kind"] == "capture"],
-                    "annotations": [dict(row) for row in db.execute("SELECT * FROM annotations ORDER BY id")]}
+                    "annotations": [dict(row) for row in db.execute("SELECT * FROM annotations ORDER BY id")
+                                    if (row['device'], row['capture_id']) in captures]}

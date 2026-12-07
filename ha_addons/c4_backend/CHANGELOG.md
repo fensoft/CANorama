@@ -1,3 +1,22 @@
+# Non publié
+
+- Connexion web uniquement par sélection de compte : aucun champ de jeton,
+  aucun formulaire de secours, même hors Ingress ou après expiration de session.
+
+# 0.7.0
+
+- Section Appairage dédiée et bandeau affiché uniquement pour les demandes en attente.
+- Trajets, captures et dumps privés au compte sélectionné, y compris les exports,
+  téléchargements, annotations, décodages et suppressions ; DBC communes conservées.
+- Migration transactionnelle de l’existant vers le compte choisi, avec sauvegarde
+  SQLite et reprises Android idempotentes, y compris les captures en plusieurs blocs.
+- Noms d’appareil retirés des fenêtres de données et des noms de téléchargement.
+- Sauvegardes cloud immuables et nommées du tableau de bord, stockées dans SQLite.
+- Création idempotente, liste des 100 dernières sauvegardes, téléchargement exact
+  et SHA-256 vérifié, sans supprimer/remplacer les versions précédentes.
+- Token C4 accepté et HTTPS HA existants ; lectures limitées au propre appareil.
+- Intégration HA 0.7.0 : relais dédié borné pour les sauvegardes. Redémarrer Home
+  Assistant après mise à jour ; les autres routes et limites sont conservées.
 # 0.6.0
 
 - Sélection des comptes/appareils acceptés depuis Ingress, sans recopier de token.

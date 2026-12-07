@@ -27,6 +27,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     }
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        AdbStartup.applyIfEnabled(this);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); applyFullscreen();
         android.content.Intent service = new android.content.Intent(this, SimulationService.class);
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
@@ -54,6 +55,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private static volatile boolean savingCapture;
     private static volatile boolean mutatingCaptures;
     private TextView captureStatus,canDbcInfo;
+    private View syncRetry;
     private String pausedLog = "";
     private String canSearch="";
     private boolean canLatest;
@@ -89,13 +91,13 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         history.add(new Sample(now,s.optDouble("speed",Double.NaN),s.optDouble("rpm",Double.NaN),s.optDouble("temp",Double.NaN),s.has("averageFuel")?s.optDouble("averageFuel",Double.NaN):s.has("speed")&&s.has("fuel")&&tripStart>0&&distance>0?litres/distance*100:Double.NaN));while(!history.isEmpty()&&history.get(0).time<now-300000)history.remove(0);
         String button=s.optString("button");
         if(!button.equals(lastButton)) { output="ouverte"; if(!button.isEmpty()) for(String m:mappings) if(m.toLowerCase(Locale.ROOT).startsWith(button.toLowerCase(Locale.ROOT)+" →")) { output=m; break; } lastButton=button; }
-        if("Association".equals(page))for(Runnable refresh:associationValueRefreshes)refresh.run();
+        if("Réglages".equals(page)&&"associations".equals(settingsState.category))for(Runnable refresh:associationValueRefreshes)refresh.run();
         refreshLive(s,now); handler.postDelayed(this,1000);
     }};
     private JSONObject snapshot() { return SimulationService.snapshot(); }
     private void loadData() {
         android.content.SharedPreferences p=getPreferences(MODE_PRIVATE);
-        readList(p,"shortcuts",shortcuts);for(int i=shortcuts.size()-1;i>=0;i--)try{if("DBC".equals(new JSONObject(shortcuts.get(i)).optString("page")))shortcuts.remove(i);}catch(Exception ignored){}if(!p.getBoolean("internal_shortcuts_added",false)){for(int i=internalPages.length-1;i>=0;i--)shortcuts.add(0,internalItem(internalPages[i]));p.edit().putBoolean("internal_shortcuts_added",true).apply();}p.edit().remove("reminders").apply();if(!p.getBoolean("history_shortcut_added",false)){shortcuts.add(internalItem("Historique"));p.edit().putBoolean("history_shortcut_added",true).apply();}readList(p,"definitions",definitions);readList(p,"mappings",mappings);readList(p,"trips",trips);if(!p.getBoolean("cvbs_shortcut_added",false)){shortcuts.add(internalItem("CVBS"));p.edit().putBoolean("cvbs_shortcut_added",true).apply();}persist();
+        readList(p,"shortcuts",shortcuts);for(int i=shortcuts.size()-1;i>=0;i--)try{if(Arrays.asList("DBC","Mesures","Association","Apprentissage").contains(new JSONObject(shortcuts.get(i)).optString("page")))shortcuts.remove(i);}catch(Exception ignored){}if(!p.getBoolean("internal_shortcuts_added",false)){for(int i=internalPages.length-1;i>=0;i--)shortcuts.add(0,internalItem(internalPages[i]));p.edit().putBoolean("internal_shortcuts_added",true).apply();}p.edit().remove("reminders").apply();if(!p.getBoolean("history_shortcut_added",false)){shortcuts.add(internalItem("Historique"));p.edit().putBoolean("history_shortcut_added",true).apply();}readList(p,"definitions",definitions);readList(p,"mappings",mappings);readList(p,"trips",trips);if(!p.getBoolean("cvbs_shortcut_added",false)){shortcuts.add(internalItem("CVBS"));p.edit().putBoolean("cvbs_shortcut_added",true).apply();}persist();
     }
     private void readList(android.content.SharedPreferences p,String key,ArrayList<String> target){try{org.json.JSONArray a=new org.json.JSONArray(p.getString(key,"[]"));for(int i=0;i<a.length();i++){String entry=a.getString(i);if(key.equals("shortcuts"))try{JSONObject item=new JSONObject(entry);if(item.optString("page").equals("Apprentissage")||item.optString("page").equals("Association")){item.put("page","Association");item.put("label","Association");entry=item.toString();}}catch(Exception ignored){}target.add(entry);}}catch(Exception ignored){}}
     private void persist(){getPreferences(MODE_PRIVATE).edit().putString("shortcuts",new org.json.JSONArray(shortcuts).toString()).putString("definitions",new org.json.JSONArray(definitions).toString()).putString("mappings",new org.json.JSONArray(mappings).toString()).putString("trips",new org.json.JSONArray(trips).toString()).apply();}
@@ -130,6 +132,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void action(String label,Runnable action){body.addView(button(label,action));}
     private void showScreen(){
         associationValueRefreshes.clear();
+        if("Association".equals(page)||"Apprentissage".equals(page)){page="Réglages";settingsState.category="associations";}
+        if("Mesures".equals(page))page="Trajet";
         dashboardGrid=null;
         if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.getParent()!=null){
             screenRoot.setBackground(ThemeUi.background(this,selectedBackground()));
@@ -151,11 +155,9 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             case "Entretien": buildObdDiagnostics();break;
             case "Historique": buildTripHistory();break;
             case "CAN logger": buildCanLogger();break;
-            case "Association": buildAssociations();break;
             case "Apprendre": if(learningScreen!=null)learningScreen.attach(body);break;
 
             case "CVBS": title("Entrée CVBS");action("Afficher la vidéo",()->startActivity(new android.content.Intent(this,CvbsActivity.class)));break;
-            case "Mesures": title("Mesures instantanées");live=text("",22);body.addView(live);break;
             case "Réglages": buildSettings();break;
         }
         refreshLive(snapshot(),System.currentTimeMillis());
@@ -215,6 +217,11 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
                 LinearLayout vehicle=settingsCard(parent,"Véhicule et DBC","Choisir la référence utilisée pour interpréter les trames CAN.");
                 vehicleDbc.settings(this,vehicle,()->showScreen());live=(TextView)vehicle.findViewWithTag(SettingsUi.STATUS_TAG);break;
             }
+            case "favorites":{
+                LinearLayout favorites=settingsCard(parent,"Signaux favoris","Découvrir, nommer et conserver les signaux réutilisables partout.");
+                FavoriteSignalsUi.render(this,vehicleDbc,favorites,this::startCanLearning,()->showScreen());break;
+            }
+            case "associations":buildAssociations(parent);break;
             case "appearance":{
                 LinearLayout appearance=settingsCard(parent,"Apparence","Thème et fond du tableau de bord. Chaque widget se configure directement depuis l’accueil.");
                 CheckBox disposition=new CheckBox(this);disposition.setText("Mode Disposition");disposition.setContentDescription("Mode Disposition");disposition.setTextColor(theme().text);disposition.setChecked(layoutEditing);appearance.addView(disposition);disposition.setOnCheckedChangeListener((control,enabled)->setLayoutEditing(enabled));
@@ -227,16 +234,22 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             }
             case "overlays":DashboardEditor.overlaySettings(this,parent,()->showScreen());break;
             case "backup":{
-                LinearLayout backup=settingsCard(parent,"Sauvegarde / restauration","Choisir les pages, les widgets et les overlays à conserver ou à restaurer.");dashboardBackup.settings(backup);
+                LinearLayout backup=settingsCard(parent,"Sauvegarde / restauration","Choisir les pages, les widgets, les overlays et les signaux favoris à conserver ou à restaurer.");dashboardBackup.settings(backup);
                 LinearLayout exports=settingsCard(parent,"Exports de données","Fichiers de référence et captures CAN, indépendants du tableau de bord.");vehicleDbc.exportSettings(this,exports);
                 settingsAction(exports,"Exporter les captures CAN en CSV",this::exportCanCsv);break;
             }
             case "sync":{
-                LinearLayout connection=settingsCard(parent,"Synchronisation","Envoyer les captures, trajets et références DBC vers votre serveur.");
-                settingsAction(connection,"Configurer le serveur HTTPS",()->configureSync());break;
+                LinearLayout connection=settingsCard(parent,"Intégration Home Assistant","Synchroniser les captures CAN, les trajets et les références DBC avec l’intégration C4 VTS de Home Assistant (HA).");
+                settingsAction(connection,"Configurer la connexion Home Assistant",()->configureSync());
+                live=SettingsUi.status(this,connection,"");
+                syncRetry=SettingsUi.action(this,connection,"Réessayer",()->{requestCaptureSync();syncRetry.setVisibility(View.GONE);});
+                settingsAction(connection,"Options avancées",this::showSyncAdvanced);
+                refreshSyncSettings();
+                break;
             }
             case "permissions":{
                 LinearLayout display=settingsCard(parent,"Autorisations","Accès Android nécessaires aux fonctions de l’autoradio.");
+                AdbStartup.settings(this,display);
                 settingsAction(display,"Choisir l’écran d’accueil par défaut",()->openHomeSettings());
                 settingsAction(display,"Luminosité · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.System.canWrite(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Réglage autorisé",Toast.LENGTH_SHORT).show();});
                 settingsAction(display,"Superposition · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.canDrawOverlays(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.canDrawOverlays(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Superposition autorisée",Toast.LENGTH_SHORT).show();});break;
@@ -293,8 +306,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     }
     private int surfaceColor(int color){return ThemeUi.alpha(color,theme()==DashboardThemes.LEGACY?210:255);}
     private android.graphics.drawable.GradientDrawable rounded(int color,int radius){android.graphics.drawable.GradientDrawable d=new android.graphics.drawable.GradientDrawable();d.setColor(surfaceColor(color));d.setCornerRadius(theme()==DashboardThemes.LEGACY?radius:theme().radius);return d;}
-    private static final String[] internalPages={"Trajet","Entretien","CAN logger","Association","Mesures","Réglages","CVBS","Historique"};
-    private static final int[] internalIcons={android.R.drawable.ic_menu_directions,android.R.drawable.ic_menu_manage,android.R.drawable.ic_menu_info_details,android.R.drawable.ic_menu_add,android.R.drawable.ic_menu_edit,android.R.drawable.ic_menu_compass,android.R.drawable.ic_menu_preferences,android.R.drawable.ic_menu_view};
+    private static final String[] internalPages={"Trajet","Entretien","CAN logger","Réglages","CVBS","Historique"};
+    private static String internalIconName(String page){switch(page){case "Trajet":return "lucide_car_front";case "Entretien":return "lucide_wrench";case "CAN logger":return "lucide_list_filter";case "Réglages":return "lucide_settings";case "CVBS":return "lucide_tv";case "Historique":return "lucide_history";default:return "";}}
     private String internalItem(String name){try{JSONObject o=new JSONObject();o.put("page",name);o.put("label",name);return o.toString();}catch(Exception e){return "";}}
     private void chooseShortcut(){new AlertDialog.Builder(this).setTitle("Ajouter un raccourci").setItems(new String[]{"Interne","Application","Activité"},(d,i)->{if(i>0){chooseApplication(i==2);return;}ArrayList<String> available=new ArrayList<>();for(String name:internalPages){boolean exists=false;for(String item:shortcuts)try{if(name.equals(new JSONObject(item).optString("page")))exists=true;}catch(Exception ignored){}if(!exists)available.add(name);}if(available.isEmpty()){Toast.makeText(this,"Tous les écrans sont déjà présents",Toast.LENGTH_SHORT).show();return;}new AlertDialog.Builder(this).setTitle("Choisir un écran").setItems(available.toArray(new String[0]),(dialog,index)->{shortcuts.add(internalItem(available.get(index)));persist();showScreen();}).setNegativeButton("Annuler",null).show();}).setNegativeButton("Annuler",null).show();}
     private View shortcutBar(){
@@ -314,10 +327,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             android.content.ComponentName cn=internal.isEmpty()?android.content.ComponentName.unflattenFromString(item.optString("component")):null;
             android.graphics.drawable.Drawable drawable=null;
             if(!internal.isEmpty()){
-                for(int i=0;i<internalPages.length;i++)if(internalPages[i].equals(internal)){
-                    String[] icons={"lucide_car_front","lucide_wrench","lucide_list_filter","lucide_radio","lucide_gauge","lucide_settings","lucide_tv","lucide_history"};
-                    int id=getResources().getIdentifier(icons[i],"drawable",getPackageName());if(id!=0)drawable=getDrawable(id);break;
-                }
+                int id=getResources().getIdentifier(internalIconName(internal),"drawable",getPackageName());if(id!=0)drawable=getDrawable(id);
             }else if(cn!=null)drawable=pm.getActivityInfo(cn,0).loadIcon(pm);
             if(drawable==null)continue;
             LinearLayout tile=new LinearLayout(this);tile.setOrientation(LinearLayout.VERTICAL);tile.setGravity(android.view.Gravity.CENTER);tile.setPadding(12,12,12,12);
@@ -358,24 +368,24 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void buildCanLogger() {
         LinearLayout bar=new LinearLayout(this);bar.setGravity(android.view.Gravity.CENTER_VERTICAL);body.addView(bar);
         final boolean hideInfo=getPreferences(MODE_PRIVATE).getBoolean("can_hide_info",true);
-        TextView heading=text("CAN · "+bus,14);heading.setSingleLine(true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
+        TextView heading=text("CAN · "+bus,14);heading.setTextSize(16);heading.setSingleLine(true);bar.addView(heading,new LinearLayout.LayoutParams(0,-2,1));
         loggerButton(bar,android.R.drawable.ic_menu_rotate,"Changer de bus",()->{bus=bus.equals("Confort")?"Chargeur CD":"Confort";pausedLog="";if(paused)snapshotCanLog();showScreen();});
-        loggerButton(bar,SimulationService.captureSession!=0?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,SimulationService.captureSession!=0?"Arrêter et envoyer la capture":"Démarrer la capture",()->{if(savingCapture||mutatingCaptures){Toast.makeText(this,"Une opération de capture est en cours",Toast.LENGTH_SHORT).show();return;}if(SimulationService.captureSession==0)SimulationService.captureSession=vehicleStore.openSession(System.currentTimeMillis());else{vehicleStore.stopSession(SimulationService.captureSession,System.currentTimeMillis());SimulationService.captureSession=0;requestCaptureSync();}showScreen();});
+        loggerButton(bar,SimulationService.captureSession!=0?android.R.drawable.ic_media_pause:android.R.drawable.ic_media_play,SimulationService.captureSession!=0?"Arrêter la capture":"Démarrer la capture",()->{if(savingCapture||mutatingCaptures){Toast.makeText(this,"Une opération de capture est en cours",Toast.LENGTH_SHORT).show();return;}if(SimulationService.captureSession==0)SimulationService.captureSession=vehicleStore.openSession(System.currentTimeMillis());else{vehicleStore.stopSession(SimulationService.captureSession,System.currentTimeMillis());SimulationService.captureSession=0;requestCaptureSync();}showScreen();});
         loggerButton(bar,paused?android.R.drawable.ic_media_play:android.R.drawable.ic_menu_view,paused?"Reprendre l’affichage":"Mettre en pause",()->{if(!paused)snapshotCanLog();paused=!paused;showScreen();});
         loggerButton(bar,android.R.drawable.ic_input_add,"Ajouter un marqueur",()->addLogMarker());
-        loggerButton(bar,android.R.drawable.ic_menu_delete,"Gérer les captures et leurs envois",()->manageCaptures());
-        loggerButton(bar,android.R.drawable.ic_menu_save,"Enregistrer et envoyer au serveur",()->saveCapture());
+        loggerButton(bar,android.R.drawable.ic_menu_delete,"Supprimer les captures locales",()->manageCaptures());
+        loggerButton(bar,android.R.drawable.ic_menu_save,"Enregistrer la capture",()->saveCapture());
 
         loggerButton(bar,android.R.drawable.ic_menu_info_details,hideInfo?"Afficher les informations":"Masquer les informations",()->{getPreferences(MODE_PRIVATE).edit().putBoolean("can_hide_info",!hideInfo).apply();showScreen();});
-        canDbcInfo=text(vehicleDbc.summary(),12);body.addView(canDbcInfo);canDbcInfo.setVisibility(hideInfo?View.GONE:View.VISIBLE);
-        captureStatus=text("",14);body.addView(captureStatus);captureStatus.setVisibility(hideInfo?View.GONE:View.VISIBLE);refreshCaptureStatus();
+        canDbcInfo=text(vehicleDbc.summary(),12);canDbcInfo.setTextSize(12);body.addView(canDbcInfo);canDbcInfo.setVisibility(hideInfo?View.GONE:View.VISIBLE);
+        captureStatus=text("",14);captureStatus.setTextSize(12);body.addView(captureStatus);captureStatus.setVisibility(hideInfo?View.GONE:View.VISIBLE);refreshCaptureStatus();
         LinearLayout searchBar=new LinearLayout(this);searchBar.setGravity(android.view.Gravity.CENTER_VERTICAL);body.addView(searchBar);
         EditText search=new EditText(this);search.setSingleLine(true);ThemeUi.styleInput(search);search.setTextSize(14);search.setHint("Rechercher : ID, octets, message ou signal DBC");search.setContentDescription("Rechercher dans les trames CAN");search.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH|android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);search.setText(canSearch);searchBar.addView(search,new LinearLayout.LayoutParams(0,-2,1));
-        Button mode=new Button(this);mode.setText(canLatest?"Dernières valeurs":"Log");mode.setContentDescription("Basculer Log / Dernières valeurs");mode.setSelected(canLatest);searchBar.addView(mode);
+        Button mode=new Button(this);mode.setText(canLatest?"Dernières valeurs":"Log");mode.setTextSize(12);mode.setContentDescription("Basculer Log / Dernières valeurs");mode.setSelected(canLatest);searchBar.addView(mode);
         mode.setOnClickListener(v->{canLatest=!canLatest;mode.setText(canLatest?"Dernières valeurs":"Log");mode.setSelected(canLatest);renderCanLog();});
         search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){canSearch=s.toString();renderCanLog();}public void afterTextChanged(android.text.Editable e){}});
         ScrollView logScroll=new ScrollView(this);logScroll.setFillViewport(true);logScroll.setBackground(rounded(theme().surface,10));
-        live=text("",14);live.setTypeface(android.graphics.Typeface.MONOSPACE);live.setTextIsSelectable(true);logScroll.addView(live);
+        live=text("",14);live.setTextSize(13);live.setTypeface(android.graphics.Typeface.MONOSPACE);live.setTextIsSelectable(true);logScroll.addView(live);
         int height=Math.max(180,getResources().getDisplayMetrics().heightPixels-300);body.addView(logScroll,new LinearLayout.LayoutParams(-1,height));
         renderCanLog();
     }
@@ -391,7 +401,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         android.content.Intent intent=new android.content.Intent(this,SimulationService.class).setAction(SimulationService.ACTION_SYNC_CAPTURES);
         if(android.os.Build.VERSION.SDK_INT>=26)startForegroundService(intent);else startService(intent);
     }
-    private void refreshCaptureStatus(){if(captureStatus!=null)captureStatus.setText((savingCapture?"Enregistrement en cours...":SimulationService.captureSyncStatus)+"\n"+vehicleStore.captureUploadStatus());}
+    private void refreshCaptureStatus(){if(captureStatus!=null)captureStatus.setText(savingCapture?"Enregistrement en cours…":"Envois Home Assistant : Réglages → Synchronisation · HA");}
     private void saveCapture() {
         if(savingCapture||mutatingCaptures)return;
         final long session=SimulationService.captureSession!=0?SimulationService.captureSession:vehicleStore.latestSession();
@@ -413,8 +423,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void manageCaptures(){
         if(savingCapture||mutatingCaptures){Toast.makeText(this,"Une opération de capture est en cours",Toast.LENGTH_SHORT).show();return;}
         new AlertDialog.Builder(this).setTitle("Captures CAN")
-            .setMessage("Tout supprimer arrête la capture, efface les trames et marqueurs et annule leurs envois en attente.\n\nAnnuler les envois conserve les données locales. Les prochains enregistrements restent envoyés automatiquement.\n\nLes copies déjà reçues par le serveur ne sont pas supprimées.")
-            .setNegativeButton("Retour",null).setNeutralButton("Annuler les envois",(d,w)->mutateCaptures(false))
+            .setMessage("Tout supprimer arrête la capture, efface les trames et marqueurs et annule leurs envois en attente.\n\nLes copies déjà reçues par Home Assistant ne sont pas supprimées. Pour gérer uniquement les envois, ouvrez Réglages → Synchronisation · HA.")
+            .setNegativeButton("Retour",null)
             .setPositiveButton("Tout supprimer",(d,w)->mutateCaptures(true)).show();
     }
     private void mutateCaptures(boolean deleteAll){
@@ -431,14 +441,15 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     }
     private void exportCanCsv(){android.content.Intent export=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(android.content.Intent.EXTRA_TITLE,"capture-can.csv");startActivityForResult(export,701);}
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(dashboardBackup!=null&&dashboardBackup.result(request,result,data))return;if(request==702&&result==RESULT_OK&&data!=null&&data.getData()!=null){vehicleDbc.export(this,data.getData());return;}if(request==701&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Destination indisponible");vehicleStore.writeCsv(out);Toast.makeText(this,"Capture exportée",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show();}}}
-    private static final String[] ASSOCIATION_ACTIONS=VehicleMeasurements.append(new String[]{"Volume +","Volume -","SET","SET Volume","SET Luminosité","Parking · afficher","Parking · cacher","SET Parking avant gauche","SET Parking avant centre","SET Parking avant droite","SET Parking arrière gauche","SET Parking arrière centre","SET Parking arrière droite","Brightness +","Brightness -","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action","SET Parking affichage"},VehicleMeasurements.ACTIONS);
-    private static final String[] ASSOCIATION_LABELS=VehicleMeasurements.append(new String[]{"VOL +","VOL −","SET · marqueur","SET Volume · affichage uniquement (%)","SET Luminosité · valeur décodée (%)","Parking · afficher","Parking · cacher","SET Parking avant gauche (barres)","SET Parking avant centre (barres)","SET Parking avant droite (barres)","SET Parking arrière gauche (barres)","SET Parking arrière centre (barres)","SET Parking arrière droite (barres)","Luminosité +","Luminosité −","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action","SET Parking affichage"},VehicleMeasurements.LABELS);
+    // Display sources belong to widgets/overlays; legacy targets remain executable.
+    private static final String[] ASSOCIATION_ACTIONS={"Brightness +","Brightness -","SET Luminosité","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action"};
+    private static final String[] ASSOCIATION_LABELS={"Luminosité +","Luminosité −","SET Luminosité · valeur décodée (%)","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action"};
     private void searchDbcAssociation(){
         DbcSignalPicker.show(this,vehicleDbc,(catalogue,selected,function)->{
-            if(function){List<SixInputAssociation.Input> inputs=new ArrayList<>();for(DbcSignalPicker.Input input:selected)inputs.add(new SixInputAssociation.Input(input.bus,input.signal.key));SixInputAssociation rule=new SixInputAssociation(catalogue.fingerprint,inputs,"0","1",SignalAssociation.SET_VOLUME);SixInputAssociationEditor.show(this,vehicleDbc,"GROUP · "+java.util.UUID.randomUUID(),selected.size()+" entrée(s) · zéro / sinon",rule,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
+            if(function){List<SixInputAssociation.Input> inputs=new ArrayList<>();for(DbcSignalPicker.Input input:selected)inputs.add(new SixInputAssociation.Input(input.bus,input.signal.key));SixInputAssociation rule=new SixInputAssociation(catalogue.fingerprint,inputs,"0","1",SignalAssociation.SET_BRIGHTNESS);SixInputAssociationEditor.show(this,vehicleDbc,"GROUP · "+java.util.UUID.randomUUID(),selected.size()+" entrée(s) · zéro / sinon",rule,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
             DbcSignalPicker.Input input=selected.get(0);String bus=input.bus;DbcCatalogue.SignalInfo signal=input.signal;
             String key="SIGNAL · "+catalogue.fingerprint+" · "+bus+" · "+signal.key+" · rule:"+java.util.UUID.randomUUID();
-            EditText name=new EditText(this);name.setSingleLine(true);name.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);name.setText(getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,signal.name));name.selectAll();
+            EditText name=new EditText(this);name.setSingleLine(true);name.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);name.setText(FavoriteSignals.name(this,catalogue.fingerprint,bus,signal.key,signal.name));name.selectAll();
             AlertDialog dialog=new AlertDialog.Builder(this).setTitle("Nommer l’association").setMessage(signal.idLabel()+" · "+signal.message+" > "+signal.name).setView(name).setPositiveButton("Configurer",null).setNegativeButton("Annuler",null).create();
             dialog.setOnShowListener(d->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError("Indiquez un nom");return;}dialog.dismiss();AssociationEditor.show(this,key,label,catalogue,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->vehicleDbc.catalogue()!=null&&vehicleDbc.catalogue().fingerprint.equals(catalogue.fingerprint),()->showScreen(),()->{});}));dialog.show();
         });
@@ -447,13 +458,13 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void startCanLearning(){
         if(vehicleDbc.catalogue()==null){Toast.makeText(this,"Attendez le chargement de la DBC",Toast.LENGTH_SHORT).show();return;}
         closeSignalLearning();
-        learningScreen=new SignalLearningScreen(this,vehicleDbc,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->returnFromLearning());
+        learningScreen=new SignalLearningScreen(this,vehicleDbc,()->returnFromLearning());
         page="Apprendre";showScreen();
     }
-    private void returnFromLearning(){closeSignalLearning();page="Association";showScreen();}
+    private void returnFromLearning(){closeSignalLearning();settingsState.category="favorites";page="Réglages";showScreen();}
     @Override public void onBackPressed(){if(page.equals("Apprendre"))returnFromLearning();else super.onBackPressed();}
     private TextView associationText(String value,int size,int color){TextView text=new TextView(this);text.setText(value);text.setTextSize(size);text.setTextColor(color);text.setPadding(0,4,0,6);return text;}
-    private LinearLayout associationCard(String heading){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(18,12,18,14);card.setBackground(rounded(theme().surface,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(4,6,4,8);body.addView(card,lp);if(!heading.isEmpty())card.addView(associationText(heading,18,theme().accent));return card;}
+    private LinearLayout associationCard(LinearLayout parent,String heading){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(18,12,18,14);card.setBackground(rounded(theme().surface,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(4,6,4,8);parent.addView(card,lp);if(!heading.isEmpty())card.addView(associationText(heading,18,theme().accent));return card;}
     private Button associationButton(String label,Runnable task){Button button=button(label,task);button.setTextSize(15);button.setAllCaps(false);button.setTextColor(theme().text);button.setBackground(rounded(theme().raised,10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,4,10,4);button.setLayoutParams(lp);button.setPadding(16,8,16,8);return button;}
     private String associationDescription(String key){
         if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));return function==null?"Fonction invalide":SixInputAssociationEditor.describe(function,vehicleDbc.catalogue());}
@@ -471,22 +482,21 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         ImageButton button=new ImageButton(this);button.setImageResource(getResources().getIdentifier(icon,"drawable",getPackageName()));button.setScaleType(ImageView.ScaleType.CENTER_INSIDE);button.setPadding(padding,padding,padding,padding);button.setImageAlpha(230);button.setColorFilter(destructive?Color.rgb(232,155,148):theme().accent);button.setBackground(rounded(theme().raised,10));button.setContentDescription(description);if(android.os.Build.VERSION.SDK_INT>=26)button.setTooltipText(description);
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(size,size);lp.setMargins(6,0,0,0);row.addView(button,lp);button.setOnClickListener(v->action.run());
     }
-    private void buildAssociations(){
-        LinearLayout header=new LinearLayout(this);header.setGravity(android.view.Gravity.CENTER_VERTICAL);header.setPadding(8,0,8,4);body.addView(header);
+    private void buildAssociations(LinearLayout parent){
+        LinearLayout header=new LinearLayout(this);header.setGravity(android.view.Gravity.CENTER_VERTICAL);header.setPadding(8,0,8,4);parent.addView(header);
         header.addView(associationText("Association",25,theme().text),new LinearLayout.LayoutParams(0,-2,1));
-        header.addView(associationButton("＋ Rechercher",()->searchDbcAssociation()));
-        header.addView(associationButton("＋ Apprendre",()->startCanLearning()));
+        header.addView(associationButton("＋ Association",()->searchDbcAssociation()));
         android.content.SharedPreferences prefs=getSharedPreferences("rt3_associations",MODE_PRIVATE);
         Map<String,?> all=prefs.getAll();
         ArrayList<String> keys=new ArrayList<>(all.keySet());keys.removeAll(DashboardConfig.migrated(this));Collections.sort(keys);
-        if(keys.isEmpty()){LinearLayout empty=associationCard("Commandes et automatismes");empty.addView(associationText("Aucune commande configurée. Les signaux d’affichage se choisissent dans chaque widget ou dans Réglages → Overlay.",16,theme().muted));}
-        if(!DashboardConfig.migrated(this).isEmpty())body.addView(associationText("Les associations d’affichage simples ont été transférées dans les widgets et overlays. Leurs originaux sont conservés en archive ; les filtres et fonctions restent ici.",14,theme().muted));
+        if(keys.isEmpty()){LinearLayout empty=associationCard(parent,"Commandes et automatismes");empty.addView(associationText("Aucune commande configurée. Les signaux d’affichage se choisissent dans chaque widget ou dans Réglages → Overlay.",16,theme().muted));}
+        if(!DashboardConfig.migrated(this).isEmpty())parent.addView(associationText("Les associations d’affichage simples ont été transférées dans les widgets et overlays. Leurs originaux sont conservés en archive ; les filtres et fonctions restent ici.",14,theme().muted));
         for(String key:keys){
             String label=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");
             SixInputAssociation function=key.startsWith("GROUP · ")?SixInputAssociation.parse(prefs.getString(key,"")):null;
             SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":"\nFiltre : "+rule.filter.description()),target=function==null?rule.action:function.action;
             LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(rounded(theme().surface,12));
-            LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(4,4,4,4);body.addView(card,rowParams);
+            LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(4,4,4,4);parent.addView(card,rowParams);
             LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(10,4,8,4);card.addView(row,new LinearLayout.LayoutParams(-1,-2));
             boolean expanded=expandedAssociations.contains(key);
             TextView name=associationCell((expanded?"▾ ":"▸ ")+label,16,theme().text);name.setContentDescription((expanded?"Replier « ":"Déplier « ")+label+" »");
@@ -511,22 +521,32 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void configureSync(){
         SyncSettings.show(this);
     }
+    private void refreshSyncSettings(){
+        live.setText(SimulationService.captureSyncStatus+"\n"+vehicleStore.captureUploadStatus()+"\n"+DbcUploadSync.status+"\nNouvelle tentative automatique toutes les 30 secondes.");
+        if(syncRetry!=null)syncRetry.setVisibility(SimulationService.syncNeedsRetry?View.VISIBLE:View.GONE);
+    }
+    private void showSyncAdvanced(){
+        new AlertDialog.Builder(this).setTitle("Synchronisation HA · options avancées")
+            .setItems(new String[]{"Annuler les envois CAN en attente"},(dialog,index)->
+                new AlertDialog.Builder(this).setTitle("Annuler les envois CAN ?")
+                    .setMessage("Les captures locales sont conservées. Ce n’est pas une pause : les prochains enregistrements restent envoyés automatiquement. Les copies déjà reçues par Home Assistant ne sont pas supprimées.")
+                    .setNegativeButton("Retour",null).setPositiveButton("Annuler les envois",(d,w)->mutateCaptures(false)).show())
+            .setNegativeButton("Fermer",null).show();
+    }
     private interface OnInput {void accept(String value);}
     private void input(String hint,OnInput done){EditText field=new EditText(this);field.setSingleLine(true);field.setHint(hint);new AlertDialog.Builder(this).setTitle(hint).setView(field).setNegativeButton("Annuler",null).setPositiveButton("Ajouter",(d,w)->{String x=field.getText().toString().trim();if(!x.isEmpty())done.accept(x);}).show();}
     private static String measurement(JSONObject state,String key,String format,String unit){
         double value=state.optDouble(key,Double.NaN);return Double.isNaN(value)?"—":String.format(Locale.FRANCE,format,value)+" "+unit;
     }
     private void refreshLive(JSONObject s,long now){if(dashboardGrid!=null&&"Trajet".equals(page))dashboardGrid.update();if(live==null)return;
-        String measures="Vitesse : "+measurement(s,"speed","%.0f","km/h")+"\nRégime : "+measurement(s,"rpm","%.0f","tr/min")+"\nTempérature moteur : "+measurement(s,"temp","%.0f","°C")+"\nConsommation : "+measurement(s,"fuel","%.1f","L/100 km");
         String climate=measurement(s,"climate","%.1f","°C");
         switch(page){case "Trajet":
         live.setText(tripStart==0?"En attente":"● En cours");long elapsed=tripStart==0?0:(now-tripStart)/1000;tripDuration.setText(String.format(Locale.FRANCE,"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60));tripDistance.setText(tripStart==0?"—":String.format(Locale.FRANCE,"%.2f km",distance));tripClimate.setText(climate);speedGauge.invalidate();rpmGauge.invalidate();tempGauge.invalidate();consumptionGauge.invalidate();break;
         case "Entretien":live.setText(!s.has("fault")?"Défaut moteur : indisponible\nAssociez un signal DBC":s.optBoolean("fault")?"Défaut moteur signalé\nCode diagnostic non lu":"Aucun défaut moteur signalé\nCode diagnostic non lu");break;
         case "CAN logger":refreshCaptureStatus();if(!paused)renderCanLog();break;
-        case "Mesures":live.setText(measures+"\nClimatisation : "+climate+"");break;
-        case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("can".equals(settingsState.category))live.setText(SimulationService.canBridge==null?"CAN : arrêté":SimulationService.canBridge.summary());break;}
+        case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("sync".equals(settingsState.category))refreshSyncSettings();else if("can".equals(settingsState.category))live.setText(SimulationService.canBridge==null?"CAN : arrêté":SimulationService.canBridge.summary());break;}
     }
-    @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Association";refreshLearningOnResume=true;}super.onStop();}
+    @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Réglages";settingsState.category="favorites";refreshLearningOnResume=true;}super.onStop();}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,"Apprentissage annulé en quittant l’écran",Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null)settingsPanel.save(out);else settingsState.save(out);}
     @Override public void onDestroy() { if(updater!=null)updater.close(); closeSignalLearning(); handler.removeCallbacks(tick);if(vehicleDbc!=null)vehicleDbc.close(this); super.onDestroy(); }

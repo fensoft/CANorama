@@ -4,6 +4,7 @@ import java.util.*;
 
 /** Platform-independent dashboard catalogue, placement and signal conversion. */
 final class DashboardLayout {
+    static final int MIN_PRECISION=-6,MAX_PRECISION=6;
     static final int COLUMNS=8,ROWS=5,MAX_PAGES=16;
     static final int MAX_WIDGETS=MAX_PAGES*COLUMNS*ROWS;static final String HOME_PAGE="home";
     static final class Type {
@@ -48,7 +49,19 @@ final class DashboardLayout {
         t("settings","Raccourci Réglages","Raccourcis","shortcut","Réglages","",0,1,2,1),
         t("camera","Raccourci Caméra","Raccourcis","shortcut","CVBS","",0,1,2,1),
         t("trips","Raccourci Historique","Raccourcis","shortcut","Historique","",0,1,2,1),
-        t("alarm","Alerte à seuil","Alertes","condition","","",0,100,3,1)
+        t("alarm","Alerte à seuil","Alertes","condition","","",0,100,3,1),
+        t("openings","Voiture et ouvrants","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("exteriorLights","Éclairage extérieur","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("seatbelts","Alertes ceintures","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("cruiseControl","Régulateur / limiteur","C4 I · Conduite","vehicle_panel","","km/h",0,254,3,2),
+        t("tyres","Pression des pneus","C4 I · Conduite","vehicle_panel","","bar",0,6.2,3,3),
+        t("maintenance","Échéance d’entretien","C4 I · Conduite","vehicle_panel","","",0,140000,3,2),
+        t("fuelRange","Réservoir et autonomie","C4 I · Conduite","vehicle_panel","","",0,100,3,2),
+        t("gearbox","Rapport et mode de boîte","C4 I · Conduite","vehicle_panel","","",0,15,2,2),
+        t("engineTemperatures","Températures eau / huile","C4 I · Moteur et clim","vehicle_panel","","°C",-40,150,4,3),
+        t("ecuVoltage","Tension calculateur frein","C4 I · Moteur et clim","vehicle_panel","","V",7,18.5,3,2),
+        t("dualClimate","Climatisation bi-zone","C4 I · Moteur et clim","vehicle_panel","","",0,35,4,3),
+        t("acDiagnostics","Diagnostic climatisation","C4 I · Moteur et clim","vehicle_panel","","",0,4000,4,2)
     };
     static final String[] OVERLAYS={"radar","volume","brightness","digital","dial","arc","segments","bar","vertical","history","led","condition","minmax","alarm","speed","rpm","temp","fuel","averageFuel","climate","fault","ignition","reverse","clock","date","duration","distance","litres","tripAverage","connection","comfort","cd"};
     static Type type(String id){for(Type t:TYPES)if(t.id.equals(id))return t;return TYPES[0];}
@@ -67,15 +80,15 @@ final class DashboardLayout {
     static final class Item {
         String id=UUID.randomUUID().toString(),type,title,unit,renderer,onText="Actif",offText="Inactif",trigger="always",position="top_right";
         String page=HOME_PAGE;
-        int x,y,w,h,decimals=1,color=0,seconds=3,size=100;double min,max,threshold=0;boolean enabled=true;
+        int x,y,w,h,doors=5,decimals=1,color=0,seconds=3,size=100;double min,max,threshold=0;boolean enabled=true,autoPrecision;
         Source source;final Map<String,Source> inputs=new LinkedHashMap<>();
-        Item copy(){Item c=new Item();c.id=id;c.page=page;c.type=type;c.title=title;c.unit=unit;c.renderer=renderer;c.onText=onText;c.offText=offText;c.trigger=trigger;c.position=position;c.x=x;c.y=y;c.w=w;c.h=h;c.decimals=decimals;c.color=color;c.seconds=seconds;c.size=size;c.min=min;c.max=max;c.threshold=threshold;c.enabled=enabled;c.source=source.copy();for(Map.Entry<String,Source> e:inputs.entrySet())c.inputs.put(e.getKey(),e.getValue().copy());return c;}
+        Item copy(){Item c=new Item();c.id=id;c.page=page;c.type=type;c.title=title;c.unit=unit;c.renderer=renderer;c.onText=onText;c.offText=offText;c.trigger=trigger;c.position=position;c.doors=doors;c.x=x;c.y=y;c.w=w;c.h=h;c.decimals=decimals;c.autoPrecision=autoPrecision;c.color=color;c.seconds=seconds;c.size=size;c.min=min;c.max=max;c.threshold=threshold;c.enabled=enabled;c.source=source.copy();for(Map.Entry<String,Source> e:inputs.entrySet())c.inputs.put(e.getKey(),e.getValue().copy());return c;}
     }
     static Item create(String id){Type t=type(id);Item i=new Item();i.type=t.id;i.renderer=t.renderer;i.title=t.name;i.unit="auto";i.source=new Source(t.key);i.min=t.min;i.max=t.max;i.w=t.w;i.h=t.h;
         if(id.equals("volume")||id.equals("brightness"))i.trigger="change";
         if(id.equals("radar"))i.trigger="reverse";
         if(id.equals("alarm")){i.trigger="above";i.threshold=90;i.onText="ALERTE";i.offText="Normal";}
-        return i;
+        C4Widgets.configure(i);return i;
     }
     static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
     static String unit(Item item,String fingerprint,String dbcUnit){
@@ -95,6 +108,6 @@ final class DashboardLayout {
         return true;
     }
     static boolean place(List<Item> items,Item i){for(int y=0;y<ROWS;y++)for(int x=0;x<COLUMNS;x++)if(fits(items,i.id,i.page,x,y,i.w,i.h)){i.x=x;i.y=y;return true;}return false;}
-    static String format(double value,int decimals){return finite(value)?String.format(Locale.FRANCE,"%."+Math.max(0,Math.min(3,decimals))+"f",value):"—";}
+    static String format(double value,int precision){return finite(value)?java.math.BigDecimal.valueOf(value).setScale(Math.max(MIN_PRECISION,Math.min(18,precision)),java.math.RoundingMode.HALF_UP).toPlainString().replace('.',','):"—";}
     private DashboardLayout(){}
 }

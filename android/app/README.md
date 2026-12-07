@@ -1,5 +1,33 @@
 # CANorama Android
 
+## ADB au démarrage
+
+Dans **Réglages → Autorisations**, **ADB on au démarrage** réactive le débogage
+au démarrage Android et à l’ouverture de CANorama. L’option est désactivée par
+défaut. La décocher supprime uniquement la réactivation automatique : une session
+ADB déjà ouverte n’est pas coupée. L’application ne change ni le rôle USB, ni le
+port TCP, ni l’authentification ADB du firmware.
+
+Une configuration initiale est nécessaire après installation : déclarée par
+l’APK, la permission système doit être accordée depuis une connexion ADB déjà
+autorisée (ou root selon le firmware) :
+
+```text
+adb -s <appareil> shell pm grant com.fensoft.c4 android.permission.WRITE_SECURE_SETTINGS
+```
+
+Cette autorisation survit normalement aux redémarrages et mises à jour conservant
+les données, pas à une désinstallation. Sans elle, l’activation est refusée avec
+un message explicite. L’application ne s’accorde pas elle-même les droits root.
+Sur le K706 examiné, le port réseau persistant est déjà configuré sur 9876 ; le
+réglage restaure `adb_enabled`, il ne configure pas à lui seul un nouveau serveur
+ADB réseau. Un firmware qui écrase le réglage après `BOOT_COMPLETED` ou un port
+USB exclusivement hôte peut nécessiter une configuration propre au poste.
+
+Tests émulateur : `tests/run-adb-startup-tests.ps1` (permission absente/accordée,
+récepteur de démarrage, lancement de l’activité, commutateur et conservation du
+choix, sans couper ADB). Un redémarrage physique complet reste à valider.
+
 Application Android native de tableau de bord et d'associations de signaux CAN.
 Android 6 minimum déclaré ; version expérimentale 0.1. Voir le
 [bilan de préparation](RELEASE_0.1_REVIEW.md) pour les données manipulées, les
@@ -177,13 +205,40 @@ son détourage et sa rotation sont préparés une fois, puis sa réduction est
 recalculée seulement lorsque la taille du radar change. Le dessin final se fait
 pixel pour pixel, sans nouvelle interpolation à chaque rafraîchissement.
 
-## Associations de signaux DBC par cinq appuis
+## Signaux favoris et associations DBC
 
-Dans **Association**, les boutons **＋ Rechercher** et **＋ Apprendre** sont en haut
-à droite. Les anciens raccourcis Apprentissage sont migrés automatiquement.
-**Rechercher** permet de choisir directement un signal dans la DBC active,
-par identifiant, message ou nom, avec sélection du bus. Après le nom du bouton,
-l'éditeur permet de choisir filtre et cible, sans cinq appuis préalables.
+**Réglages → Signaux favoris** centralise les signaux réutilisables :
+**Apprendre · exactement 5 réceptions** conserve la détection par cinq appuis ;
+**Ajouter depuis la DBC** permet de rechercher par identifiant, message ou nom,
+avec choix du bus. Chaque favori reçoit un nom personnalisé et peut être renommé
+ou retiré en touchant sa ligne. Sa valeur courante est affichée si disponible.
+Retirer un favori ne supprime aucune association ni aucun widget existant.
+L'identité inclut la DBC, le bus et le signal, jamais sa dernière valeur reçue.
+Les favoris d'une autre DBC sont conservés et signalés comme indisponibles.
+
+Dans **Réglages → Association**, **＋ Association** ouvre la sélection des favoris.
+Association n'est plus une destination du menu principal. Ses anciens liens
+ouvrent cette rubrique des réglages ; les commandes existantes sont conservées.
+La page Mesures instantanées est retirée, ainsi que ses anciens raccourcis.
+Les mesures restent disponibles dans les widgets. L'analyseur CAN utilise une
+police plus compacte (13 sp pour les trames), sans modifier son décodage.
+Les anciens boutons **Rechercher** et **Apprendre** sont déplacés dans les réglages.
+Le sélecteur commun aux associations, widgets, entrées composites et overlays
+présente à droite du bus le sélecteur **Tous / Récents / Favoris**, réglé sur
+**Favoris** par défaut, même sans réception CAN. **Tous** affiche toute la DBC ;
+**Récents** affiche les signaux reçus dans la session CAN en cours sur le bus choisi.
+La recherche et la sélection sont conservées en changeant de filtre ou de bus.
+Les noms personnalisés sont aussi recherchables.
+Le bouton de source ouvre directement la DBC, sans menu intermédiaire. Le bouton
+**Aucune** en bas permet de retirer la source sans sélectionner de signal.
+Le choix retourne directement à l'éditeur du widget / overlay ; l'onglet **Valeurs**
+regroupe la précision, l'unité et les conversions (facteur, décalage et min/max du signal).
+Ces réglages font partie du brouillon et sont
+validés lors de l'enregistrement du widget, pas dans une autre fenêtre.
+Les anciens raccourcis
+véhicule/radar et la reprise d'association ne sont plus proposés comme sources.
+Les sources déjà enregistrées continuent de fonctionner et restent configurables.
+Après le nom de l'association, l'éditeur permet de choisir filtre et cible.
 La liste utilise des **cases à cocher**, conservées entre recherches et changements
 de bus. Cocher un signal permet de créer une association simple ; cocher un ou plusieurs signaux
 permet de créer une **fonction toutes les entrées à zéro**, sans limite à six.
@@ -198,7 +253,7 @@ strictement en affichage uniquement. Les fonctions se déplient, se modifient
 signaux, recréer une fonction avec la sélection souhaitée.
 Chaque ajout est indépendant : plusieurs associations peuvent utiliser le même
 signal avec des filtres différents (par exemple afficher sur 1 et cacher sur 0).
-Le bouton **Apprendre** conserve le parcours par observation.
+Le bouton **Apprendre** dans les favoris conserve le parcours par observation.
 Il ouvre un écran dédié à la DBC, au décodage et à l'observation, sans demander de
 nom. L'écran principal garde uniquement les associations enregistrées.
 Chaque association occupe une ligne compacte (nom et cible), avec les icônes
@@ -208,8 +263,8 @@ la replie. Plusieurs associations peuvent rester ouvertes. La suppression
 conserve sa confirmation et les icônes restent indépendantes du dépliage.
 Presser cinq fois le bouton à reconnaître : les candidats sont analysés et
 actualisés **automatiquement toutes les deux secondes**. Rechercher et cocher
-les signaux à garder, toucher **Importer (N)**, puis nommer et choisir la cible
-de chaque signal : **VOL +**, **VOL −**, **SET**, etc. Le bouton **DBC et décodage**
+les signaux à garder, toucher **Ajouter aux favoris (N)**, puis nommer chaque signal.
+Aucune action n'est créée et aucune cible n'est demandée à ce stade. Le bouton **DBC et décodage**
 ouvre les détails complets. L'ancien **SET · marqueur simulé** reste compatible ;
 les nouvelles fonctions **SET Volume** et **SET Luminosité** transmettent la valeur
 décodée au réglage choisi.
@@ -271,8 +326,9 @@ appuis détectés : des valeurs périodiques ou constantes peuvent aussi être c
 Le comptage reste cumulatif pendant la session ; l'analyse périodique ne le remet
 pas à zéro. Les coches et la recherche restent stables. Un signal coché conserve
 son instantané même si une sixième réception le retire des candidats courants.
-Importer arrête l'observation. Chaque association est enregistrée seulement après
-validation de sa cible ; une annulation conserve les autres sélections non importées.
+Ajouter aux favoris arrête l'observation. Chaque favori est enregistré après
+validation de son nom ; une annulation conserve les autres sélections non importées.
+Plusieurs valeurs sélectionnées d'un même signal sur le même bus ne créent qu'un favori.
 L'association mémorise le bus, la référence DBC, le signal, le filtre et sa cible.
 Une ancienne association garde son déclenchement par valeur brute exacte tant
 qu'elle n'est pas reconfigurée ; les nouvelles règles suivent les valeurs décodées
@@ -439,9 +495,15 @@ liaison et bus CAN, alertes et raccourcis logger/réglages/caméra/historique.
 Chaque instance possède son titre, son unité, son style, sa couleur, son échelle,
 ses décimales et son seuil. Min/max et historique sont propres à la vue courante.
 
-L’éditeur de widget dispose d’un **aperçu en direct** et de trois onglets :
-**Données** (titre, source, unité), **Apparence** (présentation, palette de couleurs,
-échelle et textes selon le type), **Disposition** (taille et grille interactive).
+L’éditeur de widget dispose d’un **aperçu en direct** et de quatre onglets :
+**Signaux** (choix des sources), **Valeurs** (précision, unité et conversions),
+**Apparence** (présentation, couleurs, échelle de jauge et textes), **Disposition**
+(page, taille et grille interactive). Le titre et l'activation restent dans l'en-tête.
+Dans Disposition, les sections suivent l'ordre **Tailles prédéfinies**, **Taille du
+widget** (largeur/hauteur personnalisées), **Page du widget**, puis **Emplacement
+sur la grille**. Les presets 1×1, 2×1, 2×2, 4×2, 2×3 et 8×5 ne modifient que les
+dimensions ; la page et la position restent inchangées. Le preset correspondant
+aux dimensions actuelles est surligné, sans empêcher les dimensions intermédiaires.
 En paysage, l’aperçu reste à gauche ; en portrait, il est placé au-dessus des
 réglages et s’efface lorsque le clavier prend de la place. **Position précise**
 affiche les coordonnées numériques si nécessaire. **Annuler**, **Enregistrer**
@@ -474,9 +536,10 @@ L’ajout utilise un **catalogue de cartes avec miniatures** et une recherche sa
 distinction d’accents. Radar, volume et luminosité restent présentés en tête.
 Le catalogue des widgets utilise la même présentation. L’éditeur d’overlay reprend
 l’aperçu en direct et le pied de fenêtre fixe des widgets, avec les onglets
-**Données**, **Apparence**, **Affichage**. Ce dernier regroupe le déclencheur, la
-durée si nécessaire, le seuil, les neuf ancrages sélectionnables et un curseur de
-taille 50–200 %. La source avancée du déclencheur est repliée par défaut. Les champs
+**Signaux**, **Valeurs**, **Apparence**, **Disposition**, **Déclenchement**.
+Disposition regroupe les neuf ancrages et la taille 50–200 %. Déclenchement regroupe
+la condition, sa durée, le seuil et sa source optionnelle ; la conversion de cette
+source se règle dans Valeurs. Les champs
 inutiles au déclencheur choisi sont masqués sans effacer leur configuration.
 Aucune fenêtre flottante n’est créée par le catalogue ou par l’aperçu de l’éditeur,
 et **Annuler** ne modifie pas les overlays enregistrés.
@@ -548,7 +611,13 @@ indisponibles : elles ne sont jamais réassociées par une simple ressemblance d
 
 ### Profils prêts à restaurer
 
-**Profils C4 I** propose les quatre fichiers également disponibles dans
+**Profils C4 I** ouvre directement l’aperçu d’un profil complet : sa restauration
+remplace les pages actuelles par quatre pages de même niveau, nommées **Conduite**,
+**Économie**, **Diagnostic** et **Confort et stationnement**. Aucun sous-menu de
+profils ni sous-page n’est créé ; la page Conduite est sélectionnée. L’état
+précédent reste disponible dans **Annuler la dernière restauration**.
+
+Les quatre fichiers sources restent également disponibles dans
 [assets/dashboard-presets/](assets/dashboard-presets/) :
 
 | Profil | Widgets | Overlays | Contenu principal |
@@ -558,7 +627,8 @@ indisponibles : elles ne sont jamais réassociées par une simple ressemblance d
 | [Diagnostic](assets/dashboard-presets/c4-i-diagnostic.json) | 14 | 4 | Historiques moteur/huile, tension du calculateur frein, voyants et alerte thermique |
 | [Confort et stationnement](assets/dashboard-presets/c4-i-confort.json) | 10 | 3 | Grand radar, températures extérieure/habitacle, volume et luminosité |
 
-Chaque profil inclut les overlays radar, volume et luminosité. La référence est
+Le profil complet inclut les 51 widgets et une seule copie des overlays radar,
+volume et luminosité, ainsi que l’alerte thermique du diagnostic. La référence est
 **Citroën C4 I, B5/c4, AEE2004.full, bus LS.CONF**, issue de PSA-RE embarqué à la
 révision `67f7581e7622410efdbb29c7eda3b86982b9b450`. Ce n’est pas B5/picasso.
 Empreinte de la DBC générée :
@@ -608,7 +678,7 @@ Vérifications reproductibles :
 Ces contrôles sont logiciels et sur émulateur ; aucun essai sur véhicule n’est inclus.
 # Appairage HA sans copie de token
 
-Dans **Réglages → Synchronisation → Configurer le serveur HTTPS**, renseigner
+Dans **Réglages → Synchronisation · HA → Configurer la connexion Home Assistant**, renseigner
 le serveur et le nom de l’appareil, puis **Générer un token et demander l’accès**.
 Garder la fenêtre ouverte et accepter la demande dans l’application C4 de HA.
 Le token est généré avec SecureRandom et n’est enregistré sur Android qu’après
@@ -616,6 +686,15 @@ confirmation de l’acceptation. Le compte HA accepté reste sur disque ; seules
 les dix dernières demandes sont en RAM (expiration après dix minutes).
 La configuration manuelle par token existant reste disponible. Cette fonction
 nécessite le backend 0.6.0 et un redémarrage HA après installation de son relais.
+
+Le menu **Synchronisation · HA** regroupe la connexion à l’intégration C4 VTS de
+Home Assistant et l’état des envois CAN et DBC. **Réessayer** apparaît seulement
+après une tentative laissant des envois en échec ; il disparaît pendant la nouvelle
+tentative et après réussite. Les reprises automatiques restent actives toutes les
+30 secondes. **Options avancées** contient l’annulation des envois CAN en attente.
+L’annulation conserve les captures locales ; les prochains
+enregistrements restent envoyés automatiquement. Le logger conserve les actions
+de capture et de suppression locale, sans réglages d’envoi HA.
 
 ### Pages du dashboard
 
@@ -661,7 +740,10 @@ libérée en fin de transition, lors d’un nouveau geste, d’un changement de 
 ou de la fermeture de l’écran. La désactivation des animations Android est respectée.
 ### Unités automatiques et lisibilité
 
-Les nouveaux widgets et overlays utilisent **auto** dans le champ Unité. Avec une
+Dans Valeurs, la case **Unité automatique (DBC)** remplace le texte auto : cochée,
+elle masque le champ manuel ; décochée, elle permet de personnaliser l'unité.
+Le texte personnalisé est conservé quand on coche/décoche dans le brouillon.
+Les nouveaux widgets et overlays utilisent ce mode automatique. Avec une
 source DBC, l’unité vient du signal exact de la DBC sélectionnée ; une référence
 DBC différente ou un signal sans unité n’affiche aucune unité. Les mesures internes
 reprennent leur unité native. Une unité saisie manuellement reste prioritaire ;
@@ -677,8 +759,8 @@ restauration de fichier, profils C4 I et annulation. Les liens doublons dans
 Apparence et Overlay ont été retirés. Les exports DBC et CSV CAN sont également
 rangés dans cette catégorie, sous **Exports de données**, au lieu du véhicule/logger.
 
-À l’export et à la restauration, choisissez **Pages et widgets**, **Overlays**, ou
-les deux. Un fichier partiel indique ses sections ; une section absente ne peut
+À l’export et à la restauration, choisissez **Pages et widgets**, **Overlays** et/ou
+**Signaux favoris**, y compris les favoris seuls. Un fichier partiel indique ses sections ; une section absente ne peut
 pas être cochée à l’import et ne supprime jamais les données actuelles.
 Lorsqu’on restaure les pages, un choix explicite est requis :
 
@@ -695,6 +777,127 @@ avant écriture ; aucun ajout partiel en cas de dépassement. L’annulation con
 un état complet précédent et le commit reste atomique. Les overlays existants ne
 sont pas réinitialisés lors d’un ajout ou d’une restauration des seules pages.
 Les fichiers version 1/2 sans sélection explicite restent compatibles (deux sections).
-Le marqueur optionnel `sections` dans les nouveaux exports version 2 identifie
-`pages` et/ou `overlays`. La DBC elle-même et les captures CSV restent des exports
+Les nouveaux exports version 3 ajoutent `favorites` dans `sections` et le tableau
+`favoriteSignals` (champs `dbc`, `bus`, `signal`, `name`, 2048 entrées maximum).
+Le choix **Fusionner les favoris** est indépendant du mode des pages : les noms
+locaux sont prioritaires en cas de doublon. Sans fusion, la liste est remplacée,
+y compris par une liste vide. Une ancienne sauvegarde ou un profil C4 sans favoris
+ne touche jamais aux favoris locaux. L'annulation restaure aussi les favoris.
+Les anciens marqueurs `pages` et `overlays` restent compatibles.
+La DBC elle-même et les captures CSV restent des exports
 séparés, pas des données modifiées par la restauration JSON du dashboard.
+
+### Sauvegardes cloud (serveur Home Assistant)
+
+Après le choix Pages et widgets / Overlays / Signaux favoris, **Sauvegarder** propose **Fichier local**,
+**Cloud** ou **Cloud et fichier local**. Le cloud utilise le serveur HTTPS, le token
+accepté et l’identifiant d’appareil de **Réglages → Synchronisation**. Chaque
+sauvegarde est nommée et horodatée. Le document ne contient pas les identifiants
+ou jetons de connexion.
+
+**Restaurer → Cloud** affiche les sauvegardes de cet appareil. Le téléchargement
+vérifie l’identité, l’empreinte SHA-256 et le document avant de proposer le même
+aperçu que pour un fichier : sections à restaurer puis **Tout remplacer** ou
+**Ajouter aux pages existantes**. Il n’applique rien sans confirmation et requiert
+le mode Disposition. L’annulation de la dernière restauration reste disponible.
+
+Une sauvegarde cloud n’est annoncée réussie qu’après accusé vérifié du serveur.
+Réessayer conserve le même identifiant et document pour éviter les doublons en cas
+de réponse perdue. En mode cloud + fichier, le fichier est proposé après confirmation
+cloud, avec exactement le même instantané ; si le cloud échoue, un enregistrement
+local seul reste proposé explicitement. Les requêtes sont hors du thread UI,
+bornées et liées au cycle de vie de l’écran ; TLS est validé normalement et les
+redirections sont refusées.
+
+Nécessite le backend et l’intégration HA **0.7.0** (reconstruire l’add-on et recharger
+l’intégration/redémarrer HA). Un HTTP404 signale notamment un serveur encore ancien.
+La fonctionnalité est développée/testée localement ; la génération d’un paquet ne
+signifie pas qu’il a été installé sur une instance HA.
+
+### Précision numérique des widgets
+
+Dans **Configurer le widget → Valeurs → Précision**, **Auto (DBC)** est activé
+lorsqu'un signal est sélectionné. Il déduit les décimales du pas et de l'offset DBC,
+en incluant le facteur et le décalage du widget, sans attendre de réception CAN.
+Un pas de 1 donne zéro décimale, 0,1 en donne une, 0,125 en donne trois. Le calcul
+décimal évite les artefacts binaires et peut afficher jusqu'à 18 décimales en auto.
+Les panneaux composites calculent la précision par source directement associée.
+Sans DBC compatible, la précision manuelle mémorisée sert de repli.
+
+Il est toujours possible de choisir manuellement un exposant de
+**−6 à +6** par rapport à l’unité 1,0 : 0 arrondit à l’unité, 1 au dixième,
+−1 à la dizaine, −2 à la centaine. Exemples : 12,34 donne 12 avec0, 12,3 avec1,
+10 avec−1. Les valeurs à mi-chemin sont arrondies en s’éloignant de zéro.
+Ce réglage est commun aux valeurs numériques et aux min/max, ainsi qu’aux overlays.
+Les dates, horloges et durées conservent leur format dédié.
+
+L’affichage seul est arrondi : la source, les conversions, les déclencheurs et
+les commandes ne sont pas modifiés. Les fractions de volume/luminosité restent
+accessibles à l’affichage tandis que leur logique de déclenchement reste inchangée.
+Le champ historique `decimals` conserve son nom dans les JSON et accepte
+les valeurs manuelles −6..6 ; `autoPrecision` mémorise le mode automatique.
+Son absence conserve la précision manuelle des anciens widgets. Les configurations
+antérieures et sauvegardes locales/cloud restent
+lisibles ; les nouvelles précisions sont conservées dans les exports/restaurations.
+### Aperçus représentatifs des modèles
+
+Le catalogue des widgets et overlays présente des **exemples visuels** : vitesse,
+régime, jauges remplies, historique non plat, min/max, voyants et radar à six
+capteurs. Ces échantillons sont privés aux vignettes et ne configurent aucun
+signal ni association lors de la sélection d’un modèle.
+
+Dans l’éditeur, les données disponibles restent affichées en direct. En leur
+absence, le titre **EXEMPLE VISUEL** signale un rendu de démonstration ; dès qu’une
+vraie mesure arrive, l’aperçu revient au direct et efface les points/min/max de
+démonstration. Après enregistrement, le widget réel reste lié à sa source et ne
+reçoit jamais de valeur d’exemple. La configuration, les sauvegardes et les
+commandes CAN/KEY ne contiennent ni n’utilisent ces échantillons.
+
+### Douze instruments C4 I spécialisés
+
+Le catalogue propose désormais : **Voiture et ouvrants**, **Éclairage extérieur**,
+**Climatisation bi-zone**, **Régulateur / limiteur**, **Pression des pneus**,
+**Échéance d’entretien**, **Températures eau / huile**, **Réservoir et autonomie**,
+**Alertes ceintures**, **Rapport et mode de boîte**, **Tension calculateur frein**,
+et **Diagnostic climatisation**. Ils utilisent des vues dédiées, pas seulement
+une valeur numérique générique. Les sources Confort sont préconfigurées pour la
+DBC B5/c4 auditée ; aucun changement automatique de référence DBC n’est effectué.
+Les valeurs non reçues, sentinelles ou liées à une autre DBC restent indisponibles.
+
+Chaque entrée est réaffectable dans Données. Voiture et ouvrants propose une
+carrosserie **3 ou 5 portes**. Couleur, précision et disposition restent réglables,
+et les entrées/carrosserie sont conservées dans les sauvegardes locales/cloud.
+Les courbes eau/huile et tension gardent jusqu’à cinq minutes d’échantillons bornés,
+sans transporter les points d’exemple dans les courbes en direct.
+
+Le décodage composite respecte les énumérations : clim centrée + décalages et LO/HI,
+niveaux de pulseur, polarité du compresseur, rapports non linéaires, signes des
+échéances d’entretien. Les ceintures montrent des **alertes**, sans déduire une
+occupation ou un bouclage à partir de l’absence d’alerte. L’alerte pneus issue du
+journal est identifiée comme une alerte au démarrage ; aucune pression recommandée
+n’est inventée. La tension affichée est celle du calculateur de frein, pas un état
+de charge de batterie. Tous ces instruments sont uniquement en lecture.
+
+Les valeurs et unités sont regroupées sur une ligne quand l’espace le permet,
+avec une unité plus petite. Les widgets numériques étroits conservent le repli
+sur deux lignes pour ne pas réduire excessivement la valeur principale.
+### Vérification exhaustive des dimensions
+
+Le rendu réserve désormais des zones indépendantes au titre, à la mesure, à l’unité,
+aux graphiques et aux informations secondaires. La mesure et la petite unité sont
+regroupées si elles tiennent ; sinon elles disposent de deux zones séparées.
+Les textes sont mesurés à leur taille finale (y compris les contours réels des
+lettres), pas seulement avant la réduction de police.
+
+Les panneaux C4 passent à un résumé utile quand le format est trop petit pour un
+schéma complet. Leurs comptes d’alertes et de données inconnues restent exacts,
+indépendamment de la précision choisie pour les mesures. Les vignettes du catalogue
+ont un mode dédié sans titre interne doublonnant le nom de la carte.
+
+Le contrôle `tests/run-dashboard-layout-audit-tests.ps1 -Mode all` dans le dossier
+Android couvre les48modèles, les40tailles1×1..8×5, les vignettes54/70dp,
+trois jeux de données (exemples, indisponibles, textes/unités longs et précision6)
+et trois contextes d’affichage, dont portrait et police agrandie. Il vérifie les
+rectangles d’encre des textes après transformation du Canvas et échoue sur une
+collision, un débordement ou une matrice incomplète. Les planches PNG complètent
+cette vérification géométrique par un contrôle visuel des schémas et de la lisibilité.

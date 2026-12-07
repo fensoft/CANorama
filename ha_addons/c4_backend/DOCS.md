@@ -1,5 +1,83 @@
 # Installation sur HAOS
 
+## Données privées par compte et Appairage (0.7.0)
+
+La session ouverte par sélection d’un compte affiche uniquement ses trajets,
+captures et dumps CAN. L’isolation est vérifiée côté serveur : connaître l’ID d’un
+dump d’un autre compte ne donne accès ni à ses trames, ni à son fichier source,
+ni à sa suppression. Les définitions DBC restent communes.
+
+L’onglet **Appairage** contient les demandes récentes et les comptes acceptés.
+Depuis la connexion, le bouton Appairage fonctionne même sans compte accepté.
+Le bandeau n’apparaît que lorsqu’une demande reste en attente ; les demandes
+acceptées/refusées de l’historique ne le maintiennent pas à l’écran.
+Les listes, fenêtres et téléchargements des captures n’affichent plus le nom
+ou l’identifiant d’appareil, conservé dans les données brutes comme provenance.
+
+Les anciennes données ne sont pas automatiquement attribuées à un compte :
+le jeton administratif historique conserve un espace legacy distinct. Une
+migration explicite utilise les routes privées `GET /api/v1/access/ownership`
+puis `POST /api/v1/access/migrate` avec `account_id`, `operation_id` hexadécimal
+de 32 caractères et `expected_totals` (trips, captures, dumps). Réserver ces
+routes à Ingress authentifié ou au jeton administratif ; elles ne sont pas relayées
+sur le HTTPS public Android. Effectuer aussi une sauvegarde Supervisor avant.
+
+La migration vérifie les nombres sous transaction et crée une sauvegarde SQLite
+dans `/data/ownership_backups/`. Elle change uniquement les propriétaires,
+pas les IDs, empreintes, fichiers ou annotations. Une opération rejouée avec le
+même identifiant renvoie son reçu, sans déplacer de nouvelles données arrivées
+entre-temps. Les prochains trajets et nouveaux Save appartiennent au compte
+émetteur ; les derniers blocs d’un Save déjà déplacé terminent ce Save dans
+son compte de destination. Les anciens envois identiques restent acquittés.
+
+## Sauvegardes cloud du tableau de bord (0.7.0)
+
+Installer `c4_backend-0.7.0.zip`, reconstruire/redémarrer l’add-on puis redémarrer
+Home Assistant pour charger l’intégration **0.7.0**. Aucun nouveau serveur, port,
+compte ni token : les sauvegardes utilisent le HTTPS HA et le token C4 déjà accepté.
+Les anciens trajets/captures/DBC et leurs limites restent inchangés.
+
+Le relais public fournit POST/GET `/api/c4_vts/dashboard-backups` et
+GET `/api/c4_vts/dashboard-backups/{uuid}` ; les routes internes équivalentes
+sont `/api/v1/dashboard-backups`. Les deux GET exigent `?device_id=...`.
+Chaque requête exige `Authorization: Bearer <token>` et n’est jamais mise en cache.
+Un token d’appareil accepté ne lit/écrit que ses propres sauvegardes ; il n’acquiert
+aucune lecture générale des trajets, captures, DBC ou exports. Les droits existants
+du navigateur sont limités à l’appareil du compte sélectionné ; l’administrateur
+conserve son accès explicite aux sauvegardes par identifiant d’appareil.
+
+POST reçoit `{id,device_id,name,document,sha256}` : UUID canonique, identifiant
+appareil habituel, nom de 1 à 80 caractères, document JSON **sous forme de chaîne**
+et SHA-256 hexadécimal minuscule de ses octets UTF-8 exacts. Le document doit être
+au format `CANorama.dashboard`, version 1, 2 ou 3, grille 8×5, avec tableaux widgets/
+overlays et sections valides (`pages`, `overlays`, `favorites`). La version 3 permet
+une sauvegarde de favoris seuls : `sections:["favorites"]`, widgets/overlays vides,
+et `favoriteSignals` contenant jusqu'à 2048 objets `{dbc,bus,signal,name}`.
+`dbc` est une empreinte SHA-256 minuscule ; `bus` vaut `Confort` ou `Chargeur CD` ;
+`signal` est une clé DBC non vide de 256 caractères maximum, `name` un nom non vide
+de 128 caractères maximum. Les identités DBC/bus/signal en double sont refusées.
+Une section absente préserve les favoris locaux à la restauration Android ; une
+liste vide explicite peut les remplacer. Fusion et annulation restent côté Android.
+Le backend mis à jour est nécessaire pour accepter ces nouveaux exports cloud ;
+aucun changement de route ni de configuration n'est nécessaire.
+Sa chaîne originale est stockée
+sans normalisation, avec les champs inconnus conservés. Ne pas y inclure de token
+ni d’identifiants de connexion ; seule la configuration du tableau est nécessaire.
+
+Une création durable répond 201 `{id,sha256,created:true}` ; un rejeu identique
+pour le même appareil et UUID répond 200 avec `created:false`. Un nom ou contenu
+différent sous la même identité répond 409. Les sauvegardes sont immuables : aucune
+API de remplacement/suppression. La liste `{items:[...]}` renvoie les 100 plus
+récentes avec `id,device_id,name,created_at,size,sha256,sections`, sans document.
+Le téléchargement renvoie `id,device_id,name,created_at,sha256,document` ; le client
+vérifie l’identité et le checksum avant de proposer la restauration locale.
+
+Limites propres à ces routes : document UTF-8 2 Mio, enveloppe et téléchargement
+4 Mio + 64 Kio, liste 256 Kio, huit requêtes simultanées, réception 10 secondes,
+backend 6 secondes. Le relais refuse redirections, faux accusés, mauvaise identité
+et checksum de téléchargement incorrect. Les sauvegardes persistent dans
+`/data/c4.sqlite3` et sont incluses dans les sauvegardes HA de l’add-on.
+Aucun changement local ne constitue un déploiement sur l’instance HA.
 ## Appairage Android et comptes (0.6.0)
 
 Installer le paquet `c4_backend-0.6.0.zip`, reconstruire/redémarrer l’application

@@ -4,7 +4,7 @@
   const clone = value => JSON.parse(JSON.stringify(value));
   const emptyFrames = () => ({ rows: [], markers: [], total: 0, marker_total: 0, has_more: false });
   const initial = () => ({
-    accounts: [], pairingRequests: [], accessAvailable: false, accessChecked: false, accessBusy: false,
+    accounts: [], pairingRequests: [], pairingOpen: false, accessAvailable: false, accessChecked: false, accessBusy: false,
     connected: false, tokenInput: '', busy: false, pendingTasks: 0, error: '', notice: '', tab: 'editor',
     projects: [], dumps: [], trips: [], project: null, draft: null, history: [],
     messageIndex: 0, signalIndex: 0, messageFilter: '', newOpen: false,
@@ -19,8 +19,11 @@
   let vm, access, accessTimer;
   const session = new C4Session(reason => { access?.invalidate(); if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
   const app = createApp({
-    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
+    components: {PairingPanel: globalThis.C4PairingPanel || {}},
+    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
     computed: {
+      pendingPairings() { return this.pairingRequests.filter(r => r.status === 'pending'); },
+      showPairingBanner() { return !!(this.accessAvailable && this.pendingPairings.length && !(this.connected ? this.tab === 'pairing' : this.pairingOpen)); },
       dirty() { return !!this.project && (JSON.stringify(this.draft) !== JSON.stringify(this.project.definition) || this.invalidFields.some(e => this.draft.messages.some(m => m.signals.includes(e.object)))); },
       message() { return this.draft?.messages[this.messageIndex] || null; },
       signal() { return this.message?.signals[this.signalIndex] || null; },
@@ -74,6 +77,7 @@
       draft: { deep: true, handler() { this.preview = null; this.previewOffset = 0; this.previewSequence++; } },
     },
     methods: {
+      openPairing() { if (this.connected) this.tab = 'pairing'; else this.pairingOpen = true; },
       async refreshAccess() { if (access) await access.refresh(); },
       async selectAccount(id) {
         if (this.busy || this.accessBusy) return;
@@ -91,6 +95,12 @@
       },
       deviceDetails(device) { return [device.manufacturer, device.model, device.android_version && 'Android ' + device.android_version, device.app_version && 'Appli ' + device.app_version].filter(Boolean).join(' · '); },
       pairingDate(value) { return value ? new Date(value).toLocaleString('fr-FR') : ''; },
+      dumpLabel(dump) { return dump?.origin ? 'Capture ' + dump.origin.upload_id : dump?.filename || ''; },
+      dumpDownloadName(dump) { return dump?.origin ? 'capture-' + dump.origin.upload_id + '.csv' : dump?.filename || 'capture.csv'; },
+      sessionLabel(value) {
+        const text = String(value ?? '—'), account = this.accounts.find(a => text.startsWith(a.device_id + '-'));
+        return account ? text.slice(account.device_id.length + 1) : text.replace(/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}-(\d+)$/i, '$1');
+      },
       async task(fn) {
         const generation = session.generation; this.pendingTasks++; this.busy = true; this.error = ''; this.notice = '';
         try { await fn(generation); }

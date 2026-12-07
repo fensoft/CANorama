@@ -9,6 +9,7 @@ import org.json.JSONObject;
 /** Uses the same HTTPS receiver and token as trip/capture synchronization. */
 public final class DbcUploadSync {
     public static volatile String status="DBC backend : en attente de synchronisation";
+    static volatile boolean failed;
     private DbcUploadSync(){}
     public static void queued(Context context){setStatus(context,"DBC backend : en attente d’envoi");}
     public static void configurationMissing(Context context){setStatus(context,"DBC backend : configurez la synchronisation HTTPS");}
@@ -17,6 +18,7 @@ public final class DbcUploadSync {
         catch(RuntimeException e){android.util.Log.w("C4","DBC enregistrée, envoi différé",e);}
     }
     public static void sendPending(Context context,String tripsEndpoint,String token,String device){
+        failed=false;
         try(DbcUploadStore store=new DbcUploadStore(context)){
             String endpoint=DbcUploadStore.endpoint(tripsEndpoint);
             JSONObject payload;
@@ -36,7 +38,7 @@ public final class DbcUploadSync {
                 }finally{connection.disconnect();}
             }
             setStatus(context,"DBC backend : références synchronisées");
-        }catch(Exception e){setStatus(context,"DBC backend : en attente · "+e.getMessage());android.util.Log.w("C4","Envoi DBC différé : "+e.getClass().getSimpleName());}
+        }catch(Exception e){failed=true;setStatus(context,"DBC backend : en attente · "+e.getMessage());android.util.Log.w("C4","Envoi DBC différé : "+e.getClass().getSimpleName());}
     }
     private static void setStatus(Context context,String next){if(!status.equals(next)){status=next;notifyUi(context);}}
     private static void notifyUi(Context context){VehicleDbc.getInstance(context).backendChanged();}

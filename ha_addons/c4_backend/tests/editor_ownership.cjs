@@ -1,0 +1,24 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const vm = require('node:vm');
+const path = require('node:path');
+let model;
+const context = vm.createContext({C4Session:class {},Vue:{createApp:options=>({mount:()=>{
+  model=options.data();for(const [k,v] of Object.entries(options.methods))model[k]=v.bind(model);
+  for(const [k,v] of Object.entries(options.computed))Object.defineProperty(model,k,{get:v.bind(model)});
+  return model;
+}})}});
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static/editor.js'),'utf8'),context);
+model.accessAvailable=true;
+assert.equal(model.showPairingBanner,false,'no banner without pending requests');
+model.pairingRequests=[{id:'one',status:'accepted'},{id:'two',status:'rejected'}];
+assert.equal(model.showPairingBanner,false,'history alone never shows a banner');
+model.pairingRequests.push({id:'three',status:'pending'});
+assert.equal(model.showPairingBanner,true);
+model.openPairing();assert.equal(model.pairingOpen,true);assert.equal(model.showPairingBanner,false);
+model.connected=true;model.openPairing();assert.equal(model.tab,'pairing');
+assert(model.tabs.some(t=>t.id==='pairing'));
+assert.equal(model.dumpLabel({filename:'Android-private-device-42.csv',origin:{device_id:'private-device',upload_id:42}}),'Capture 42');
+assert.equal(model.dumpDownloadName({filename:'Android-private-device-42.csv',origin:{upload_id:42}}),'capture-42.csv');
+model.accounts=[{device_id:'private-device'}];assert.equal(model.sessionLabel('private-device-42'),'42');
+console.log('PASS dedicated pairing section and pending-only banner');

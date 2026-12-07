@@ -17,6 +17,8 @@ public class SyncAddressTest {
   try {SyncAddress.endpoint("", "trips");throw new AssertionError();}catch(IllegalArgumentException expected){}
   try {SyncAddress.endpoint("https://ha.example/?q=1", "trips");throw new AssertionError();}catch(IllegalArgumentException expected){}
   try {SyncAddress.endpoint("http://ha.example", "trips");throw new AssertionError();}catch(IllegalArgumentException expected){}
+  check(SyncAddress.endpoint("https://ha.example/base", "dashboard-backups").equals("https://ha.example/base/api/c4_vts/dashboard-backups"));
+  try {SyncAddress.endpoint("https://ha.example", "dashboard-backups/../../access");throw new AssertionError();}catch(IllegalArgumentException expected){}
   System.out.println("SyncAddress OK");
  }
  static void check(boolean value){if(!value)throw new AssertionError();}
