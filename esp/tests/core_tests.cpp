@@ -10,6 +10,40 @@ static void check(bool ok, const char *why) {
   if (!ok)
     throw std::runtime_error(why);
 }
+static void checkSimulationDrift() {
+  Frame mem[256]; Bridge b(".", "simulation-drift"); b.initRing(mem, 256);
+  b.http("POST","/api/replay",R"({"stop":true})");
+  auto configure=b.http("POST","/api/simulation",R"({"enabled":true,"period_ms":20,"drift_percent":5,"definitions":[
+    {"bus":"Confort","id":42,"extended":false,"dlc":2,"data":"6464","variations":[{"bits":[0,1,2,3,4,5,6,7],"signed":false,"min":"0","max":"200"},{"bits":[8,9,10,11,12,13,14,15],"signed":false,"min":"100","max":"100"}]},
+    {"bus":"Chargeur CD","id":43,"extended":false,"dlc":1,"data":"00","variations":[{"bits":[0,1,2,3,4,5,6,7],"signed":false,"min":"0","max":"200","discrete":true,"hold_min":1,"hold_max":1,"values":["0","10","200"]}]}
+  ]})");
+  check(configure.status==200,configure.body.c_str());
+  int previous=-1,previousEnum=-1;uint64_t seq=0;
+  for(int n=0;n<40;++n){
+    b.tick(100000+uint64_t(n)*20000);
+    Json reply(b.http("GET","/api/frames?after="+std::to_string(seq)+"&limit=200").body);
+    auto frames=reply.get("frames");check(cJSON_GetArraySize(frames)==2,"simulation sends every definition exactly once per cycle");
+    Json a(cJSON_GetArrayItem(frames,0)),e(cJSON_GetArrayItem(frames,1));
+    int current=std::stoi(a.text("data").substr(0,2),nullptr,16),en=std::stoi(e.text("data"),nullptr,16);
+    check(current>=0&&current<=200&&a.text("data").substr(2)=="64","drift keeps DBC bounds and constant signal");
+    if(n){check(current!=previous&&std::abs(current-previous)<=10,"nonzero drift around previous value, not seed");check(en!=previousEnum,"enum changes every cycle");}
+    check(en==0||en==10||en==200,"only named enum states");check(e.text("bus")=="Chargeur CD","simulation preserves bus");
+    previous=current;previousEnum=en;seq=std::stoull(reply.text("latest"));
+    check(reply.text("simulation_sent")==std::to_string((n+1)*2),"dedicated simulation frame counter");
+  }
+  check(b.http("POST","/api/simulation",R"({"enabled":true,"drift_percent":101})").status==400,"reject invalid drift atomically");
+  check(b.http("POST","/api/simulation",R"({"enabled":true,"definitions":[]})").status==400,"empty catalogue must not silently produce default traffic");
+  check(b.http("POST","/api/simulation",R"({"enabled":true,"drift_percent":0})").status==200,"zero drift configuration");
+  b.tick(1000000);auto fixed=b.status().text("latest");
+  Json first(b.http("GET","/api/frames?after="+std::to_string(seq)).body);
+  b.tick(1020000);Json second(b.http("GET","/api/frames?after="+fixed).body);
+  check(Json(cJSON_GetArrayItem(first.get("frames"),0)).text("data")==Json(cJSON_GetArrayItem(second.get("frames"),0)).text("data"),"zero percent freezes values");
+  auto stopped=b.http("POST","/api/simulation",R"({"enabled":false})");check(stopped.status==200,"stop without DBC");
+  auto latest=b.status().text("latest"),sent=b.status().text("simulation_sent");b.tick(9999999);
+  check(b.status().text("latest")==latest&&b.status().text("simulation_sent")==sent,"stop freezes traffic and counter");
+  b.http("POST","/api/simulation",R"({"enabled":true})");check(b.status().text("simulation_sent")=="0","restart resets counter");
+  b.tick(10000000);check(b.status().text("simulation_sent")=="2","restart emits immediately");
+}
 static void checkMergedReplay() {
   Frame mem[128]; Bridge b(".", "merge-test"); b.initRing(mem, 128);
   auto saved = b.http("POST", "/api/presets", R"([
@@ -393,6 +427,7 @@ int main() {
     auto before = b.status().text("latest");
     b.tick(2000000);
     check(b.status().text("latest") != before, "autonomous simulated traffic");
+    checkSimulationDrift();
     checkMergedReplay();
     checkPausedReplay();
     checkResetReplay();

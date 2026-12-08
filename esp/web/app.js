@@ -140,6 +140,7 @@ if(typeof document!=='undefined') (()=>{
  const state={boot:null,after:'0',frames:[],last:new Map(),dbc:null,presets:[],libraryReady:false,mode:'dbc',edit:null,preview:null,dbcHash:null,decodedFrame:null,replays:null,replayRevision:0};
  let polling=false,libraryBusy=false,dbcLoading=false,replayBusy=false,presetValues=[];
  let replayResetSupported=false;
+ let simulationActive=false,simulationSupported=false,simulationBusy=false,simulationRevision=0;
  function node(tag,text,className){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;if(className)el.className=className;return el;}
  function notice(message,error=false){$('notice').hidden=false;$('notice').textContent=message;$('notice').className=error?'error':'';}
  function action(fn){return async event=>{event?.preventDefault();try{await fn(event);}catch(error){notice(error.message,true);}};}
@@ -286,20 +287,32 @@ if(typeof document!=='undefined') (()=>{
   $('monitor-capacity').textContent=latestOnly?'Une ligne par bus / ID / type':'300 trames maximum';
   $('monitor-info').textContent=`${latestOnly?'Dernières valeurs':'Log'} · ${frames.length} trame(s) affichée(s), ${source.length} retenue(s) · Horloge monotone en µs · Dernière séquence ${state.after}`;
  }
- function renderStatus(status,syncReplays=true){
+ function renderStatus(status,syncReplays=true,syncSimulation=true){
   replayResetSupported=status.replay_reset===true;
   const replaySupported=Array.isArray(status.replays);
   if(syncReplays){state.replays=replaySupported?status.replays:null;syncReplayButtons();}
   $('status').replaceChildren();for(const [label,value]of [['Source',typeof status.backend==='string'?status.backend:JSON.stringify(status.backend)],['Simulation',status.simulation?'Active':'Arrêtée'],['ID périodiques actifs',status.periodic_groups??0],['Capacité tampon',status.capacity],['Trames perdues',status.lost],['Sorties KEY',status.keys],['Horloge (µs)',status.clock_us]]){const el=node('div',label,'metric');el.append(node('strong',String(value??'—')));$('status').append(el);}
   const error=status.storage_error||(!replaySupported?'Source CAN ancienne version : mettez-la à jour ou redémarrez le serveur pour Lecture/Pause.':'');
   $('storage-error').hidden=!error;$('storage-error').textContent=error;
-  // Avoid overwriting a control while the user is editing it.
-  if(!document.activeElement?.closest('#simulation-form')){$('simulation-enabled').checked=!!status.simulation;$('simulation-period').value=status.period_ms||1000;}
+  if(syncSimulation&&!simulationBusy)renderSimulationStatus(status);
+ }
+ function renderSimulationStatus(status){
+   simulationActive=!!status.simulation;simulationSupported=status.simulation_drift===true;
+   $('simulation-toggle').textContent=simulationActive?'Stop':'Start';
+   $('simulation-toggle').classList.toggle('danger',simulationActive);
+   $('simulation-toggle').disabled=!simulationSupported;
+   $('simulation-apply').hidden=!simulationActive||!simulationSupported;
+   $('simulation-state').textContent=simulationActive?'En cours':'Arrêtée';
+   $('simulation-count').textContent=status.simulation_sent??'—';
+   $('simulation-info').textContent=simulationSupported?`${status.simulation_definitions??0} définitions · ${status.simulation_signals??0} champs simulés par cycle. Compteur remis à zéro à chaque Start.`:'Mettez à jour et redémarrez la source CAN pour utiliser la simulation par dérive.';
+   // Keep in-progress edits intact while polling authoritative source state.
+   if(!document.activeElement?.closest('#simulation-form')){$('simulation-period').value=status.period_ms||1000;$('simulation-drift').value=status.drift_percent??5;}
  }
  async function poll(){
   if(polling)return;polling=true;
   const revision=state.replayRevision;
-  try{const response=await api(`/api/frames?after=${encodeURIComponent(state.after)}&limit=200`);WebCAN.ingest(state,response);renderStatus(response,!replayBusy&&!libraryBusy&&revision===state.replayRevision);renderFrames();refreshPreview();refreshPresetValues();$('connection').textContent='Source connectée';$('connection').className='badge';}
+  const simRevision=simulationRevision;
+  try{const response=await api(`/api/frames?after=${encodeURIComponent(state.after)}&limit=200`);WebCAN.ingest(state,response);renderStatus(response,!replayBusy&&!libraryBusy&&revision===state.replayRevision,simRevision===simulationRevision);renderFrames();refreshPreview();refreshPresetValues();$('connection').textContent='Source connectée';$('connection').className='badge';}
   catch(error){$('connection').textContent='Source inaccessible';$('connection').className='badge offline';$('storage-error').hidden=false;$('storage-error').textContent=error.message;}
   finally{polling=false;setTimeout(poll,500);}
  }
@@ -333,9 +346,33 @@ if(typeof document!=='undefined') (()=>{
  $('keys').oninput=()=>{try{$('keys-bits').textContent=integer($('keys').value,0,15,'Masque').toString(2).padStart(4,'0');}catch{$('keys-bits').textContent='—';}};
  $('keys-form').onsubmit=action(async()=>{const value=integer($('keys').value,0,15,'Masque');await api('/api/keys',{value});notice(`Masque ${value} appliqué.`);});
  $('backend-form').onsubmit=action(async()=>{await api('/api/backend',{mode:$('backend').value});notice('Source sélectionnée.');});
- $('simulation-form').onsubmit=action(async()=>{
-  const definitions=(state.dbc?.messages||[]).filter(m=>!m.errors.length).slice(0,256).map(({id,extended,dlc})=>({id,extended,dlc}));
-  await api('/api/simulation',{enabled:$('simulation-enabled').checked,period_ms:integer($('simulation-period').value,20,60000,'Période'),...(state.dbc?{definitions}:{})});notice(`Simulation mise à jour${state.dbc?` · ${definitions.length} définitions DBC`:''}.`);
- });
+ async function configureSimulation(toggle){
+  if(simulationBusy)return;
+  if(!simulationSupported)throw Error('Mettez à jour la source CAN pour la simulation par dérive.');
+  const enabled=toggle?!simulationActive:simulationActive;
+  let payload={enabled},catalogue;
+  // Stop never depends on the DBC or on valid values in the settings inputs.
+  if(enabled){
+   payload.period_ms=integer($('simulation-period').value,20,60000,'Période');
+   payload.drift_percent=integer($('simulation-drift').value,0,100,'Dérive');
+   if(toggle&&state.dbc){
+    catalogue=DBC.simulationDefinitions(state.dbc);
+    if(!catalogue.definitions.length)throw Error('Aucun signal DBC simulable : '+catalogue.excluded.join(' '));
+    payload.definitions=catalogue.definitions;
+   }
+  }
+  simulationBusy=true;simulationRevision++;$('simulation-toggle').disabled=true;$('simulation-apply').disabled=true;
+  try{
+   const response=await api('/api/simulation',payload);
+   simulationBusy=false;renderStatus(response);
+   if(catalogue){
+    $('simulation-excluded').replaceChildren(...catalogue.excluded.map(reason=>node('li',reason)));
+    $('simulation-exclusions').hidden=!catalogue.excluded.length;
+   }
+   notice(enabled?`Simulation ${toggle?'démarrée':'mise à jour'} · dérive ±${payload.drift_percent} % par cycle${catalogue?` · ${catalogue.definitions.length} définitions DBC · ${catalogue.excluded.length} exclues`:''}.`:'Simulation arrêtée.');
+  }finally{simulationBusy=false;$('simulation-toggle').disabled=!simulationSupported;$('simulation-apply').disabled=false;}
+ }
+ $('simulation-form').onsubmit=action(()=>configureSimulation(true));
+ $('simulation-apply').onclick=action(()=>configureSimulation(false));
  action(async()=>{const [presets,status]=await Promise.all([api('/api/presets'),api('/api/status')]);state.presets=WebCAN.validatePresets(presets);state.libraryReady=true;renderPresets();renderStatus(status);state.boot=status.boot;if(status.dbc?.hash)await loadDBC();})().finally(()=>{refreshPreview();poll();});
 })();

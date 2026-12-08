@@ -10,8 +10,9 @@ const {chromium}=require(process.env.PLAYWRIGHT_CORE_PATH||'playwright-core');
 const dbc='BO_ 42 Example: 8 ECU\n SG_ Value : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ Other : 4|4@1+ (1,0) [0|15] "" ECU\nBO_ 43 Wide: 8 ECU\n SG_ Counter : 0|64@1+ (1,0) [0|0] "" ECU\nVAL_ 42 Other 0 "Run" 10 "Stop";\n';
 let archive=zlib.gzipSync(dbc),hash=crypto.createHash('sha256').update(dbc).digest('hex'),size=Buffer.byteLength(dbc),presets=[];
 let boot='browser-test';let seq=1;const commands=[];let replays=[],replayFailure=false,replayStateSupported=true;
+let simulation=false,simulationPeriod=1000,simulationDrift=5;
 let frames=[{seq:'1',timestamp_us:'1000',bus:'Confort',id:42,extended:false,dlc:8,data:'AF00000000000000',direction:'rx'}];
-const metadata=()=>({boot,capacity:500,lost:'0',latest:String(seq),oldest:'1',clock_us:'2000',backend:'simulated',simulation:false,period_ms:1000,keys:0,dbc:{hash,size,compressed:archive.length},storage_error:'',replay_reset:true,...(replayStateSupported?{replays}:{})});
+const metadata=()=>({boot,capacity:500,lost:'0',latest:String(seq),oldest:'1',clock_us:'2000',backend:'simulated',simulation,simulation_drift:true,simulation_sent:simulation?'12':'0',simulation_definitions:2,simulation_signals:3,drift_percent:simulationDrift,period_ms:simulationPeriod,keys:0,dbc:{hash,size,compressed:archive.length},storage_error:'',replay_reset:true,...(replayStateSupported?{replays}:{})});
 const server=http.createServer(async(req,res)=>{
  try{
   const url=new URL(req.url,'http://localhost');let body=[];for await(const chunk of req)body.push(chunk);body=Buffer.concat(body);
@@ -30,6 +31,7 @@ const server=http.createServer(async(req,res)=>{
   }
   if(url.pathname.startsWith('/api/')){
    const data=JSON.parse(body);commands.push([url.pathname,data]);
+   if(url.pathname==='/api/simulation'){simulation=data.enabled;simulationPeriod=data.period_ms||simulationPeriod;simulationDrift=data.drift_percent??simulationDrift;return json(metadata());}
    if(url.pathname==='/api/replay'){
     if(replayFailure){res.statusCode=503;return json({message:'Rejeu indisponible'});}
     if(data.stop)replays=[];
@@ -156,8 +158,12 @@ const server=http.createServer(async(req,res)=>{
   await page.locator('#mode-dbc').click();await page.locator('#search').fill('Counter');await page.locator('#physical').fill('18446744073709551615');assert.equal(await page.locator('#preview').textContent(),'FF FF FF FF FF FF FF FF',await page.locator('#preview-error').textContent());
   await page.locator('#send').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Trame envoyée.');
   await page.locator('nav a[href="#controls"]').click();
-  await page.locator('#simulation-enabled').check();await page.locator('#simulation-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('définitions DBC'));
+  await page.locator('#simulation-drift').fill('7');await page.locator('#simulation-toggle').click();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop');
   assert.equal(commands.find(c=>c[0]==='/api/simulation')[1].definitions.length,2);
+  assert.equal(commands.find(c=>c[0]==='/api/simulation')[1].drift_percent,7);
+  assert.equal(await page.locator('#simulation-count').textContent(),'12');
+  await page.locator('#simulation-toggle').click();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Start');
+  assert.deepEqual(commands.filter(c=>c[0]==='/api/simulation').at(-1)[1],{enabled:false});
   await page.locator('#keys').fill('15');await page.locator('#keys-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Masque 15 appliqué.');
   assert.equal(await page.locator('#keys-bits').textContent(),'1111');
   await page.locator('#backend').selectOption('hardware');await page.locator('#backend-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='CAN matériel indisponible');

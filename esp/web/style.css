@@ -184,3 +184,10 @@ header .header-actions{display:flex;align-items:center;gap:8px;flex-wrap:nowrap}
 .preset-info>summary h3{flex:1;min-width:0;font-size:.85rem;line-height:1.3}
 .preset-value{font-size:.73rem;color:var(--muted);max-width:100%;overflow-wrap:anywhere}
 @media(max-width:850px){.preset-value{flex-basis:100%;padding-left:12px}}
+
+/* Autonomous simulation controls. */
+.simulation-summary,.simulation-actions{display:flex;align-items:center;gap:12px;flex-wrap:wrap;margin:8px 0}
+#simulation-count{font-size:1.35rem;font-weight:750;font-variant-numeric:tabular-nums}
+.simulation-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+#simulation-toggle{min-width:90px}
+#simulation-excluded{padding-left:18px;max-height:160px;overflow:auto;overflow-wrap:anywhere}

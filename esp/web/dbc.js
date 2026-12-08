@@ -146,6 +146,56 @@ globalThis.DBC = (() => {
   }
   return ranges;
  }
+ // Compile DBC once in the browser; the source only needs raw coordinates.
+ function simulationDefinitions(dbc){
+  const definitions=[],excluded=[];let signals=0;
+  const floor=(n,d)=>n>=0n?n/d:-((-n+d-1n)/d),ceil=(n,d)=>-floor(-n,d);
+  function bounds(s){
+   const bias=s.signed?1n<<BigInt(s.length-1):0n;
+   let low=-bias,high=(1n<<BigInt(s.length))-1n-bias;
+   const [lo,ld]=decimal(s.min),[hi,hd]=decimal(s.max),[f,fd]=decimal(s.factor),[o,od]=decimal(s.offset);
+   if(lo!==0n||hi!==0n){
+    if(lo*hd>hi*ld)throw Error(`${s.name} : limites DBC inversées.`);
+    const inverse=(v,d)=>{let n=(v*od-o*d)*fd,den=d*od*f;if(den<0n){n=-n;den=-den;}return [n,den];};
+    let a=inverse(lo,ld),b=inverse(hi,hd);if(a[0]*b[1]>b[0]*a[1])[a,b]=[b,a];
+    const lower=ceil(...a),upper=floor(...b);
+    if(lower>low)low=lower;if(upper<high)high=upper;
+   }
+   if(low>high)throw Error(`${s.name} : aucune valeur représentable.`);
+   const named=Object.keys(s.values).map(BigInt).filter(v=>v>=low&&v<=high).sort((a,b)=>a<b?-1:a>b?1:0);
+   // A lone sentinel label is not an enum: valid physical values still drift.
+   if(named.length<2&&low!==high)named.length=0;
+   if(named.length>512)throw Error(`${s.name} : plus de 512 états.`);
+   return {low,high,bias,named};
+  }
+  for(const message of dbc.messages){
+   try{
+    if(message.errors.length)throw Error(message.errors.join(' '));
+    if(!message.signals.length)throw Error('Aucun signal.');
+    const selector=message.signals.find(s=>s.mux==='M');
+    const branches=[...new Set(message.signals.filter(s=>s.mux.startsWith('m')).map(s=>s.mux.slice(1)))];
+    const variants=branches.length?branches:[null],compiled=[];
+    for(const branch of variants){
+     const data=new Uint8Array(message.dlc),variations=[],occupied=new Set();
+     const active=message.signals.filter(s=>!s.mux.startsWith('m')||s.mux===`m${branch}`);
+     for(const s of active){
+      const {low,high,bias,named}=bounds(s),bits=positions(s);
+      if(bits.some(bit=>occupied.has(bit)))throw Error('Signaux actifs superposés.');
+      bits.forEach(bit=>occupied.add(bit));
+      if(s===selector&&branch!==null){
+       const value=BigInt(branch);if(value<low||value>high)throw Error('Sélecteur hors limites.');
+       rawWrite(s,value,data);continue;
+      }
+      rawWrite(s,named.length?named[Math.floor(named.length/2)]:low+(high-low)/2n,data);
+      variations.push({bits:s.little?bits:bits.reverse(),signed:s.signed,min:String(low+bias),max:String(high+bias),...(named.length?{discrete:true,hold_min:1,hold_max:1,values:named.map(v=>String(v+bias))}:{})});
+     }
+     compiled.push({bus:'Confort',id:message.id,extended:message.extended,dlc:message.dlc,data:hex(data),variations});
+    }
+    definitions.push(...compiled);signals+=message.signals.length;
+   }catch(error){excluded.push(`${message.name} : ${error.message}`);}
+  }
+  return {definitions,signals,excluded};
+ }
  function decodeFrame(dbc,frame){
   validateFrame(frame);
   const message=dbc?.messages.find(m=>m.id===frame.id&&m.extended===frame.extended);
@@ -158,5 +208,5 @@ globalThis.DBC = (() => {
   });
   return {message:message.name,signals};
  }
- return {parse,encodeSignal,decodeSignal,decodeFrame,validateFrame,hex,bytes,periodicRanges,replayLayout};
+ return {parse,encodeSignal,decodeSignal,decodeFrame,validateFrame,hex,bytes,periodicRanges,replayLayout,simulationDefinitions};
 })();

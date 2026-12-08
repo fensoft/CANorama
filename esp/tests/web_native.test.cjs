@@ -41,7 +41,14 @@ async function stop(){if(child&&child.exitCode===null){const exited=new Promise(
  await page.locator('#preset-name').fill('Autre ID');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelectorAll('.preset-card').length===4);
  await page.locator('nav a[href="#controls"]').click();
  await page.locator('#keys').fill('15');await page.locator('#keys-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Masque 15 appliqué.');
- await page.locator('#simulation-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('définitions DBC'));
+ await page.locator('#simulation-period').fill('50');await page.locator('#simulation-drift').fill('5');
+ await page.locator('#simulation-toggle').click();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop'&&BigInt(document.querySelector('#simulation-count').textContent)>0n);
+ const sim=await(await fetch(base+'/api/status')).json();assert.ok(sim.simulation_definitions>100);assert.ok(sim.simulation_signals>100);
+ await page.reload();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop');
+ await page.locator('nav a[href="#controls"]').click();await page.locator('#simulation-toggle').click();
+ await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Start');
+ const stopped=await(await fetch(base+'/api/status')).json();await new Promise(resolve=>setTimeout(resolve,100));
+ assert.equal((await(await fetch(base+'/api/status')).json()).simulation_sent,stopped.simulation_sent,'stopped counter remains stable');
  const plays=page.locator('[data-replay-index]');
  assert.equal(await page.locator('#replay-settings').getAttribute('open'),null,'playback settings start collapsed');assert.equal(await page.locator('#stop').isVisible(),true,'global stop stays visible');await page.locator('#replay-settings > summary').click();
   await page.locator('#replay-period').fill('20');await page.locator('#replay-variation').fill('0');await plays.nth(0).click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('démarré'));

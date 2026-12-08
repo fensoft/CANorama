@@ -82,38 +82,76 @@ uint32_t SimulatedCanBackend::random() {
   random_ ^= random_ << 5;
   return random_;
 }
+uint64_t SimulatedCanBackend::between(uint64_t min, uint64_t max) {
+  if (min == max) return min;
+  const uint64_t width = max - min + 1;
+  const uint64_t threshold = width ? (uint64_t(0) - width) % width : 0;
+  uint64_t sample;
+  do {
+    sample = uint64_t(random()) << 32;
+    sample |= random();
+  } while (sample < threshold);
+  return width ? min + sample % width : sample;
+}
+static SimulatedDefinition rawSimulationDefinition(const Frame &frame) {
+  SimulatedDefinition definition;
+  definition.frame = frame;
+  for (int byte = 0; byte < frame.dlc; ++byte) {
+    SignalRange range;
+    range.max = 255;
+    range.current = frame.data[byte];
+    for (int bit = 0; bit < 8; ++bit)
+      range.bits.push_back(uint8_t(byte * 8 + bit));
+    definition.signals.push_back(std::move(range));
+  }
+  return definition;
+}
+SimulatedCanBackend::SimulatedCanBackend() {
+  // Explicit raw demonstration when no DBC catalogue has been configured.
+  static const std::pair<uint32_t, uint8_t> defaults[] = {
+      {0, 8}, {7, 8}, {8, 3}, {9, 3}, {24, 5}, {54, 8}, {65, 3}, {82, 6}, {0x2b0, 4}};
+  for (const auto &item : defaults) {
+    Frame frame;
+    frame.id = item.first;
+    frame.dlc = item.second;
+    frame.bus = item.first == 0x2b0 ? 1 : 0;
+    std::fill(frame.data, frame.data + frame.dlc, uint8_t(127));
+    definitions.push_back(rawSimulationDefinition(frame));
+  }
+}
 void SimulatedCanBackend::poll(uint64_t now, std::vector<Frame> &out) {
   if (!enabled || now < next_)
     return;
   next_ = now + uint64_t(period_ms) * 1000;
-  // Same recipe as Android DbcCatalogue.simulatedFrames: four known + one
-  // unknown.
-  static const std::pair<uint32_t, uint8_t> defaults[] = {
-      {0, 8}, {7, 8}, {8, 3}, {9, 3}, {24, 5}, {54, 8}, {65, 3}, {82, 6}};
-  for (int i = 0; i < 4; i++) {
-    Frame f;
-    if (definitions.empty()) {
-      auto d = defaults[random() % 8];
-      f.id = d.first;
-      f.dlc = d.second;
-    } else
-      f = definitions[random() % definitions.size()];
-    for (int b = 0; b < f.dlc; b++)
-      f.data[b] = uint8_t(random());
-    out.push_back(f);
+  for (auto &definition : definitions) {
+    for (auto &r : definition.signals) {
+      if (!drift_percent || r.min == r.max) continue;
+      if (!r.values.empty()) {
+        if (r.values.size() < 2) continue;
+        size_t old = size_t(std::find(r.values.begin(), r.values.end(), r.current) - r.values.begin());
+        size_t next = size_t(between(0, r.values.size() - 2));
+        if (next >= old) ++next;
+        r.current = r.values[next];
+      } else {
+        const uint64_t width = r.max - r.min;
+        // Avoid overflow for the complete unsigned/signed 64-bit range.
+        const uint64_t radius = std::max(uint64_t(1), (width / 100) * drift_percent + (width % 100) * drift_percent / 100);
+        const uint64_t low = r.current - std::min(radius, r.current - r.min);
+        const uint64_t high = r.current + std::min(radius, r.max - r.current);
+        uint64_t value = between(low, high - 1);
+        if (value >= r.current) ++value; // Uniform draw excluding the previous value.
+        r.current = value;
+      }
+      const uint64_t raw = r.current ^ r.bias;
+      for (size_t i = 0; i < r.bits.size(); ++i) {
+        const auto bit = r.bits[i];
+        const uint8_t mask = uint8_t(1u << (bit % 8));
+        definition.frame.data[bit / 8] = uint8_t((definition.frame.data[bit / 8] & ~mask) | (((raw >> i) & 1) ? mask : 0));
+      }
+    }
+    out.push_back(definition.frame);
+    ++sent;
   }
-  Frame unknown;
-  unknown.id = 0x600 + (random() % 0x100);
-  unknown.dlc = uint8_t(1 + random() % 8);
-  for (int i = 0; i < unknown.dlc; i++)
-    unknown.data[i] = uint8_t(random());
-  out.push_back(unknown);
-  Frame cd;
-  cd.bus = 1;
-  cd.id = 0x2b0;
-  cd.dlc = 4;
-  cd.data[0] = 0x10;
-  out.push_back(cd);
 }
 Bridge::Bridge(std::string dir, std::string boot)
     : storage_(std::move(dir)), boot_(std::move(boot)) {
@@ -445,6 +483,13 @@ Json Bridge::status() const {
   j.put("backend", backend_->name());
   j.put("simulation", simulated_.enabled);
   j.put("period_ms", simulated_.period_ms);
+  j.put("simulation_drift", true);
+  j.put("drift_percent", simulated_.drift_percent);
+  j.put("simulation_sent", std::to_string(simulated_.sent));
+  j.put("simulation_definitions", int(simulated_.definitions.size()));
+  size_t simulatedSignals = 0;
+  for (const auto &definition : simulated_.definitions) simulatedSignals += definition.signals.size();
+  j.put("simulation_signals", int(simulatedSignals));
   j.put("keys", keys_);
   j.put("keys_pulse_active", keysPulseActive_);
   j.put("keys_release_pending", keysReleasePending_);
@@ -673,26 +718,35 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
         throw std::runtime_error("enabled booléen requis");
       int period = q.has("period_ms") ? requireInt(q, "period_ms", 20, 60000)
                                       : simulated_.period_ms;
-      std::vector<Frame> defs;
+      int drift = q.has("drift_percent") ? requireInt(q, "drift_percent", 0, 100)
+                                          : simulated_.drift_percent;
+      std::vector<SimulatedDefinition> defs;
       if (q.has("definitions")) {
         auto arr = q.get("definitions");
-        if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) > 256)
-          throw std::runtime_error("256 définitions maximum");
+        if (!cJSON_IsArray(arr) || cJSON_GetArraySize(arr) < 1 || cJSON_GetArraySize(arr) > 4096)
+          throw std::runtime_error("1 à 4096 définitions requises");
         const cJSON *p;
         cJSON_ArrayForEach(p, arr) {
           Json item(p);
-          Frame f;
+          SimulatedDefinition definition;
+          Frame &f = definition.frame;
           f.extended = item.boolean("extended");
           if (!cJSON_IsBool(item.get("extended")))
             throw std::runtime_error("Type CAN requis");
           f.id = uint32_t(
               requireInt(item, "id", 0, f.extended ? 0x1fffffff : 0x7ff));
           f.dlc = uint8_t(requireInt(item, "dlc", 0, 8));
-          defs.push_back(f);
+          if (item.has("data")) f = parseFrame(item);
+          definition.signals = parseRanges(item, f);
+          // Legacy clients supply only ID/DLC: simulate bytes, never parse a DBC here.
+          if (!item.has("variations")) definition = rawSimulationDefinition(f);
+          defs.push_back(std::move(definition));
         }
       }
+      if (q.boolean("enabled") && !simulated_.enabled) simulated_.reset();
       simulated_.enabled = q.boolean("enabled");
       simulated_.period_ms = period;
+      simulated_.drift_percent = drift;
       if (q.has("definitions"))
         simulated_.definitions = std::move(defs);
       result = status();

@@ -11,6 +11,28 @@ function test(name, fn) { fn(); console.log('PASS', name); passed++; }
 const header = 'BO_ 42 Example: 8 ECU\n';
 const signal = (name, bits, scale='1,0', range='0|0') => ` SG_ ${name} : ${bits} (${scale}) [${range}] "" ECU\n`;
 function msg(lines) { return DBC.parse(header+lines).messages[0]; }
+test('simulation compiles complete exact signal bounds, enums and mux branches without truncation',()=>{
+ const input=DBC.parse('BO_ 42 Drift: 8 ECU\n SG_ Speed : 0|16@1+ (0.5,-20) [-20|80] "" ECU\n SG_ Mode : 16|8@1+ (1,0) [0|255] "" ECU\nVAL_ 42 Mode 0 "Off" 10 "On";\nBO_ 43 Mux: 2 ECU\n SG_ Selector M : 0|4@1+ (1,0) [0|15] "" ECU\n SG_ A m1 : 8|8@1+ (1,0) [10|20] "" ECU\n SG_ B m3 : 8|8@1+ (1,0) [30|40] "" ECU\nBO_ 44 Signed: 8 ECU\n SG_ Wide : 7|64@0- (-1,0) [0|0] "" ECU\n');
+ const result=DBC.simulationDefinitions(input);
+ assert.equal(result.definitions.length,4);assert.deepEqual(result.excluded,[]);
+ const [normal,a,b,wide]=result.definitions;
+ assert.equal(normal.variations[0].min,'0');assert.equal(normal.variations[0].max,'200');
+ assert.deepEqual(normal.variations[1].values,['0','10']);
+ assert.equal(DBC.decodeSignal(input.messages[1],'Selector',DBC.bytes(a.data)),'1');
+ assert.equal(DBC.decodeSignal(input.messages[1],'Selector',DBC.bytes(b.data)),'3');
+ assert.equal(wide.variations[0].max,'18446744073709551615');assert.equal(wide.variations[0].signed,true);
+ assert.deepEqual(wide.variations[0].bits.slice(0,8),[56,57,58,59,60,61,62,63]);
+ const many=DBC.parse(Array.from({length:300},(_,i)=>`BO_ ${i} Message${i}: 1 ECU\n SG_ Value : 0|8@1+ (1,0) [0|255] "" ECU\n`).join(''));
+ assert.equal(DBC.simulationDefinitions(many).definitions.length,300);
+ const overlap=DBC.parse(header+signal('A','0|8@1+')+signal('B','0|8@1+'));
+ assert.equal(DBC.simulationDefinitions(overlap).definitions.length,0);assert.equal(DBC.simulationDefinitions(overlap).excluded.length,1);
+});
+test('simulation keeps numeric signals with isolated sentinel labels outside their physical range',()=>{
+ const d=DBC.parse('BO_ 42 Time: 1 ECU\n SG_ Seconds : 0|8@1+ (0.1,0) [0|25.3] "s" ECU\nVAL_ 42 Seconds 254 "Unavailable";\n');
+ const c=DBC.simulationDefinitions(d);assert.equal(c.definitions.length,1);assert.deepEqual(c.excluded,[]);
+ assert.equal(c.definitions[0].variations[0].min,'0');assert.equal(c.definitions[0].variations[0].max,'253');
+ assert.equal(c.definitions[0].variations[0].values,undefined);
+});
 test('Intel signed preserves unrelated bits and leaves input unchanged', () => {
  const m=msg(signal('Value','3|12@1-')); const input=new Uint8Array(8).fill(255);
  const out=DBC.encodeSignal(m,'Value','-31',input); assert.equal(DBC.decodeSignal(m,'Value',out),'-31');

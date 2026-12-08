@@ -26,4 +26,10 @@ $cxxargs=$base+$sources+$entry+$objects+@('-o',(Join-Path $build $target),'-lws2
 if($isZig){& $Compiler c++ @cxxargs}else{& $Compiler @cxxargs}
 if($LASTEXITCODE -ne 0){throw 'C++ compilation failed'}
 Write-Output "Built $build/$target"
-if($Test){Push-Location $build;try {& (Join-Path $build $target);if($LASTEXITCODE -ne 0){throw 'Core tests failed'}} finally {Pop-Location}}
+if($Test){
+  # Tests persist replay state: use a fresh directory outside synced build folders.
+  $testDirectory=Join-Path ([IO.Path]::GetTempPath()) ('can-core-tests-'+[guid]::NewGuid().ToString('N'))
+  New-Item -ItemType Directory $testDirectory | Out-Null
+  Push-Location $testDirectory
+  try {& (Join-Path $build $target);if($LASTEXITCODE -ne 0){throw 'Core tests failed'}} finally {Pop-Location}
+}

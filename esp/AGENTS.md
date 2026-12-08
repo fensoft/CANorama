@@ -81,6 +81,17 @@ fichiers générés pour corriger un problème de source.
   l’état confirmé et retenter zéro aux ticks.
 - Ne pas réintroduire la génération CAN locale Android qui masquerait une panne
   de liaison. Le simulateur CAN Windows/ESP fonctionne indépendamment du logger.
+- Simulation web : Start/Stop et compteur `simulation_sent` dédié (chaîne 64 bits),
+  remis à zéro au Start. `simulation_drift:true` annonce le nouveau moteur.
+  `drift_percent` est un pas maximal ±X % de la plage DBC depuis la valeur
+  précédente, pas une probabilité ni une variation autour d'une graine fixe.
+  À X > 0, au moins un pas représentable et une nouvelle valeur chaque cycle ;
+  à 0 %, valeurs fixes. Les énumérations passent à un autre état valide.
+  Le codec web compile les bornes exactes, signes, bits et variantes multiplexées
+  dans `definitions` ; le cœur ne parse pas de DBC et émet chaque définition
+  une fois par cycle. Ne pas rétablir les quatre ID tirés au hasard, les ID inconnus
+  supplémentaires ou la troncature silencieuse à 256. Stop ne dépend ni de la DBC
+  ni de champs de réglages valides. Une source ancienne est signalée explicitement.
 
 ## DBC et données persistantes
 
@@ -168,6 +179,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
   si Windows verrouille son exécutable pendant la reconstruction.
   Pour conserver l'instance en cours, utiliser `-BuildDirectory` avec un dossier
   de sortie distinct ; les tests réseau/navigateur acceptent `CAN_BRIDGE_EXE`.
+  `-Test` exécute les tests dans un dossier temporaire vierge hors Dropbox pour
+  ne pas restaurer l’état de rejeu d’un ancien test ni subir les verrous de synchronisation.
 - [build-esp.ps1](build-esp.ps1) utilise ESP-IDF 5.5.2 et les outils locaux voisins,
   ou `IDF_PATH`/`IDF_TOOLS_PATH`. Il gère `subst R:` pour les chemins GCC longs
   (`-ShortDrive S:` si occupé) et l'expansion de `%PATH%` exporté par IDF.

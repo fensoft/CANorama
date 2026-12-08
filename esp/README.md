@@ -23,7 +23,17 @@ le dossier `web/` à côté de `build-native/`, ou passer `--web-root chemin`.
 - Android : Réglages → Liaison CAN ESP / Windows → TCP, IP du PC et port **29500**.
 - Données : `can-data/` (bibliothèque et archive DBC).
 - Pour commencer sans Android, l'onglet trame brute fonctionne immédiatement.
-  Activer « Simulation » pour générer du trafic même sans client Android.
+  Dans « Contrôles → Simulation », **Start / Stop** génère du trafic même sans
+  client Android. Le compteur affiche les trames de simulation depuis le dernier
+  Start (hors bibliothèque et envois manuels), et reste figé après Stop.
+  La période règle un cycle complet de tous les signaux DBC simulables, sans
+  troncature à 256 messages. La **dérive X %** fait évoluer chaque signal depuis
+  sa valeur précédente de ±X % au maximum de sa plage DBC, sans dépasser les
+  bornes : au moins un pas représentable si X > 0, aucune variation à 0 %.
+  Les énumérations changent vers un autre état DBC valide à chaque cycle.
+  « Appliquer les réglages » ajuste période/dérive en cours sans réinitialiser
+  valeurs ni compteur. Les branches multiplexées sont toutes émises ; les
+  définitions incompatibles sont listées. Sans DBC, démonstration brute.
 
 Options : `--web 8888 --tcp 29500 --bind 0.0.0.0 --data dossier --capacity 65536`.
 Le nombre de trames en mémoire est configurable ; il ne dépend pas de la RAM du PC.

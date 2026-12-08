@@ -81,8 +81,26 @@ GET `/api/status`: ring/clock/boot, `backend`, `simulation`, `period_ms`, `keys`
 `frames` (max 200). POST `/api/send` with CAN fields above. POST `/api/keys` with
 `value`. POST `/api/backend` with `mode` (`simulated` or `hardware`; hardware
 returns 409 while disabled). POST `/api/simulation` with `enabled`, optional
-`period_ms` (20..60000), optional `definitions` array of `{id,extended,dlc}`
-(max 256) supplies DBC-derived known message layouts without parsing DBC on MCU.
+`period_ms` (20..60000), `drift_percent` (0..100, default 5), optional
+`definitions` (1..4096, also subject to the 1 MiB HTTP body limit). Each definition
+is a raw frame `{bus,id,extended,dlc,data,variations}`; `variations` uses the replay
+bit/bias/range representation below, but includes full DBC bounds. Every definition
+is emitted once per cycle, without extra unknown IDs. Every numeric signal walks
+randomly from its previous value by at most ±`drift_percent` % of its full raw
+range, clamped to its bounds, excluding its previous value. A positive drift uses
+at least one representable step. Named enums pick another allowed state every
+cycle (replay hold settings do not apply). Constants and 0 % drift stay fixed.
+Mux branches are separate definitions with fixed selector bits. No DBC is parsed
+on MCU. Legacy `{id,extended,dlc}` definitions still simulate raw bytes.
+
+Status adds `simulation_drift:true` (capability), `drift_percent`,
+`simulation_definitions`, `simulation_signals` (field occurrences across variants)
+and `simulation_sent` (decimal-string count, excluding manual sends and replay).
+Transitioning from stopped to running resets this counter and emits immediately
+on the next tick. Updating a running simulation preserves its counter; omit
+definitions to preserve its values too. Stop with only `{"enabled":false}`;
+its counter remains readable. Configuration is validated atomically and remains
+volatile. A new source starts stopped with an explicit raw demonstration catalogue.
 GET/POST `/api/presets`: JSON array of max 128 `{name,bus,id,extended,dlc,data}`.
 Web-created DBC models additionally persist `signal` (selected signal name) and
 `dbc_hash` (64-character content SHA-256). Raw/legacy models omit both fields.

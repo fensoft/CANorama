@@ -45,15 +45,34 @@ public:
   std::string name() const override { return "hardware-disabled"; }
   void poll(uint64_t, std::vector<Frame> &) override {}
 };
+struct SignalRange {
+  std::vector<uint8_t> bits;
+  uint64_t min = 0, max = 0, bias = 0;
+  bool discrete = false, started = false;
+  int holdMin = 1, holdMax = 1, remaining = 0;
+  uint64_t current = 0;
+  std::vector<uint64_t> values;
+};
+struct SimulatedDefinition {
+  Frame frame;
+  std::vector<SignalRange> signals;
+};
 class SimulatedCanBackend final : public CanBackend {
   uint32_t random_ = 0x1234abcd;
   uint64_t next_ = 0;
   uint32_t random();
+  uint64_t between(uint64_t, uint64_t);
 
 public:
+  SimulatedCanBackend();
   bool enabled = false;
-  int period_ms = 1000;
-  std::vector<Frame> definitions;
+  int period_ms = 1000, drift_percent = 5;
+  uint64_t sent = 0;
+  std::vector<SimulatedDefinition> definitions;
+  void reset() {
+    sent = 0;
+    next_ = 0;
+  }
   bool start() override { return true; }
   void stop() override { enabled = false; }
   bool send(const Frame &) override { return true; }
@@ -93,14 +112,7 @@ class Bridge {
   uint64_t keysPulseUntil_ = 0;
   std::string keysError_;
   std::function<bool(uint8_t)> gpio_;
-  struct RandomSignal {
-    std::vector<uint8_t> bits;
-    uint64_t min = 0, max = 0, bias = 0;
-    bool discrete = false, started = false;
-    int holdMin = 1, holdMax = 1, remaining = 0;
-    uint64_t current = 0;
-    std::vector<uint64_t> values;
-  };
+  using RandomSignal = SignalRange;
   struct ReplaySignal {
     uint64_t mask = 0, contextMask = 0;
     int index = -1;

@@ -59,7 +59,14 @@
 </details>
 <details class="panel full section-details" id="controls" aria-labelledby="controls-title">
  <summary id="controls-title">Contrôles · simulation, source et sorties KEY</summary><div class="control-grid">
- <form id="simulation-form"><h3>Simulation</h3><label class="check"><input id="simulation-enabled" type="checkbox">Génération active</label><label>Période (ms)<input id="simulation-period" type="number" min="20" max="60000" step="1" value="1000"></label><p class="muted">Jusqu’à 256 définitions valides de la DBC sont transmises à la source.</p><button>Appliquer la simulation</button></form>
+ <form id="simulation-form"><h3>Simulation</h3>
+  <div class="simulation-summary"><span id="simulation-state" class="badge" role="status">Arrêtée</span><span><output id="simulation-count" class="mono">0</output> trames émises</span></div>
+  <div class="simulation-settings"><label>Période par cycle (ms)<input id="simulation-period" type="number" min="20" max="60000" step="1" value="1000" required></label><label>Dérive par cycle (%)<input id="simulation-drift" type="number" min="0" max="100" step="1" value="5" required></label></div>
+  <p class="muted">Chaque signal évolue depuis sa valeur précédente de ±X % de sa plage DBC, sans dépasser ses bornes. Au minimum un pas si X &gt; 0 ; à 0 %, valeurs fixes. Les états énumérés passent à un autre état valide.</p>
+  <p id="simulation-info" class="muted">Tous les signaux DBC simulables sont envoyés à chaque cycle. Sans DBC : démonstration brute.</p>
+  <details id="simulation-exclusions" hidden><summary>Définitions non simulables</summary><ul id="simulation-excluded"></ul></details>
+  <div class="simulation-actions"><button id="simulation-toggle" formnovalidate disabled>Start</button><button id="simulation-apply" type="button" class="secondary" hidden>Appliquer les réglages</button></div>
+ </form>
  <form id="backend-form"><h3>Source</h3><label>Backend<select id="backend"><option value="simulated">Simulateur</option><option value="hardware">CAN matériel</option></select></label><p class="muted">Le CAN matériel est indisponible dans cette version.</p><button class="secondary">Choisir la source</button></form>
  <form id="keys-form"><h3>KEY1 / KEY2</h3><label>Masque des quatre sorties (0–15)<input id="keys" type="number" min="0" max="15" step="1" value="0"></label><output id="keys-bits" class="mono">0000</output><p class="muted">Le bit 0 pilote la sortie 0. Le masque reste appliqué jusqu’à la prochaine commande, puis revient à 0 à la déconnexion.</p><button>Appliquer le masque</button></form>
  </div>
