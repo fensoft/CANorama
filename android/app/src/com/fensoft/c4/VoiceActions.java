@@ -41,6 +41,13 @@ final class VoiceActions {
     private Reply information(String id){
         JSONObject snapshot=SimulationService.snapshot();Map<String,Object> state=new HashMap<>();
         Iterator<String> keys=snapshot.keys();while(keys.hasNext()){String key=keys.next();state.put(key,snapshot.opt(key));}
+        String key=VoiceInformation.key(id);
+        if(key!=null&&config.prefs.contains("source."+id)){
+            state.remove(key);state.put("voiceFresh."+key,false);
+            try{JSONObject source=new JSONObject(config.prefs.getString("source."+id,"{}"));VehicleDbc vehicle=VehicleDbc.getInstance(context);DbcCatalogue dbc=vehicle.catalogue();
+                if(dbc!=null&&dbc.fingerprint.equals(source.optString("dbc"))&&VoiceInformation.unitMatches(key,source.optString("unit"))){String value=SimulationService.signalValues(dbc,vehicle.selectionRevision()).get(source.getString("bus")+";"+source.getString("signal"));if(value!=null){double decoded=Double.parseDouble(value);if(!Double.isNaN(decoded)&&!Double.isInfinite(decoded)){state.put(key,decoded);state.put("voiceFresh."+key,true);state.put("esp",true);}}}
+            }catch(Exception ignored){}
+        }
         return new Reply(VoiceInformation.answer(id,state,System.currentTimeMillis()),true);
     }
 }

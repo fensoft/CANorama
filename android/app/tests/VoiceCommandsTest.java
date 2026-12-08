@@ -37,6 +37,7 @@ public final class VoiceCommandsTest {
         for(String id:Arrays.asList("info.range","info.fuel","info.average","info.outside","info.distance","info.duration"))check(VoiceInformation.answer(id,state,100000).contains("pas disponible"));
         state.put("averageFuel",5.7);state.put("esp",true);check(VoiceInformation.answer("info.average",state,100000).contains("pas disponible"));state.put("voiceFresh.averageFuel",true);check(VoiceInformation.answer("info.average",state,100000).contains("5,7"));state.put("averageFuel",Double.NaN);check(VoiceInformation.answer("info.average",state,100000).contains("pas disponible"));
         state.put("tripStarted",40000L);check(VoiceInformation.answer("info.duration",state,100000).contains("1 minute"));state.put("tripDistance",12.3);check(VoiceInformation.answer("info.distance",state,100000).contains("pas disponible"));state.put("tripComplete",true);check(VoiceInformation.answer("info.distance",state,100000).contains("12,3"));
+        check(VoiceInformation.unitMatches("range","km"));check(!VoiceInformation.unitMatches("range","m"));check(VoiceInformation.unitMatches("fuelLevel","%"));check(!VoiceInformation.unitMatches("fuelLevel","litres"));check(VoiceInformation.unitMatches("averageFuel","L/100 km"));check(VoiceInformation.unitMatches("outsideTemp","°C"));
         System.out.println("PASS "+checks+" voice command/gate/session checks");
     }
 }

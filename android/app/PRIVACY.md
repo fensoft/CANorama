@@ -1,6 +1,6 @@
 # Confidentialité de CANorama 0.1.1
 
-État du code au 4 décembre 2026. Cette notice décrit le fonctionnement actuel,
+État du code au 9 décembre 2026. Cette notice décrit le fonctionnement actuel,
 y compris ses limites ; elle ne décrit pas des protections seulement prévues.
 
 ## Données traitées
@@ -20,10 +20,28 @@ de l'application. Le jeton n'a pas de chiffrement applicatif spécifique. Les
 sauvegardes Android Auto Backup sont désactivées ; le comportement de transfert
 entre appareils peut néanmoins dépendre du constructeur.
 
-L'application ne demande pas l'accès au GPS, au microphone, aux contacts ou aux
-SMS. Cela n'exclut pas la présence d'informations identifiantes dans des trames
+L'application ne demande pas l'accès au GPS, aux contacts ou aux SMS. Le microphone
+est demandé pour l'assistant vocal déclenché volontairement, décrit ci-dessous.
+Cela n'exclut pas la présence d'informations identifiantes dans des trames
 CAN brutes : selon le véhicule, elles peuvent contenir un VIN ou des informations
 multimédia. Les marqueurs et DBC peuvent aussi contenir du texte personnel.
+
+## Assistant vocal volontaire
+
+Le microphone reste fermé au repos. Un appui explicite ouvre une carte d'écoute ;
+annuler ou fermer la carte coupe la session. Pas d'écoute continue ni de wake-word.
+La reconnaissance est confiée au service Google installé, qui peut transmettre
+l'audio pour son traitement. La politique de ce fournisseur s'applique à ce traitement.
+CANorama n'enregistre pas de fichier audio ni d'historique de transcription sur disque.
+Les canaux vocaux Android existants peuvent exposer en mémoire le dernier état/résultat
+pendant leur courte durée de validité, pour les affichages configurés par l'utilisateur.
+
+Les expressions personnalisées, actions activées, applications cibles, choix TTS,
+sources DBC et destinations maison/travail sont conservés en préférences privées.
+Les voix Google TTS annoncées réseau peuvent transmettre le texte d'une réponse
+(notamment une information véhicule). Les destinations demandées sont transmises à
+l'application GPS choisie. Le test d'expression saisi dans les réglages est local
+et n'exécute aucune action. Aucun compte de facturation ni clé d'API Cloud ajouté.
 
 L'autorisation caméra sert à afficher l'entrée vidéo de l'autoradio compatible.
 Le code actuel ne sauvegarde ni n'envoie les images de cette prévisualisation.

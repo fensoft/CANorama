@@ -46,10 +46,11 @@ final class VoiceController {
             try{context.startActivity(new Intent(context,VoicePermissionActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));}catch(RuntimeException e){Toast.makeText(context,"Autorisez le vocal dans Réglages > Vocal",Toast.LENGTH_LONG).show();}return;
         }
         ComponentName google=null;for(ResolveInfo info:context.getPackageManager().queryIntentServices(new Intent(RecognitionService.SERVICE_INTERFACE),0))if("com.google.android.googlequicksearchbox".equals(info.serviceInfo.packageName)){google=new ComponentName(info.serviceInfo.packageName,info.serviceInfo.name);break;}
-        if(google==null){Toast.makeText(context,"Reconnaissance vocale Google indisponible",Toast.LENGTH_LONG).show();return;}
+        if(google==null){CockpitAndroidEvents.get(context).voice("unavailable","");Toast.makeText(context,"Reconnaissance vocale Google indisponible",Toast.LENGTH_LONG).show();return;}
         long token=session.begin();
         try{
             showCard();status.setText("Préparation du micro…");transcript.setText("");
+            CockpitAndroidEvents.get(context).voice("listening","");
             recognizer=SpeechRecognizer.createSpeechRecognizer(context,google);
             recognizer.setRecognitionListener(new RecognitionListener(){
                 public void onReadyForSpeech(Bundle p){if(session.current(token))status.setText("J'écoute…");}
@@ -59,12 +60,12 @@ final class VoiceController {
                 public void onEndOfSpeech(){if(session.current(token))status.setText("Je cherche la commande…");}
                 public void onEvent(int kind,Bundle data){}
                 public void onPartialResults(Bundle data){if(!session.current(token)||data==null)return;ArrayList<String> words=data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(words!=null&&!words.isEmpty())transcript.setText(words.get(0));}
-                public void onError(int code){if(!session.accept(token))return;releaseRecognizer();clearDeadline();status.setText("Pas de commande exécutée");transcript.setText(error(code));dismissLater(token,3000);}
+                public void onError(int code){if(!session.accept(token))return;releaseRecognizer();clearDeadline();CockpitAndroidEvents.get(context).voice("unavailable","");status.setText("Pas de commande exécutée");transcript.setText(error(code));dismissLater(token,3000);}
                 public void onResults(Bundle data){
                     if(!session.accept(token))return;releaseRecognizer();clearDeadline();ArrayList<String> words=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(destroyed||SimulationService.learningButton||!config.prefs.getBoolean("enabled",true)){close();return;}
                     if(words==null||words.isEmpty()){status.setText("Je n'ai pas compris");dismissLater(token,2500);return;}
-                    String text=words.get(0);transcript.setText(text);VoiceCommands.Match match=VoiceCommands.resolve(text,config.grammar());
+                    String text=words.get(0);CockpitAndroidEvents.get(context).voice("recognized",text);transcript.setText(text);VoiceCommands.Match match=VoiceCommands.resolve(text,config.grammar());
                     if(match.ids.size()!=1){status.setText(match.ids.isEmpty()?"Commande non reconnue":"Plusieurs actions correspondent · précisez");dismissLater(token,3500);return;}
                     if(match.id.equals("cancel")){close();return;}
                     VoiceActions.Reply reply=actions.execute(match);status.setText(reply.text);
@@ -112,7 +113,7 @@ final class VoiceController {
     private void dismissLater(long token,long ms){clearDeadline();deadline=()->{if(session.same(token))close();};main.postDelayed(deadline,ms);}
     private void releaseRecognizer(){SpeechRecognizer old=recognizer;recognizer=null;if(old!=null)try{old.cancel();old.destroy();}catch(RuntimeException ignored){}}
     private void stopTts(){if(tts!=null){try{tts.stop();}catch(RuntimeException ignored){}if(!ttsReady){tts.shutdown();tts=null;}}}
-    void close(){session.cancel();clearDeadline();releaseRecognizer();stopTts();releaseFocus();if(card!=null){try{windows.removeView(card);}catch(RuntimeException ignored){}card=null;}status=null;transcript=null;}
+    void close(){if(recognizer!=null)CockpitAndroidEvents.get(context).voice("cancelled","");session.cancel();clearDeadline();releaseRecognizer();stopTts();releaseFocus();if(card!=null){try{windows.removeView(card);}catch(RuntimeException ignored){}card=null;}status=null;transcript=null;}
     void destroy(){destroyed=true;config.prefs.unregisterOnSharedPreferenceChangeListener(preferenceListener);close();if(tts!=null){tts.shutdown();tts=null;}ttsReady=false;}
     private static String error(int code){switch(code){case 1:case 2:return "Connexion Google indisponible";case 6:case 7:return "Aucune phrase comprise";case 9:return "Autorisation microphone requise";case 8:return "Microphone occupé";default:return "Reconnaissance indisponible ("+code+")";}}
 }

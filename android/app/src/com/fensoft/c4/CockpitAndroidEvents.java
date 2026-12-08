@@ -197,13 +197,13 @@ public final class CockpitAndroidEvents {
         });
         parent.addView(spinner);
         Button voice = new Button(activity);
-        voice.setText("Reconnaissance vocale ponctuelle");
-        voice.setOnClickListener(v -> startVoice(activity));
+        voice.setText("Diagnostic vocal · transcription seule");
+        voice.setOnClickListener(v -> activity.startActivity(new Intent(activity,CockpitVoiceActivity.class)));
         parent.addView(voice);
         TextView voiceHelp = new TextView(activity);
         voiceHelp.setText("Appui explicite seulement ; reconnaissance fournie par Android, éventuellement distante "
                           + "selon le fournisseur. "
-            + "Mode nuit, retour, ordinateur de bord : intentions reconnues seulement, aucune commande exécutée.");
+            + "Diagnostic uniquement : aucune commande exécutée. Les commandes configurables sont dans Réglages > Vocal.");
         parent.addView(voiceHelp);
     }
 }

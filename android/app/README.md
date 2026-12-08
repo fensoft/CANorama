@@ -1,5 +1,14 @@
 # CANorama Android
 
+## Commandes vocales à la demande
+
+La touche associée à **Assistant vocal** ouvre une petite carte temporaire, sans
+affichage ni écoute au repos. Reconnaissance Google en français, actions locales
+et expressions modifiables dans **Réglages → Vocal** ; Google TTS facultatif.
+Pas de wake-word, contrôle du volume ou moteur de reconnaissance local ajouté.
+Voir le [guide vocal](VOICE.md) pour les commandes, autorisations, sources DBC des
+réponses, destinations GPS et validations matérielles.
+
 ## Volume et luminosité : Direct / Pourcentage
 
 Dans l’éditeur d’un widget ou overlay **Volume** ou **Luminosité**, ouvrir
