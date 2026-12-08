@@ -41,6 +41,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         if(saved!=null&&"Réglages".equals(saved.getString("settings.screen")))page="Réglages";
         vehicleDbc=VehicleDbc.getInstance(this);
         dashboardBackup=new DashboardBackupUi(this,new DashboardBackupUi.Host(){public boolean editing(){return layoutEditing;}public void enableEditing(){setLayoutEditing(true);}public void refreshed(){showScreen();}});
+        String voicePage=getIntent().getStringExtra(VoiceActions.PAGE_EXTRA);getIntent().removeExtra(VoiceActions.PAGE_EXTRA);if(VoiceActions.pageAllowed(voicePage))page=voicePage;
         showScreen();
         vehicleDbc.restore(this,()->showScreen());
         handler.post(tick);
@@ -262,6 +263,10 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
                 settingsAction(display,"Choisir l’écran d’accueil par défaut",()->openHomeSettings());
                 settingsAction(display,"Luminosité · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.System.canWrite(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Réglage autorisé",Toast.LENGTH_SHORT).show();});
                 settingsAction(display,"Superposition · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.canDrawOverlays(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.canDrawOverlays(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Superposition autorisée",Toast.LENGTH_SHORT).show();});break;
+            }
+            case "voice":{
+                LinearLayout vocal=settingsCard(parent,"Commandes vocales","Touche CAN, petite carte et expressions personnalisées.");
+                VoiceSettings.render(this,vocal,()->showScreen());break;
             }
             case "applications":{
                 LinearLayout applications=settingsCard(parent,"Applications","Gérer les applications de l’autoradio.");
@@ -556,6 +561,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("sync".equals(settingsState.category))refreshSyncSettings();else if("can".equals(settingsState.category))live.setText(SimulationService.canBridge==null?"CAN : arrêté":SimulationService.canBridge.summary());break;}
     }
     @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Réglages";settingsState.category="favorites";refreshLearningOnResume=true;}super.onStop();}
+    @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);String target=intent.getStringExtra(VoiceActions.PAGE_EXTRA);intent.removeExtra(VoiceActions.PAGE_EXTRA);if(VoiceActions.pageAllowed(target)){page=target;showScreen();}}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,"Apprentissage annulé en quittant l’écran",Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null)settingsPanel.save(out);else settingsState.save(out);}
     @Override public boolean onKeyDown(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){event.startTracking();return true;}return super.onKeyDown(code,event);}

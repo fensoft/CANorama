@@ -142,10 +142,7 @@ public final class CockpitAndroidEvents {
     }
     /** Explicit gesture entry point; also callable from an existing physical-action handler. */
     public static void startVoice(Context context) {
-        Intent intent = new Intent(context, CockpitVoiceActivity.class);
-        if (!(context instanceof Activity))
-            intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        context.startActivity(intent);
+        VoiceController.request(context);
     }
     public static void addSettings(final Activity activity, LinearLayout parent, final Runnable refresh) {
         final CockpitAndroidEvents events = get(activity);

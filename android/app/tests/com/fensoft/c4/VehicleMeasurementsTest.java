@@ -23,6 +23,9 @@ public final class VehicleMeasurementsTest {
             try{readings.apply("SET Vitesse",invalid);throw new AssertionError("invalid accepted");}catch(IllegalArgumentException expectedError){}
         }
         check(before.equals(readings.snapshot()),"unrelated or invalid updates preserve all readings");
+        check(readings.apply("SET Autonomie","365.5")&&Double.valueOf(365.5).equals(readings.snapshot().get("range")),"range is numeric kilometres, not a boolean");
+        check(readings.apply("SET Niveau carburant","42.5")&&Double.valueOf(42.5).equals(readings.snapshot().get("fuelLevel")),"fuel level retains percentage");
+        check(readings.apply("SET Température extérieure","-3.5")&&Double.valueOf(-3.5).equals(readings.snapshot().get("outsideTemp")),"outside temperature retains negative degrees");
         readings.clear();
         check(readings.snapshot().isEmpty(),"disconnect or DBC change invalidates all readings");
         readings.apply("SET Température moteur","25");

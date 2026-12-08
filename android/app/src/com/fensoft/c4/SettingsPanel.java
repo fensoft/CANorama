@@ -28,7 +28,8 @@ final class SettingsPanel extends LinearLayout {
         {"backup","Sauvegarde / restauration","lucide_history"},
         {"sync","Synchronisation · HA","lucide_refresh_cw"},
         {"permissions","Autorisations","lucide_shield_check"},
-        {"applications","Applications","lucide_layout_grid"}
+        {"applications","Applications","lucide_layout_grid"},
+        {"voice","Vocal","lucide_settings"}
     };
     static final class State {
         String category="can";

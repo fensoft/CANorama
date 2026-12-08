@@ -1,0 +1,46 @@
+package com.fensoft.c4;
+
+import android.content.*;
+import android.media.AudioManager;
+import android.net.Uri;
+import android.view.KeyEvent;
+import org.json.JSONObject;
+import java.util.*;
+
+/** Whitelisted outputs; recognized speech is never parsed as an Intent or executable URI. */
+final class VoiceActions {
+    interface Base {void action(String action);}
+    static final String PAGE_EXTRA="com.fensoft.c4.VOICE_PAGE";
+    static final class Reply {final String text;final boolean information;Reply(String text,boolean info){this.text=text;information=info;}}
+    private final Context context;
+    private final VoicePreferences config;
+    private final Base base;
+    VoiceActions(Context c,VoicePreferences config,Base base){context=c;this.config=config;this.base=base;}
+    static boolean pageAllowed(String page){return Arrays.asList("Trajet","Historique","CAN logger","Réglages").contains(page);}
+    static void media(Context c,String id){
+        int key;switch(id){case "media.play":key=KeyEvent.KEYCODE_MEDIA_PLAY;break;case "media.pause":key=KeyEvent.KEYCODE_MEDIA_PAUSE;break;case "media.next":key=KeyEvent.KEYCODE_MEDIA_NEXT;break;case "media.previous":key=KeyEvent.KEYCODE_MEDIA_PREVIOUS;break;case "media.toggle":key=KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE;break;default:throw new IllegalArgumentException("Média inconnu");}
+        AudioManager audio=(AudioManager)c.getSystemService(Context.AUDIO_SERVICE);audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_DOWN,key));audio.dispatchMediaKeyEvent(new KeyEvent(KeyEvent.ACTION_UP,key));
+    }
+    Reply execute(VoiceCommands.Match match){
+        VoiceCommands.Action a=VoiceCommands.action(match.id);if(a==null)return new Reply("Commande non reconnue",false);
+        try{
+            if(a.id.equals("cancel"))return new Reply("Annulé",false);
+            if(a.id.startsWith("media.")){media(context,a.id);return new Reply(a.label,false);}
+            if(a.id.startsWith("app.")){String pkg=config.app(a.id);Intent open=context.getPackageManager().getLaunchIntentForPackage(pkg);if(open==null)return new Reply("Application indisponible. Choisissez sa cible dans Réglages > Vocal.",true);context.startActivity(open.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));return new Reply(a.label,false);}
+            if(a.id.startsWith("page.")){String page;switch(a.id){case "page.trips":page="Historique";break;case "page.can":page="CAN logger";break;case "page.settings":page="Réglages";break;default:page="Trajet";}context.startActivity(new Intent(context,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_CLEAR_TOP|Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra(PAGE_EXTRA,page));return new Reply(a.label,false);}
+            if(a.id.startsWith("camera.")||a.id.startsWith("parking.")){String action;switch(a.id){case "camera.show":action="Caméra";break;case "camera.hide":action="Quitter caméra";break;case "parking.show":action=SignalAssociation.PARKING_SHOW;break;default:action=SignalAssociation.PARKING_HIDE;}base.action(action);return new Reply(a.label+" · demandé",false);}
+            if(a.id.startsWith("info."))return information(a.id);
+            if(a.id.startsWith("nav.")){
+                String destination=match.argument;if(a.id.equals("nav.home"))destination=config.prefs.getString("home","");if(a.id.equals("nav.work"))destination=config.prefs.getString("work","");if(destination.trim().isEmpty())return new Reply("Configurez cette destination dans Réglages > Vocal.",true);
+                String pkg=config.prefs.getString("navigation_package","com.waze");Uri uri=pkg.equals("com.google.android.apps.maps")?Uri.parse("google.navigation:q="+Uri.encode(destination)+"&mode=d"):Uri.parse("https://waze.com/ul?q="+Uri.encode(destination)+"&navigate=yes&utm_source=canorama");
+                Intent intent=new Intent(Intent.ACTION_VIEW,uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);if(intent.resolveActivity(context.getPackageManager())==null)return new Reply("Application de navigation indisponible",true);context.startActivity(intent);return new Reply("Destination transmise : "+destination,false);
+            }
+            return new Reply("Action indisponible",true);
+        }catch(RuntimeException e){return new Reply("Impossible d'effectuer cette action",true);}
+    }
+    private Reply information(String id){
+        JSONObject snapshot=SimulationService.snapshot();Map<String,Object> state=new HashMap<>();
+        Iterator<String> keys=snapshot.keys();while(keys.hasNext()){String key=keys.next();state.put(key,snapshot.opt(key));}
+        return new Reply(VoiceInformation.answer(id,state,System.currentTimeMillis()),true);
+    }
+}
