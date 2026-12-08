@@ -12,6 +12,8 @@ import android.widget.*;
 
 /** Native theme rendering and previews. No bitmap assets or global mutable palette. */
 final class ThemeUi {
+    // Keep the stored key for compatibility; the overlay runtime needs no vehicle controller.
+    static boolean dark(Context c){return c.getSharedPreferences("rt3_cockpit",Context.MODE_PRIVATE).getBoolean("dark",false);}
     static SharedPreferences preferences(Context c){return c.getSharedPreferences("MainActivity",Context.MODE_PRIVATE);}
     static DashboardThemes.Palette current(Context c){return DashboardThemes.find(preferences(c).getString(DashboardThemes.PREFERENCE,null));}
     static int alpha(int color,int alpha){return (color&0xffffff)|(alpha<<24);}
@@ -26,7 +28,7 @@ final class ThemeUi {
     static void choose(Activity a,Runnable refresh){
         DashboardThemes.Palette selected=current(a);
         ScrollView scroll=new ScrollView(a);LinearLayout grid=new LinearLayout(a);grid.setOrientation(LinearLayout.VERTICAL);grid.setPadding(12,8,12,8);scroll.addView(grid);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Les 20 thèmes CANorama").setView(scroll).setNegativeButton("Fermer",null)
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Les "+DashboardThemes.ALL.length+" thèmes CANorama").setView(scroll).setNegativeButton("Fermer",null)
             .setNeutralButton("Style d’origine",(d,w)->select(a,"legacy",refresh)).create();
         int columns=a.getResources().getConfiguration().orientation==2?3:2;
         for(int i=0;i<DashboardThemes.ALL.length;i+=columns){
@@ -44,7 +46,7 @@ final class ThemeUi {
                 tile.setContentDescription("Thème : "+t.name);tile.setSelected(t==selected);tile.setFocusable(true);tile.setOnClickListener(v->{dialog.dismiss();select(a,t.id,refresh);});
             }
         }
-        dialog.show();dialog.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-24,SettingsUi.dp(a,1000)),-2);
+        dialog.show();UiNavigation.track(dialog);dialog.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-24,SettingsUi.dp(a,1000)),-2);
     }
     /** History-style thumbnail shared by the theme and widget choosers. */
     static void drawPreview(Canvas c,Paint p,DashboardThemes.Palette t,float w,float h){

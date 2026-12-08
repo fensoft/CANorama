@@ -31,7 +31,7 @@ def envelope(document=' {"pages": ["é"], "overlays": []} \n'):
 
 
 @asynccontextmanager
-async def relay(reply=None, status=200, content_type="application/json", receive_timeout=10):
+async def relay(reply=None, status=200, content_type="application/json", receive_timeout=10, document_limit=None, envelope_limit=None):
     received = []
 
     async def backend(request):
@@ -47,7 +47,12 @@ async def relay(reply=None, status=200, content_type="application/json", receive
     app.router.add_route("*", "/api/v1/dashboard-backups", backend)
     app.router.add_route("*", "/api/v1/dashboard-backups/{id}", backend)
     async with TestServer(app) as upstream, aiohttp.ClientSession() as session:
-        bridge = bridge_module().DashboardBackupBridge(session, str(upstream.make_url("")))
+        module = bridge_module()
+        if document_limit is not None:
+            module.MAX_BACKUP_DOCUMENT = document_limit
+        if envelope_limit is not None:
+            module.MAX_BACKUP_BODY = envelope_limit
+        bridge = module.DashboardBackupBridge(session, str(upstream.make_url("")))
         bridge.receive_timeout = receive_timeout
         public = web.Application(client_max_size=6 * 1024 * 1024)
         public.router.add_route("*", PATH, bridge.handle)
@@ -129,9 +134,9 @@ async def test_download_rejects_hash_or_scope_mismatch(change):
 
 @pytest.mark.asyncio
 async def test_limits_auth_and_busy_are_bounded():
-    async with relay() as (client, received, bridge):
+    async with relay(document_limit=1024) as (client, received, bridge):
         assert (await client.post(PATH, json=envelope())).status == 401
-        oversized = json.dumps(envelope("é" * (1024 * 1024 + 1)), ensure_ascii=False).encode()
+        oversized = json.dumps(envelope("é" * 513), ensure_ascii=False).encode()
         assert (await client.post(PATH, data=oversized, headers={**AUTH, "Content-Type": "application/json"})).status == 422
         for _ in range(8):
             await bridge.slots.acquire()
@@ -144,9 +149,9 @@ async def test_limits_auth_and_busy_are_bounded():
 @pytest.mark.asyncio
 async def test_chunked_envelope_and_list_reply_size_limits():
     async def chunks():
-        for _ in range(66):
-            yield b" " * 65536
-    async with relay() as (client, received, _):
+        for _ in range(3):
+            yield b" " * 512
+    async with relay(envelope_limit=1024) as (client, received, _):
         assert (await client.post(PATH, data=chunks(), headers=AUTH)).status == 413
         assert received == []
     async with relay({"items": [], "padding": "x" * (256 * 1024)}) as (client, _, _):
@@ -154,8 +159,8 @@ async def test_chunked_envelope_and_list_reply_size_limits():
 
 
 @pytest.mark.asyncio
-async def test_two_mib_document_is_accepted_despite_larger_envelope():
-    sent = envelope("x" * (2 * 1024 * 1024))
+async def test_document_above_legacy_two_mib_is_accepted():
+    sent = envelope("x" * (3 * 1024 * 1024))
     async with relay() as (client, received, _):
         assert (await client.post(PATH, json=sent, headers=AUTH)).status == 200
         assert json.loads(received[0][-1])["document"] == sent["document"]
@@ -240,3 +245,11 @@ async def test_homeassistant_view_registration_forwarding_and_unload(monkeypatch
     unavailable = await view.get(request, id=BACKUP_ID)
     assert unavailable.status == 503
     assert unavailable.headers["Cache-Control"] == "no-store"
+
+
+def test_only_dashboard_limits_are_expanded():
+    module = bridge_module()
+    assert module.MAX_BACKUP_DOCUMENT == 32 * 1024 * 1024
+    assert module.MAX_BACKUP_BODY == 64 * 1024 * 1024 + 64 * 1024
+    assert module.MAX_BACKUP_LIST == 256 * 1024
+    assert module.MAX_BODY == 2 * 1024 * 1024

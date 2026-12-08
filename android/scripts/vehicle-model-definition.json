@@ -1,0 +1,920 @@
+{
+  "format": "CANorama.vehicle-model-definition",
+  "version": 1,
+  "dbcFingerprint": "8373def19c1855eb7d0b5f1c49a6d06083f41c60ce832508232c34b196e0d1cf",
+  "pages": [
+    {
+      "code": "P01",
+      "title": "Conduite",
+      "family": "Essentielles",
+      "equipment": false,
+      "fields": [
+        "182:SPEED",
+        "182:RPM",
+        "246:MAIN_STATUS",
+        "246:REVERSE_STATUS"
+      ]
+    },
+    {
+      "code": "P02",
+      "title": "Économie",
+      "family": "Essentielles",
+      "equipment": false,
+      "fields": [
+        "545:AUTONOMY",
+        "545:CHECK_AUTONOMY",
+        "545:TRIP_INSTANT_FUEL_CONSUMPTION",
+        "545:CHECK_CONSUMPTION",
+        "673:MEAN_CONSUMPTION",
+        "673:TOTAL_DISTANCE",
+        "609:MEAN_CONSUMPTION",
+        "609:TOTAL_DISTANCE"
+      ]
+    },
+    {
+      "code": "P03",
+      "title": "Alertes",
+      "family": "Essentielles",
+      "equipment": false,
+      "fields": [
+        "360:ENGINE_FAULT",
+        "360:BATTERY_FAULT",
+        "360:BRAKES_FAULT",
+        "360:ABS_FAULT",
+        "360:ASR_FAULT",
+        "360:OIL_PRESSURE_ALERT",
+        "360:COOLANT_TEMPERATURE_ALERT",
+        "296:STOP",
+        "535:AIRBAG_FAULT_STATUS",
+        "535:AIRBAG_INHIBITION_STATUS",
+        "360:OIL_TEMPERATURE_ALERT",
+        "360:OIL_LEVEL_ALERT",
+        "360:ALTERNATOR_FAULT"
+      ]
+    },
+    {
+      "code": "P04",
+      "title": "Confort et stationnement",
+      "family": "Essentielles",
+      "equipment": true,
+      "fields": [
+        "544:FRONT_LEFT_DOOR_STATUS",
+        "544:FRONT_RIGHT_DOOR_STATUS",
+        "544:REAR_LEFT_DOOR_STATUS",
+        "544:REAR_RIGHT_DOOR_STATUS",
+        "544:TRUNK_STATUS_USER",
+        "544:BONNET_STATUS",
+        "544:FUEL_CAP",
+        "225:AAS_DISPLAY_REQUEST",
+        "225:FRONT_STATUS",
+        "225:FRONT_LEFT_STATUS",
+        "225:FRONT_MIDDLE_STATUS",
+        "225:FRONT_RIGHT_STATUS",
+        "225:REAR_PARK_ASSIST_STATUS",
+        "225:REAR_LEFT_STATUS",
+        "225:REAR_MIDDLE_STATUS",
+        "225:REAR_RIGHT_STATUS",
+        "246:REVERSE_STATUS",
+        "483:CENTER_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_TEMPERATURE_SETPOINT",
+        "483:FRONT_RIGHT_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_MIN",
+        "483:FRONT_LEFT_MAX",
+        "483:FRONT_RIGHT_MIN",
+        "483:FRONT_RIGHT_MAX",
+        "483:AIR_SPEED_LEVEL",
+        "483:AC_AUTOMATIC_MODE_STATUS",
+        "483:AC_DUAL_MODE",
+        "483:AIR_RECYCLING_STATUS",
+        "483:COMPRESSOR_STATUS",
+        "483:VISIBILITY_MODE_STATUS",
+        "483:REAR_WINDOW_HEATING_STATUS",
+        "483:FRONT_LEFT_AIRFLOW_DISTRIBUTION",
+        "483:FRONT_RIGHT_AIRFLOW_DISTRIBUTION"
+      ]
+    },
+    {
+      "code": "P05",
+      "title": "Températures et niveaux",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "246:COOLANT_TEMPERATURE",
+        "246:EXTERNAL_FILTERED_TEMPERATURE",
+        "353:ENGINE_OIL_TEMPERATURE",
+        "353:FILTERED_FUEL_LEVEL",
+        "353:ENGINE_OIL_LEVEL"
+      ]
+    },
+    {
+      "code": "P06",
+      "title": "Autonomie et consommation",
+      "family": "Trajets",
+      "equipment": false,
+      "fields": [
+        "545:CHECK_CONSUMPTION",
+        "545:CHECK_AUTONOMY",
+        "545:TRIP_INSTANT_FUEL_CONSUMPTION",
+        "545:AUTONOMY",
+        "545:TRIP_DIST_LEFT"
+      ]
+    },
+    {
+      "code": "P07",
+      "title": "Parcours 1",
+      "family": "Trajets",
+      "equipment": false,
+      "fields": [
+        "673:MEAN_SPEED",
+        "673:TOTAL_DISTANCE",
+        "673:MEAN_CONSUMPTION",
+        "673:TOTAL_TIME"
+      ]
+    },
+    {
+      "code": "P08",
+      "title": "Parcours 2",
+      "family": "Trajets",
+      "equipment": false,
+      "fields": [
+        "609:MEAN_SPEED",
+        "609:TOTAL_DISTANCE",
+        "609:MEAN_CONSUMPTION",
+        "609:TOTAL_TIME"
+      ]
+    },
+    {
+      "code": "P09",
+      "title": "Ouvrants",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "544:FRONT_LEFT_DOOR_STATUS",
+        "544:FRONT_RIGHT_DOOR_STATUS",
+        "544:REAR_LEFT_DOOR_STATUS",
+        "544:REAR_RIGHT_DOOR_STATUS",
+        "544:TRUNK_STATUS_USER",
+        "544:BONNET_STATUS",
+        "544:REAR_WINDOW_STATUS",
+        "544:FUEL_CAP"
+      ]
+    },
+    {
+      "code": "P10",
+      "title": "Eclairage",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "296:SIDELIGHTS",
+        "296:LOW_BEAM",
+        "296:FULL_BEAM",
+        "296:FRONT_FOG_LIGHTS",
+        "296:REAR_FOG_LIGHTS",
+        "296:RIGHT_TURN",
+        "296:LEFT_TURN",
+        "246:BLINKERS_STATUS"
+      ]
+    },
+    {
+      "code": "P11",
+      "title": "Ceintures",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "658:DRIVER_SEATBELT_STATUS",
+        "658:FRONT_PASSENGER_SEATBELT_STATUS",
+        "658:REAR_ROW2_LEFT_SEATBELT_STATUS",
+        "658:REAR_ROW2_CENTER_SEATBELT_STATUS",
+        "658:REAR_ROW2_RIGHT_SEATBELT_STATUS",
+        "658:SEATBELT_EQUIPPED_SEAT_COUNT",
+        "296:FRONT_LEFT_SEATBELT",
+        "296:FRONT_RIGHT_SEATBELT",
+        "296:REAR_LEFT_SEATBELT",
+        "296:REAR_MIDDLE_SEATBELT",
+        "296:REAR_SEATBELT_NOT_FASTENED"
+      ]
+    },
+    {
+      "code": "P16",
+      "title": "Régulateur et limiteur",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "424:FONCT_ACT_LVV_RVV",
+        "424:ETAT_FONCT_LVV_RVV",
+        "424:TENT_ACT_LVV_RVV",
+        "424:UNITE_CONSIGNE_LVV_RVV",
+        "424:CRUISE_CONTROL_SPEED"
+      ]
+    },
+    {
+      "code": "P17",
+      "title": "Entretien",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "935:MAINTENANCE_TYPE",
+        "935:ICON_STATUS",
+        "935:ICON_STATUS_2",
+        "935:DISTANCE_SYMBOL",
+        "935:TIME_SYMBOL",
+        "935:DISTANCE",
+        "935:TIME",
+        "246:TOTAL_MILEAGE"
+      ]
+    },
+    {
+      "code": "P18",
+      "title": "État du véhicule",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "246:MAIN_STATUS",
+        "246:POWERTRAIN_STATUS",
+        "737:AUTOMATIC_DOOR_LOCKING_STATUS",
+        "737:CHILD_SAFETY_REAR_DOORS_STATUS"
+      ]
+    },
+    {
+      "code": "P21",
+      "title": "Climatisation",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "483:CENTER_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_TEMPERATURE_SETPOINT",
+        "483:FRONT_RIGHT_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_MIN",
+        "483:FRONT_LEFT_MAX",
+        "483:FRONT_RIGHT_MIN",
+        "483:FRONT_RIGHT_MAX",
+        "483:AIR_SPEED_LEVEL",
+        "483:AC_AUTOMATIC_MODE_STATUS",
+        "483:AC_DUAL_MODE",
+        "483:AIR_RECYCLING_STATUS",
+        "483:COMPRESSOR_STATUS",
+        "483:VISIBILITY_MODE_STATUS",
+        "483:REAR_WINDOW_HEATING_STATUS",
+        "483:FRONT_LEFT_AIRFLOW_DISTRIBUTION",
+        "483:FRONT_RIGHT_AIRFLOW_DISTRIBUTION",
+        "400:CABIN_AIR_TEMPERATURE"
+      ]
+    },
+    {
+      "code": "P24",
+      "title": "Climatisation arrière",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "656:REAR_BLOWER_MANUAL_SPEED",
+        "656:MODE_OFF",
+        "656:REAR_DISTRIBUTION",
+        "720:REAR_LEFT_TEMP_SETPOINT",
+        "720:REAR_RIGHT_TEMP_SETPOINT",
+        "784:REAR_BLOWN_AIR_TEMPERATURE_1",
+        "784:REAR_BLOWN_AIR_TEMPERATURE_2"
+      ]
+    },
+    {
+      "code": "P25",
+      "title": "Pneumatiques",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "929:FRONT_LEFT_TYRE_PRESSURE",
+        "929:FRONT_RIGHT_TYRE_PRESSURE",
+        "929:REAR_LEFT_TYRE_PRESSURE",
+        "929:REAR_RIGHT_TYRE_PRESSURE",
+        "929:SPARE_WHEEL_PRESSURE",
+        "481:GENERAL_TPMS_STATUS",
+        "481:FRONT_LEFT_WHEEL_STATUS",
+        "481:FRONT_RIGHT_WHEEL_STATUS"
+      ]
+    },
+    {
+      "code": "P26",
+      "title": "Aide au stationnement",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "225:AAS_DISPLAY_REQUEST",
+        "225:FRONT_STATUS",
+        "225:FRONT_LEFT_STATUS",
+        "225:FRONT_MIDDLE_STATUS",
+        "225:FRONT_RIGHT_STATUS",
+        "225:REAR_PARK_ASSIST_STATUS",
+        "225:REAR_LEFT_STATUS",
+        "225:REAR_MIDDLE_STATUS",
+        "225:REAR_RIGHT_STATUS",
+        "246:REVERSE_STATUS"
+      ]
+    },
+    {
+      "code": "P27",
+      "title": "Vitres",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "725:DRIVER_WINDOW_POSITION",
+        "853:PASSENGER_WINDOW_POSITION",
+        "917:REAR_LEFT_WINDOW_POSITION",
+        "981:REAR_RIGHT_WINDOW_POSITION"
+      ]
+    },
+    {
+      "code": "P28",
+      "title": "Verrouillage",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "268:VEHICLE_LOCK_STATE",
+        "737:CHILD_SAFETY_REAR_DOORS_STATUS"
+      ]
+    },
+    {
+      "code": "P29",
+      "title": "Rétroviseurs",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "597:MIRROR_HOUSING_POSITION_FL",
+        "597:MIRROR_HOUSING_MOVEMENT_FL",
+        "789:MIRROR_HOUSING_POSITION_FR",
+        "789:MIRROR_HOUSING_MOVEMENT_FR"
+      ]
+    },
+    {
+      "code": "P30",
+      "title": "Sièges et mémoires",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "530:SEAT_MEMORY_RECALL_IN_PROGRESS_DRIVER",
+        "530:SEAT_MEMORY_STORE_IN_PROGRESS_DRIVER",
+        "594:SEAT_MEMORY_RECALL_IN_PROGRESS_PASSENGER",
+        "594:SEAT_MEMORY_STORE_IN_PROGRESS_PASSENGER"
+      ]
+    },
+    {
+      "code": "P31",
+      "title": "Toits ouvrants",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "278:REAR_WINDOW_STATUS",
+        "278:SUNROOF_ARCH_LOCKED",
+        "278:SUNROOF_MOVE_DIRECTION",
+        "278:SUNROOF_PANEL_MOVEMENT"
+      ]
+    },
+    {
+      "code": "P32",
+      "title": "Toit escamotable et déflecteur",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "214:BTE_FAULT",
+        "214:ROOF_LOCKED_STATUS",
+        "214:TRUNK_LOCKED_STATUS",
+        "214:ROOF_STATUS",
+        "214:TRUNK_STATUS",
+        "348:DEFLECTOR_UNINITIALIZED",
+        "348:DEFLECTOR_MOVEMENT",
+        "348:DEFLECTOR_POSITION"
+      ]
+    },
+    {
+      "code": "P33",
+      "title": "Portes coulissantes",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "533:LEFT_DOOR_MOVEMENT",
+        "533:LEFT_DOOR_POSITION",
+        "533:LEFT_DOOR_OBSTACLE_DETECTION",
+        "533:LEFT_PSD_FAULT",
+        "661:RIGHT_DOOR_MOVEMENT",
+        "661:RIGHT_DOOR_POSITION",
+        "661:RIGHT_DOOR_OBSTACLE_DETECTION",
+        "661:RIGHT_PSD_FAULT"
+      ]
+    },
+    {
+      "code": "P34",
+      "title": "Affichage tête haute",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "663:SPEED_DISPLAYED_ON_HUD"
+      ]
+    },
+    {
+      "code": "P35",
+      "title": "Aides à la conduite",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "540:STL_FAULT_PRESENT",
+        "540:STL_SYSTEM_STATUS",
+        "540:LANE_DEPARTURE_LEFT",
+        "540:LANE_DEPARTURE_RIGHT",
+        "487:ARTIV_SELECTION_STATUS",
+        "487:ARTIV_ALERT",
+        "487:TIV_SETPOINT",
+        "487:TIV_TARGET"
+      ]
+    },
+    {
+      "code": "P36",
+      "title": "Audio et volume",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "357:POWER",
+        "357:AMPLI_ON",
+        "357:MUTE",
+        "357:SRC_SEL",
+        "421:VOLUME",
+        "485:BASS_VALUE",
+        "485:TREBLE_VALUE",
+        "485:LOUDNESS_VALUE"
+      ]
+    },
+    {
+      "code": "P37",
+      "title": "Radio",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "549:BAND",
+        "549:FREQUENCY",
+        "549:CURRENT_MEMORY",
+        "549:SEARCH_STATUS",
+        "613:AF_STATUS",
+        "613:TA_STATUS",
+        "613:PTY_CURRENT",
+        "677:NAME"
+      ]
+    },
+    {
+      "code": "P38",
+      "title": "Lecteur CD",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "805:CD_PLAY_STATUS",
+        "805:DISC_ERROR",
+        "805:CD_OVERHEATING",
+        "869:TRACKS",
+        "933:TRACK_NUMBER",
+        "933:DURATION_MINUTES",
+        "933:ELAPSED_MINUTES",
+        "933:ELAPSED_SECONDS"
+      ]
+    },
+    {
+      "code": "P39",
+      "title": "Changeur CD",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "354:CDC_PLAYER_STATE",
+        "354:CDC_MAGAZINE_PRESENCE",
+        "354:CDC_CURRENT_DISC_NUMBER",
+        "354:CDC_OVER_TEMPERATURE",
+        "418:TRACKS",
+        "482:TRACK_NUMBER",
+        "482:ELAPSED_MINUTES",
+        "482:ELAPSED_SECONDS"
+      ]
+    },
+    {
+      "code": "P40",
+      "title": "USB et streaming",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "803:USB_PERIPHERAL_STATUS",
+        "803:USB_COMMUNICATION_ERROR",
+        "803:USB_PLAYER_STATUS",
+        "803:BLUETOOTH_PLAYER_STATUS",
+        "867:PLAYLIST_TRACK_INDEX",
+        "867:PLAYLIST_TRACK_COUNT",
+        "867:FILE_ELAPSED_MINUTES",
+        "867:FILE_ELAPSED_SECONDS"
+      ]
+    },
+    {
+      "code": "P41",
+      "title": "Téléphone",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "419:CONNECTED",
+        "419:CONNECTING",
+        "419:NETWORK_QUALITY",
+        "419:BATTERY_STATUS_PERCENT",
+        "419:CALL_TYPE",
+        "547:FIRST_CALL_MINUTES",
+        "547:FIRST_CALL_SECONDS"
+      ]
+    },
+    {
+      "code": "P42",
+      "title": "Navigation",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "361:NAVIGATION_STATUS",
+        "361:NAVIGATION_CALCULATION_IN_PROGRESS",
+        "361:MANEUVER_PICTOGRAM_NUMBER",
+        "361:VEHICLE_ALTITUDE",
+        "361:DISTANCE_TO_DESTINATION",
+        "361:DISTANCE_TO_NEXT_MANEUVER",
+        "361:ARRIVAL_HOUR",
+        "361:ARRIVAL_MINUTE",
+        "535:DISTANCE_UNIT"
+      ]
+    },
+    {
+      "code": "P49",
+      "title": "Boîte et rapports",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "296:GEAR_POSITION_TO_DISPLAY",
+        "296:CURRENT_GEAR_BLINK",
+        "296:GEARBOX_MODE",
+        "296:GEARBOX_TYPE",
+        "360:GEARBOX_FAULT"
+      ]
+    },
+    {
+      "code": "P51",
+      "title": "Essuyage",
+      "family": "Confort",
+      "equipment": false,
+      "fields": [
+        "246:FRONT_WIPERS_STATUS",
+        "360:AUTO_WIPE_STATUS",
+        "737:AUTOMATIC_WIPING_STATUS",
+        "608:AUTOMATIC_REAR_WIPER_IN_REVERSE",
+        "608:INFORMATION_VALIDITY"
+      ]
+    },
+    {
+      "code": "P53",
+      "title": "Luminosité et mode nuit",
+      "family": "Confort",
+      "equipment": true,
+      "fields": [
+        "535:LUMINOSITY",
+        "54:DAYNIGHT_STATUS",
+        "535:DARK_STATUS"
+      ]
+    },
+    {
+      "code": "P54",
+      "title": "Modes de lecture",
+      "family": "Audio",
+      "equipment": true,
+      "fields": [
+        "357:SRC_SEL",
+        "352:TRACK_INTRO_ENABLED",
+        "352:RANDOM_ENABLED",
+        "352:REPEAT_ENABLED",
+        "416:TRACK_INTRO_ENABLED",
+        "416:RANDOM_ENABLED",
+        "416:REPEAT_ENABLED",
+        "675:TRACK_INTRO_ENABLED",
+        "675:USB_FILE_SHUFFLE_STATUS",
+        "675:USB_DIRECTORY_REPEAT_STATUS"
+      ]
+    }
+  ],
+  "overlays": [
+    {
+      "code": "O01",
+      "title": "Ouvrants",
+      "seconds": 3,
+      "priority": 80,
+      "position": "top_left",
+      "fields": [
+        "544:FRONT_LEFT_DOOR_STATUS",
+        "544:FRONT_RIGHT_DOOR_STATUS",
+        "544:REAR_LEFT_DOOR_STATUS",
+        "544:REAR_RIGHT_DOOR_STATUS",
+        "544:TRUNK_STATUS_USER",
+        "544:BONNET_STATUS",
+        "544:FUEL_CAP"
+      ]
+    },
+    {
+      "code": "O02",
+      "title": "Stationnement avant",
+      "seconds": 3,
+      "priority": 85,
+      "position": "bottom_left",
+      "fields": [
+        "225:AAS_DISPLAY_REQUEST",
+        "225:FRONT_STATUS",
+        "225:FRONT_LEFT_STATUS",
+        "225:FRONT_MIDDLE_STATUS",
+        "225:FRONT_RIGHT_STATUS"
+      ]
+    },
+    {
+      "code": "O03",
+      "title": "Stationnement arrière",
+      "seconds": 3,
+      "priority": 86,
+      "position": "bottom_right",
+      "fields": [
+        "225:AAS_DISPLAY_REQUEST",
+        "225:REAR_PARK_ASSIST_STATUS",
+        "225:REAR_LEFT_STATUS",
+        "225:REAR_MIDDLE_STATUS",
+        "225:REAR_RIGHT_STATUS",
+        "246:REVERSE_STATUS"
+      ]
+    },
+    {
+      "code": "O04",
+      "title": "Climatisation",
+      "seconds": 5,
+      "priority": 30,
+      "position": "top_right",
+      "fields": [
+        "483:CENTER_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_TEMPERATURE_SETPOINT",
+        "483:FRONT_RIGHT_TEMPERATURE_SETPOINT",
+        "483:FRONT_LEFT_MIN",
+        "483:FRONT_LEFT_MAX",
+        "483:FRONT_RIGHT_MIN",
+        "483:FRONT_RIGHT_MAX",
+        "483:AIR_SPEED_LEVEL",
+        "483:AC_AUTOMATIC_MODE_STATUS",
+        "483:AC_DUAL_MODE",
+        "483:AIR_RECYCLING_STATUS",
+        "483:COMPRESSOR_STATUS",
+        "483:VISIBILITY_MODE_STATUS",
+        "483:REAR_WINDOW_HEATING_STATUS",
+        "483:FRONT_LEFT_AIRFLOW_DISTRIBUTION",
+        "483:FRONT_RIGHT_AIRFLOW_DISTRIBUTION"
+      ]
+    },
+    {
+      "code": "O05",
+      "title": "Volume et muet",
+      "seconds": 2,
+      "priority": 35,
+      "position": "top_right",
+      "fields": [
+        "421:VOLUME",
+        "357:MUTE",
+        "357:POWER"
+      ]
+    },
+    {
+      "code": "O06",
+      "title": "Carburant faible",
+      "seconds": 3,
+      "priority": 70,
+      "position": "top_left",
+      "fields": [
+        "296:LOW_FUEL",
+        "545:AUTONOMY",
+        "545:CHECK_AUTONOMY",
+        "353:FILTERED_FUEL_LEVEL"
+      ]
+    },
+    {
+      "code": "O07",
+      "title": "Alerte pneus",
+      "seconds": 3,
+      "priority": 95,
+      "position": "top_left",
+      "fields": [
+        "481:GENERAL_TPMS_STATUS",
+        "481:FRONT_LEFT_WHEEL_STATUS",
+        "481:FRONT_RIGHT_WHEEL_STATUS",
+        "481:REAR_LEFT_WHEEL_STATUS",
+        "481:REAR_RIGHT_WHEEL_STATUS",
+        "929:FRONT_LEFT_TYRE_PRESSURE",
+        "929:FRONT_RIGHT_TYRE_PRESSURE",
+        "929:REAR_LEFT_TYRE_PRESSURE",
+        "929:REAR_RIGHT_TYRE_PRESSURE"
+      ]
+    },
+    {
+      "code": "O08",
+      "title": "Risque de verglas",
+      "seconds": 3,
+      "priority": 65,
+      "position": "top_left",
+      "fields": [
+        "246:EXTERNAL_FILTERED_TEMPERATURE"
+      ]
+    },
+    {
+      "code": "O09",
+      "title": "Alerte température moteur",
+      "seconds": 3,
+      "priority": 100,
+      "position": "top_center",
+      "fields": [
+        "360:COOLANT_TEMPERATURE_ALERT",
+        "246:COOLANT_TEMPERATURE",
+        "353:ENGINE_OIL_TEMPERATURE",
+        "360:OIL_TEMPERATURE_ALERT"
+      ]
+    },
+    {
+      "code": "O10",
+      "title": "Alerte pression d’huile",
+      "seconds": 3,
+      "priority": 100,
+      "position": "top_center",
+      "fields": [
+        "360:OIL_PRESSURE_ALERT"
+      ]
+    },
+    {
+      "code": "O11",
+      "title": "Ceintures",
+      "seconds": 3,
+      "priority": 90,
+      "position": "top_left",
+      "fields": [
+        "296:FRONT_LEFT_SEATBELT",
+        "296:FRONT_RIGHT_SEATBELT",
+        "296:REAR_LEFT_SEATBELT",
+        "296:REAR_MIDDLE_SEATBELT",
+        "296:REAR_SEATBELT_NOT_FASTENED",
+        "658:DRIVER_SEATBELT_STATUS",
+        "658:FRONT_PASSENGER_SEATBELT_STATUS",
+        "658:REAR_ROW2_LEFT_SEATBELT_STATUS",
+        "658:REAR_ROW2_CENTER_SEATBELT_STATUS",
+        "658:REAR_ROW2_RIGHT_SEATBELT_STATUS",
+        "658:SEATBELT_EQUIPPED_SEAT_COUNT"
+      ]
+    },
+    {
+      "code": "O12",
+      "title": "Régulateur et limiteur",
+      "seconds": 4,
+      "priority": 40,
+      "position": "top_right",
+      "fields": [
+        "424:FONCT_ACT_LVV_RVV",
+        "424:ETAT_FONCT_LVV_RVV",
+        "424:CRUISE_CONTROL_SPEED",
+        "424:UNITE_CONSIGNE_LVV_RVV"
+      ]
+    },
+    {
+      "code": "O13",
+      "title": "Rapport engagé",
+      "seconds": 3,
+      "priority": 25,
+      "position": "top_right",
+      "fields": [
+        "296:GEAR_POSITION_TO_DISPLAY",
+        "296:GEARBOX_MODE",
+        "296:GEARBOX_TYPE",
+        "296:CURRENT_GEAR_BLINK"
+      ]
+    },
+    {
+      "code": "O14",
+      "title": "Eclairage",
+      "seconds": 3,
+      "priority": 25,
+      "position": "top_right",
+      "fields": [
+        "296:SIDELIGHTS",
+        "296:LOW_BEAM",
+        "296:FULL_BEAM",
+        "296:FRONT_FOG_LIGHTS",
+        "296:REAR_FOG_LIGHTS"
+      ]
+    },
+    {
+      "code": "O15",
+      "title": "Essuyage automatique",
+      "seconds": 3,
+      "priority": 25,
+      "position": "top_right",
+      "fields": [
+        "737:AUTOMATIC_WIPING_STATUS",
+        "360:AUTO_WIPE_STATUS"
+      ]
+    },
+    {
+      "code": "O16",
+      "title": "Révision à prévoir",
+      "seconds": 3,
+      "priority": 45,
+      "position": "top_left",
+      "fields": [
+        "935:DISTANCE",
+        "935:TIME",
+        "935:DISTANCE_SYMBOL",
+        "935:TIME_SYMBOL",
+        "935:MAINTENANCE_TYPE",
+        "935:ICON_STATUS",
+        "935:ICON_STATUS_2"
+      ]
+    },
+    {
+      "code": "O17",
+      "title": "Verrouillage",
+      "seconds": 3,
+      "priority": 25,
+      "position": "top_right",
+      "fields": [
+        "268:VEHICLE_LOCK_STATE"
+      ]
+    },
+    {
+      "code": "O18",
+      "title": "Guidage",
+      "seconds": 3,
+      "priority": 50,
+      "position": "top_center",
+      "fields": [
+        "361:NAVIGATION_STATUS",
+        "361:NAVIGATION_CALCULATION_IN_PROGRESS",
+        "361:DISTANCE_TO_NEXT_MANEUVER",
+        "361:DISTANCE_TO_DESTINATION",
+        "361:ARRIVAL_HOUR",
+        "361:ARRIVAL_MINUTE",
+        "361:MANEUVER_PICTOGRAM_NUMBER",
+        "535:DISTANCE_UNIT"
+      ]
+    },
+    {
+      "code": "O19",
+      "title": "Source audio",
+      "seconds": 3,
+      "priority": 30,
+      "position": "top_right",
+      "fields": [
+        "357:SRC_SEL",
+        "357:POWER"
+      ]
+    },
+    {
+      "code": "O20",
+      "title": "Frein de stationnement",
+      "seconds": 3,
+      "priority": 50,
+      "position": "top_right",
+      "fields": [
+        "296:PARKING_BRAKES"
+      ]
+    },
+    {
+      "code": "O21",
+      "title": "Vitesse",
+      "seconds": 3,
+      "priority": 10,
+      "position": "top_left",
+      "fields": [
+        "182:SPEED"
+      ]
+    },
+    {
+      "code": "O22",
+      "title": "Consommation instantanée",
+      "seconds": 3,
+      "priority": 10,
+      "position": "bottom_left",
+      "fields": [
+        "545:TRIP_INSTANT_FUEL_CONSUMPTION",
+        "545:CHECK_CONSUMPTION"
+      ]
+    },
+    {
+      "code": "O23",
+      "title": "Température extérieure",
+      "seconds": 3,
+      "priority": 10,
+      "position": "top_right",
+      "fields": [
+        "246:EXTERNAL_FILTERED_TEMPERATURE"
+      ]
+    },
+    {
+      "code": "O24",
+      "title": "Autonomie",
+      "seconds": 3,
+      "priority": 10,
+      "position": "bottom_right",
+      "fields": [
+        "545:AUTONOMY",
+        "545:CHECK_AUTONOMY"
+      ]
+    }
+  ]
+}

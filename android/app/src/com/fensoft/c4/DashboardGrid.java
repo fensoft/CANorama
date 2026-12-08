@@ -5,6 +5,8 @@ import android.app.AlertDialog;
 import android.animation.*;
 import org.json.*;
 import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.view.*;
 import android.widget.*;
 import java.util.*;
@@ -61,11 +63,20 @@ final class DashboardGrid extends ViewGroup {
         JSONArray pages=DashboardPages.load(activity);pageBar.removeAllViews();pageBar.setVisibility(pages.length()>1||editing?VISIBLE:GONE);
         LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);pageBar.addView(row);
         DashboardThemes.Palette theme=ThemeUi.current(activity);
-        for(int n=0;n<pages.length();n++){String id=DashboardPages.id(pages,n),name=DashboardPages.title(pages,n);TextView tab=SettingsUi.label(activity,name,14,id.equals(currentPage)?theme.accent:theme.muted);tab.setGravity(Gravity.CENTER);tab.setPadding(SettingsUi.dp(activity,16),0,SettingsUi.dp(activity,16),0);tab.setContentDescription("Page "+name);tab.setSelected(id.equals(currentPage));tab.setFocusable(true);tab.setOnClickListener(v->selectPage(id));row.addView(tab,new LinearLayout.LayoutParams(-2,SettingsUi.dp(activity,40)));if(id.equals(currentPage))tab.post(()->{if(tab.getParent()==row)pageBar.smoothScrollTo(Math.max(0,tab.getLeft()-pageBar.getWidth()/3),0);});}
+        for(int n=0;n<pages.length();n++){
+            String id=DashboardPages.id(pages,n),name=DashboardPages.title(pages,n);boolean active=id.equals(currentPage);
+            TextView tab=SettingsUi.label(activity,name,14,active?theme.text:theme.muted);tab.setGravity(Gravity.CENTER);
+            tab.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);
+            if(active){GradientDrawable pill=new GradientDrawable();pill.setColor(ThemeUi.alpha(theme.accent,42));pill.setCornerRadius(SettingsUi.dp(activity,16));pill.setStroke(SettingsUi.dp(activity,1),ThemeUi.alpha(theme.accent,150));tab.setBackground(new InsetDrawable(pill,SettingsUi.dp(activity,2),SettingsUi.dp(activity,4),SettingsUi.dp(activity,2),SettingsUi.dp(activity,4)));}
+            tab.setPadding(SettingsUi.dp(activity,16),0,SettingsUi.dp(activity,16),0);
+            tab.setContentDescription("Page "+name);tab.setSelected(active);tab.setFocusable(true);tab.setOnClickListener(v->selectPage(id));
+            row.addView(tab,new LinearLayout.LayoutParams(-2,SettingsUi.dp(activity,40)));
+            if(active)tab.post(()->{if(tab.getParent()==row)pageBar.smoothScrollTo(Math.max(0,tab.getLeft()-pageBar.getWidth()/3),0);});
+        }
         if(editing){TextView manage=SettingsUi.label(activity,"•••",18,theme.accent);manage.setGravity(Gravity.CENTER);manage.setContentDescription("Gérer les pages");manage.setFocusable(true);manage.setOnClickListener(v->managePages());row.addView(manage,new LinearLayout.LayoutParams(SettingsUi.dp(activity,52),SettingsUi.dp(activity,40)));}
     }
     void addPage(){
-        if(!editing)return;JSONArray pages=DashboardPages.load(activity);if(pages.length()>=DashboardLayout.MAX_PAGES){Toast.makeText(activity,"16 pages maximum",Toast.LENGTH_SHORT).show();return;}namePage(null,"Page "+(pages.length()+1));
+        if(!editing)return;JSONArray pages=DashboardPages.load(activity);if(pages.length()>=DashboardLayout.MAX_PAGES){Toast.makeText(activity,"64 pages maximum",Toast.LENGTH_SHORT).show();return;}namePage(null,"Page "+(pages.length()+1));
     }
     void managePages(){
         if(!editing)return;JSONArray pages=DashboardPages.load(activity);int index=DashboardPages.index(pages,currentPage);
@@ -103,17 +114,19 @@ final class DashboardGrid extends ViewGroup {
         if(event.getActionMasked()==MotionEvent.ACTION_UP){float dx=event.getX()-swipeX;if(swipeValid&&Math.abs(dx)>SettingsUi.dp(activity,48)&&Math.abs(dx)>Math.abs(event.getY()-swipeY)*1.5f){JSONArray pages=DashboardPages.load(activity);int next=DashboardPages.index(pages,currentPage)+(dx<0?1:-1);if(next>=0&&next<pages.length())selectPage(DashboardPages.id(pages,next));}else if(!swiping)performClick();swiping=false;swipeValid=false;}return true;
     }
     @Override public boolean performClick(){super.performClick();return true;}
-    void add(){if(!editing)return;if(items.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"640 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return;}DashboardEditor.catalogue(activity,false,item->{item.page=currentPage;if(!DashboardLayout.place(items,item)){Toast.makeText(activity,"Pas de place pour ce modèle : réduisez ou retirez un widget",Toast.LENGTH_LONG).show();return;}configure(item,true);});}
+    void add(){if(!editing)return;if(items.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"2560 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return;}DashboardEditor.catalogue(activity,false,item->{item.page=currentPage;if(!DashboardLayout.place(items,item)){Toast.makeText(activity,"Pas de place pour ce modèle : réduisez ou retirez un widget",Toast.LENGTH_LONG).show();return;}configure(item,true);});}
     private void configure(DashboardLayout.Item i,boolean fresh){if(!editing)return;DashboardEditor.configure(activity,i,false,fresh,saved->{
         if(!editing)return false;
         List<DashboardLayout.Item> current=DashboardConfig.load(activity,false);if(DashboardPages.index(DashboardPages.load(activity),saved.page)<0)return false;if(!DashboardLayout.fits(current,saved.id,saved.page,saved.x,saved.y,saved.w,saved.h)){Toast.makeText(activity,"Taille ou position impossible : cases occupées ou hors de la grille",Toast.LENGTH_LONG).show();return false;}
-        if(fresh){if(current.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"640 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return false;}current.add(saved);}else DashboardEditor.replace(current,saved);DashboardConfig.save(activity,false,current);DashboardConfig.prefs(activity).edit().putString("selected_page",saved.page).apply();reload();return true;
+        if(fresh){if(current.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"2560 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return false;}current.add(saved);}else DashboardEditor.replace(current,saved);DashboardConfig.save(activity,false,current);DashboardConfig.prefs(activity).edit().putString("selected_page",saved.page).apply();reload();return true;
     },()->{if(!editing)return;List<DashboardLayout.Item> current=DashboardConfig.load(activity,false);DashboardEditor.remove(current,i.id);DashboardConfig.save(activity,false,current);reload();});}
     void reload(){finishPageAnimation();cancelTouchDrag();items=DashboardConfig.load(activity,false);currentPage=DashboardPages.selected(activity,DashboardPages.load(activity));renderPages();removeAllViews();tiles.clear();
-        for(DashboardLayout.Item i:items){DashboardTile tile=new DashboardTile(activity,i);tile.setOnClickListener(v->{if(editing)configure(i,false);else if(i.renderer.equals("shortcut"))navigate.open(i.source.key);});tile.setOnLongClickListener(v->{if(!editing)return false;android.content.ClipData clip=android.content.ClipData.newPlainText("widget",i.id);return android.os.Build.VERSION.SDK_INT>=24?v.startDragAndDrop(clip,new DragShadowBuilder(v),i,0):v.startDrag(clip,new DragShadowBuilder(v),i,0);});tile.setOnTouchListener((v,event)->touch(tile,event));updateInteraction(tile);tiles.put(i.id,tile);}
         showPage();
     }
-    private void showPage(){removeAllViews();for(DashboardTile tile:tiles.values())if(tile.item.page.equals(currentPage))addView(tile);update();requestLayout();invalidate();}
+    private void createVisibleTiles(){
+        for(DashboardLayout.Item i:items){if(!i.page.equals(currentPage))continue;DashboardTile tile=new DashboardTile(activity,i);tile.setOnClickListener(v->{if(editing)configure(i,false);else if(i.renderer.equals("shortcut"))navigate.open(i.source.key);});tile.setOnLongClickListener(v->{if(!editing)return false;android.content.ClipData clip=android.content.ClipData.newPlainText("widget",i.id);return android.os.Build.VERSION.SDK_INT>=24?v.startDragAndDrop(clip,new DragShadowBuilder(v),i,0):v.startDrag(clip,new DragShadowBuilder(v),i,0);});tile.setOnTouchListener((v,event)->touch(tile,event));updateInteraction(tile);tiles.put(i.id,tile);}
+    }
+    private void showPage(){removeAllViews();tiles.clear();createVisibleTiles();for(DashboardTile tile:tiles.values())if(tile.item.page.equals(currentPage))addView(tile);update();requestLayout();invalidate();}
     void update(){DashboardValues values=new DashboardValues(activity);for(DashboardTile tile:tiles.values())tile.update(values);}
     /** In edit mode, a swipe moves immediately; only a stationary tap opens the editor. */
     private boolean touch(DashboardTile tile,MotionEvent event){

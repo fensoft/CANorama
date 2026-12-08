@@ -61,10 +61,12 @@ final class DashboardVehicleRenderer {
         if(canvas==null||i==null||w<=0||h<=0)return;
         c=canvas;item=i;snapshot=values;data=values==null?null:values.panel(i);theme=palette==null?DashboardThemes.LEGACY:palette;accent=color;
         drawingScale=1;
-        float pad=Math.min(12,Math.min(w,h)*.04f),top=h*.24f,bottom=h*.94f;
+        // The shared tile now supplies its measured content rectangle below the title.
+        float pad=Math.min(12,Math.min(w,h)*.04f),top=pad,bottom=h-pad;
         // Catalogue miniatures and small grid cells cannot carry a full schematic.
         // Lay their essential readings into independent physical slots instead.
-        if(w<300*fontDensity||h<220*fontDensity||i.title==null||i.title.isEmpty()){
+        boolean climateFits=i.type.equals("dualClimate")&&w>=350*fontDensity&&h>=140*fontDensity;
+        if(!climateFits&&(w<300*fontDensity||h<220*fontDensity)||i.title==null||i.title.isEmpty()){
             compact(pad,top,w-pad,bottom);return;
         }
         float scale=Math.min((w-2*pad)/1000f,(bottom-top)/600f);

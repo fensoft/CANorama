@@ -27,6 +27,8 @@ public final class DashboardBackupSelectionInstrumentation extends Instrumentati
     void invalid(JSONObject root)throws Exception{try{parse(root);throw new AssertionError("Accepted invalid sections/content");}catch(IllegalArgumentException expected){}}
     void unique(JSONObject root)throws Exception{Set<String> ids=new HashSet<>();JSONArray pages=root.getJSONArray("pages");Set<String> pageIds=new HashSet<>();for(int n=0;n<pages.length();n++){String id=pages.getJSONObject(n).getString("id");check(ids.add(id),"Page IDs unique");pageIds.add(id);}for(String domain:new String[]{"widgets","overlays"}){JSONArray items=root.getJSONArray(domain);for(int n=0;n<items.length();n++){JSONObject item=items.getJSONObject(n);check(ids.add(item.getString("id")),"All imported identities globally unique");if(domain.equals("widgets"))check(pageIds.contains(item.getString("page")),"Widget page remapped");else check(root.getJSONObject("overlayPositions").getJSONObject(item.getString("id")).getDouble("x")==.25,"Overlay position key remapped");}}}
     void runCases(Context c)throws Exception{
+        largeConfigurationRoundTrip();
+        individualSelectionAndCapacity();
         favorites(c);
         Object old=parse(fixture("old")),incoming=parse(fixture("new"));String original=encode(incoming),oldOriginal=encode(old);
         Object pages=select(incoming,true,false),overlays=select(incoming,false,true);
@@ -50,6 +52,36 @@ public final class DashboardBackupSelectionInstrumentation extends Instrumentati
         JSONObject full=fixture("full");JSONArray many=new JSONArray();JSONObject positions=new JSONObject();for(int n=0;n<64;n++){String id="full-"+n;many.put(new JSONObject().put("id",id).put("type","volume"));}full.put("overlays",many).put("overlayPositions",positions);restore(c,parse(full),true,true,false);Map<String,?> before=new HashMap<>(p.getAll());try{restore(c,incoming,true,true,true);throw new AssertionError("Accepted overlay overflow");}catch(IllegalArgumentException expected){}check(before.equals(p.getAll()),"Capacity failure makes no writes");
         SharedPreferences broken=(SharedPreferences)Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{SharedPreferences.class},(proxy,m,args)->{if(!m.getName().equals("edit"))return m.invoke(p,args);SharedPreferences.Editor real=p.edit();return Proxy.newProxyInstance(getClass().getClassLoader(),new Class<?>[]{SharedPreferences.Editor.class},(editor,operation,values)->{Object value=operation.invoke(real,values);if(operation.getName().equals("commit"))return false;return value instanceof SharedPreferences.Editor?editor:value;});});
         Context failing=new ContextWrapper(c){@Override public SharedPreferences getSharedPreferences(String name,int mode){return name.equals("dashboard_layout")?broken:super.getSharedPreferences(name,mode);}};try{restore(failing,incoming,true,true,false);throw new AssertionError("Failed commit reported success");}catch(java.io.IOException expected){}check(before.equals(p.getAll()),"Failed commit rolls back full snapshot");
+    }
+    void largeConfigurationRoundTrip()throws Exception{
+        JSONObject root=fixture("large");JSONArray pages=new JSONArray(),widgets=new JSONArray();String hash=String.join("",Collections.nCopies(64,"a"));
+        for(int p=0;p<64;p++){String id=p==0?"page-large":"large-"+p;pages.put(new JSONObject().put("id",id).put("title","Page "+p));for(int cell=0;cell<40;cell++)widgets.put(new JSONObject().put("id","large-widget-"+p+"-"+cell).put("type","digital").put("page",id).put("title","Valeur du véhicule "+cell).put("x",cell%8).put("y",cell/8).put("w",1).put("h",1).put("source",new JSONObject().put("key","dbc").put("dbc",hash).put("bus","Confort").put("signal","182:SPEED").put("label","Vitesse du véhicule").put("unit","km/h")));}
+        for(int n=0;n<widgets.length();n++){JSONObject item=widgets.getJSONObject(n);item.put("inputs",new JSONObject().put("trigger",new JSONObject(item.getJSONObject("source").toString())));}
+        root.put("pages",pages).put("widgets",widgets);Object full=parse(root);String encoded=encode(full);check(encoded.getBytes("UTF-8").length>2*1024*1024,"Full ordinary dashboard exercises export above former two MiB limit");
+        Object round=call("read",new Class<?>[]{java.io.InputStream.class},new java.io.ByteArrayInputStream(encoded.getBytes("UTF-8")));check(json(round).getJSONArray("pages").length()==64&&json(round).getJSONArray("widgets").length()==2560,"64 full pages remain importable and exportable without truncation");
+    }
+    void individualSelectionAndCapacity()throws Exception{
+        JSONObject source=fixture("same");source.getJSONArray("pages").put(new JSONObject().put("id","discarded").put("title","Discarded"));
+        JSONObject discarded=new JSONObject(source.getJSONArray("widgets").getJSONObject(0).toString()).put("id","discarded-widget").put("page","discarded");
+        discarded.getJSONObject("source").put("dbc",String.join("",Collections.nCopies(64,"b")));source.getJSONArray("widgets").put(discarded);source.put("selectedPage","discarded");
+        Object incoming=parse(source);String unchanged=encode(incoming);
+        Object selected=call("select",new Class<?>[]{document,Set.class,Set.class,boolean.class},incoming,new HashSet<>(Arrays.asList("page-same")),Collections.emptySet(),false);
+        JSONObject partial=json(selected);check(partial.getJSONArray("pages").length()==1&&partial.getJSONArray("widgets").length()==1&&!flag(selected,"hasOverlays"),"Individual selection imports only complete selected pages; no implicit overlays");
+        Method incompatible=document.getDeclaredMethod("incompatible",String.class);incompatible.setAccessible(true);check(((Integer)incompatible.invoke(selected,String.join("",Collections.nCopies(64,"a"))))==0,"Unselected references do not affect compatibility");
+        check(unchanged.equals(encode(incoming)),"Individual selection is detached");
+        Object old=parse(fixture("same"));JSONObject appended=json(compose(old,selected,true,false,true));check(appended.getJSONArray("pages").getJSONObject(1).getString("title").equals("same (2)"),"Append suffix prevents duplicate titles");
+        appended=json(compose(parse(appended),selected,true,false,true));check(appended.getJSONArray("pages").getJSONObject(2).getString("title").equals("same (3)"),"Repeated append assigns next free suffix");
+        JSONObject replacement=json(compose(old,incoming,true,false,false));check(replacement.getString("selectedPage").equals("page-same"),"Replace opens first imported page, not source active page");
+        JSONObject full=fixture("many");JSONArray many=new JSONArray();for(int n=0;n<64;n++)many.put(new JSONObject().put("id",n==0?"page-many":"many-"+n).put("title","Page "+n));full.put("pages",many);Object capacity=parse(full);
+        try{compose(capacity,selected,true,false,true);throw new AssertionError("Accepted append beyond 64 active pages");}catch(IllegalArgumentException expected){}
+        many.put(new JSONObject().put("id","recovered").put("title","Recovered"));Object recovered=parse(full);check(json(recovered).getJSONArray("pages").length()==65,"Recovered oversize document remains readable without truncation");
+        check(json(compose(recovered,select(incoming,false,true),false,true,false)).getJSONArray("pages").length()==65,"Overlay restore preserves existing recovered pages above cap");
+        JSONObject legacy=fixture("legacy");legacy.getJSONArray("widgets").getJSONObject(0).put("type","rt3Odb").put("renderer","cockpit_panel");Object obsolete=parse(legacy);String before=encode(obsolete);
+        check(((Integer)call("obsoleteCount",new Class<?>[]{document},obsolete))==1,"Legacy centre item remains visible to migration preview");
+        Object sanitized=call("withoutObsolete",new Class<?>[]{document},obsolete);check(json(sanitized).getJSONArray("widgets").length()==0&&json(sanitized).getJSONArray("pages").length()==1,"Selected obsolete widget removed without deleting its personal page");check(before.equals(encode(obsolete)),"Preview sanitization never mutates loaded file");
+        legacy.getJSONArray("widgets").getJSONObject(0).put("type","vehicleCentre").put("renderer","shortcut");Object shortcut=parse(legacy);check(json(shortcut).getJSONArray("widgets").getJSONObject(0).getString("type").equals("vehicleCentre")&&json(shortcut).getJSONArray("widgets").getJSONObject(0).getString("renderer").equals("shortcut"),"Real legacy centre shortcut keeps type and renderer for explicit removal preview");
+        JSONObject empty=fixture("empty").put("overlays",new JSONArray()).put("overlayPositions",new JSONObject());Object emptyDoc=parse(empty);
+        Object explicitEmpty=call("select",new Class<?>[]{document,Set.class,Set.class,boolean.class,boolean.class},emptyDoc,Collections.emptySet(),Collections.emptySet(),false,true);check(flag(explicitEmpty,"hasOverlays")&&!flag(explicitEmpty,"hasPages"),"Explicit empty overlay selection can clear overlays without changing pages");
     }
     void favorites(Context c)throws Exception{
         String hash=String.join("",Collections.nCopies(64,"a"));

@@ -72,9 +72,12 @@ récentes avec `id,device_id,name,created_at,size,sha256,sections`, sans documen
 Le téléchargement renvoie `id,device_id,name,created_at,sha256,document` ; le client
 vérifie l’identité et le checksum avant de proposer la restauration locale.
 
-Limites propres à ces routes : document UTF-8 2 Mio, enveloppe et téléchargement
-4 Mio + 64 Kio, liste 256 Kio, huit requêtes simultanées, réception 10 secondes,
-backend 6 secondes. Le relais refuse redirections, faux accusés, mauvaise identité
+Limites propres à ces routes : document UTF-8 32 Mio, enveloppe et téléchargement
+64 Mio + 64 Kio, liste 256 Kio, huit requêtes simultanées, réception 10 secondes,
+backend 6 secondes. Le document accepte 2560 widgets et 2624 entrées de
+métadonnées de pages (64 pages actives et marge de récupération Android) ;
+les overlays restent limités à 64. Ces limites ne changent aucune autre API.
+Le relais refuse redirections, faux accusés, mauvaise identité
 et checksum de téléchargement incorrect. Les sauvegardes persistent dans
 `/data/c4.sqlite3` et sont incluses dans les sauvegardes HA de l’add-on.
 Aucun changement local ne constitue un déploiement sur l’instance HA.

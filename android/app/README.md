@@ -1,5 +1,86 @@
 # CANorama Android
 
+## Volume et luminosité : Direct / Pourcentage
+
+Dans l’éditeur d’un widget ou overlay **Volume** ou **Luminosité**, ouvrir
+**Valeurs → Affichage du niveau** :
+
+- **Direct** conserve la valeur décodée et ses décimales, sans la limiter à 100.
+- **Pourcentage** convertit les bornes physiques DBC en 0–100 % : par exemple
+  `16` sur une plage `0–32` devient `50 %`. L’unité et la jauge suivent ce mode.
+  Les conversions facteur/décalage sont prises en compte ; une référence DBC
+  absente ou une plage constante ne produit pas de pourcentage inventé.
+
+Le choix est propre à chaque widget/overlay et conservé dans les sauvegardes.
+Les sources internes déjà en % ne sont pas normalisées une seconde fois.
+Ce réglage concerne l’affichage uniquement : il ne règle pas l’audio et ne
+modifie pas la commande de luminosité Android. Les configurations sans ce champ
+restent en mode Direct. Vérifications : tests de plages de jauges (JVM et UI),
+widgets et sauvegardes de disposition.
+
+## Pages libres, modèles et retrait du Centre véhicule
+
+Le **Centre véhicule** et ses fenêtres/onglets ont été retirés : aucun bandeau,
+menu, carte de catalogue ou ancien raccourci ne les rouvre. Les pages libres,
+les widgets configurables et les overlays individuels restent indépendants.
+**Historique**, **Entretien**, **Sources / intégrations** et **Apparence → DARK /
+écran noir** ne dépendent pas d’un contrôleur de Centre.
+
+Avant la migration locale, l’application conserve une archive brute distincte de
+**Annuler la dernière restauration**. Les anciennes cartes/raccourcis supprimés ne
+sont pas remplacés par un autre écran global. Les autres widgets gardent leur
+position ; une page personnelle devenue vide est conservée. Les associations
+apprises visant une action supprimée sont signalées comme **Action à réaffecter**.
+Captures, trajets, favoris, DBC, pleins et rappels existants ne sont pas effacés.
+La conservation des anciens carnets ne promet pas une nouvelle interface dédiée.
+Une ancienne sauvegarde contenant ces cartes annonce leur retrait dans le
+récapitulatif d’import, avant confirmation.
+
+Les modèles prêts à copier se trouvent uniquement dans **Réglages → Sauvegarde /
+restauration → Restaurer → Modèles**. Le modèle **Tableau de bord véhicule** réunit
+**38 pages** et **24 overlays**, tous facultatifs et disponibles hors connexion.
+Aucun élément n’est coché ou installé automatiquement ; **Essentielles** sélectionne
+les quatre synthèses **Conduite**, **Économie**, **Alertes**, **Confort et stationnement**.
+Les pages selon équipement sont identifiées sans présumer leur présence réelle.
+La capacité active est de **64 pages** et **64 overlays** ; un dépassement bloque
+l’opération entière, sans import partiel ni troncature d’un état ancien récupéré.
+
+Les modèles utilisent **197 widgets graphiques** : cadrans, arcs, courbes,
+voyants, silhouettes d’ouvrants et d’éclairage, boucles de ceinture, climatisation
+et pression des pneus autour d’une vue de dessus. Les informations regroupées
+utilisent des cartes compactes plutôt que des listes de texte. Les boucles
+**Ouverte / Bouclée** restent distinctes des rappels de ceinture du véhicule.
+Les modèles mis à jour se recopient par la restauration habituelle ; l’application
+ne remplace pas automatiquement les pages déjà personnalisées.
+
+**Réglages → Overlay** garde uniquement le catalogue générique commun, les instances
+ajoutées et la permission Android de superposition. Les panneaux génériques couvrent
+ouvrants, climatisation, multivaleurs, alertes, trajet, média, appel, navigation,
+pneumatiques et liaison. Chaque instance peut recevoir des sources CAN/DBC, Android
+ou locales, avec libellés, unités, conversions et conditions propres. Les sources et
+interprétations préremplies d’un modèle restent éditables par instance ; les sources
+Android optionnelles ne remplacent pas implicitement les signaux OEM.
+
+Le modèle ne fournit aucune valeur opérationnelle de démonstration ni commande CAN.
+La présence d’une définition dans une DBC ne garantit ni l’équipement ni l’émission
+du signal. Une valeur absente, périmée ou invalide reste inconnue, distincte de zéro.
+Les alertes sur changement prennent une référence initiale sans toutes apparaître
+au démarrage ; répéter une valeur identique ne prolonge pas leur fenêtre. Les
+conditions persistantes et les sources inconnues restent distinctes. Les copies
+d’un overlay ont leurs propres durée, priorité, taille et position ; la priorité
+départage les instances qui se recouvrent, sans regroupement RT3 automatique.
+
+Les jauges d’overlay DBC respectent les bornes physiques et les conversions
+facteur/décalage, y compris les facteurs négatifs. Une référence absente ou une
+plage constante n’invente pas d’échelle 0–100. Les petites tuiles privilégient les
+titres lisibles sur deux lignes et conservent leur texte complet accessible.
+
+Vérifications : `tests/run-vehicle-dashboard-model-tests.ps1`,
+`tests/run-dashboard-backup-tests.ps1`, `../../tests/run-dashboard-backup-selection-tests.ps1`,
+`tests/run-portable-panels-tests.ps1`, `tests/run-portable-runtime-tests.ps1`,
+`tests/run-overlay-policy-tests.ps1` et `tests/run-overlay-relocation-ui-tests.ps1`.
+Les tests UI restent réservés à l’émulateur ; la validation sur véhicule est distincte.
+
 ## ADB au démarrage
 
 Dans **Réglages → Autorisations**, **ADB on au démarrage** réactive le débogage
@@ -576,106 +657,89 @@ Vérifications :
   36 modèles. Restaure les préférences initiales du tableau de bord. Captures
   dans le dossier externe de l’application `dashboard-previews/`.
 
-## Sauvegardes, restauration et profils C4 I
+## Sauvegardes, restauration et modèles
 
-Dans **Réglages → Sauvegarde / restauration**, **Sauvegarder** demande les éléments
-à inclure (pages et widgets, overlays, ou les deux), puis crée un fichier JSON via le
-sélecteur de fichiers Android. Le contenu est figé avant l’ouverture du sélecteur,
-y compris si Android recrée l’activité pendant le choix du fichier.
+Dans **Réglages → Sauvegarde / restauration**, **Sauvegarder** demande les sections
+à inclure : pages avec leurs widgets, overlays, signaux favoris. Le document est
+figé avant le choix de destination **Fichier local**, **Cloud** ou **Cloud et fichier
+local**, y compris si Android recrée l’activité pendant le sélecteur système.
 
-Selon la sélection, le fichier contient les pages avec leurs widgets et leur grille 8 × 5,
-sources DBC, conversions, apparences et seuils ; overlays avec leurs sources,
-déclencheurs, durées, activation, taille, ancrages et positions déplacées. Les
-positions flottantes sont normalisées pour rester utilisables sur un autre écran.
-Il ne contient ni jetons/serveurs de synchronisation, ni commandes/associations
-globales, ni historique de trajet, ni applications de la barre de menu, ni la DBC
-elle-même. Le thème et le fond globaux ne sont pas modifiés par une restauration.
+**Restaurer → Fichier local / Cloud / Modèles** emprunte un parcours commun :
 
-**Restaurer un fichier**, **Profils C4 I** et **Annuler la dernière restauration**
-nécessitent le **mode Disposition**. Si celui-ci est désactivé, le bouton
-**Activer le mode Disposition** dans cette même fenêtre déverrouille les trois
-actions sans devoir retourner aux paramètres. Activer le mode ne restaure rien. Le fichier est d’abord
-lu et intégralement validé, puis une confirmation indique le nombre de widgets et
-d’overlays et permet de choisir les sections, puis le remplacement ou l’ajout. Annuler ne change
-rien. **Annuler la dernière restauration** permet de restaurer leur état précédent.
-Les commandes et la sélection DBC restent indépendantes de cette opération.
+1. Choisir individuellement les pages et overlays, et éventuellement les favoris.
+   Rien n’est présélectionné, même pour un fichier d’une seule page. La recherche
+   conserve les sélections masquées ; les familles et **Essentielles** sont des
+   raccourcis explicites. Une page est copiée avec tous ses widgets.
+2. Choisir **Tout remplacer** ou **Ajouter (append)**, sans mode proposé par défaut.
+   Le même mode s’applique aux pages, overlays et favoris effectivement choisis.
+3. Vérifier le récapitulatif : source, pages/widgets, éléments conservés ou retirés,
+   doublons renommés, anciennes cartes obsolètes, compatibilité DBC et totaux finaux.
+4. Confirmer **Restaurer**. Annuler à une étape ne modifie ni disposition ni DBC.
 
-Le format `CANorama.dashboard`, version 2 (import version 1 compatible), impose
-8 colonnes et 5 lignes par page, des ID uniques, des éléments reconnus, aucune
-collision sur une même page et des nombres/plages valides. Limites : 16 pages,
-40 widgets par page, 64 overlays, fichier UTF-8 de 2 Mio. Les fichiers invalides
-sont refusés avant toute écriture ; widgets, overlays et positions sont enregistrés
-dans une seule transaction de préférences. Un changement de position seul est
-aussi appliqué aux fenêtres déjà affichées. Les sources d’une autre DBC restent
-indisponibles : elles ne sont jamais réassociées par une simple ressemblance de nom.
+Le **mode Disposition** protège la restauration et son annulation. Le bouton
+**Activer le mode Disposition** dans cette catégorie le déverrouille sans restaurer
+quoi que ce soit. La sauvegarde reste possible hors édition.
 
-### Profils prêts à restaurer
+En remplacement, toutes les pages actuelles sont remplacées seulement si des pages
+ont été choisies ; la première importée est ouverte. Overlays et favoris non choisis
+restent strictement conservés. Une section explicitement vide ne peut effacer les
+overlays actuels qu’après sélection et récapitulatif explicite de cet effet.
 
-**Profils C4 I** ouvre directement l’aperçu d’un profil complet : sa restauration
-remplace les pages actuelles par quatre pages de même niveau, nommées **Conduite**,
-**Économie**, **Diagnostic** et **Confort et stationnement**. Aucun sous-menu de
-profils ni sous-page n’est créé ; la page Conduite est sélectionnée. L’état
-précédent reste disponible dans **Annuler la dernière restauration**.
+En ajout, les pages choisies suivent les pages actuelles, sans fusion par nom. Elles
+reçoivent de nouveaux identifiants ; les doublons prennent les suffixes **(2)**,
+**(3)**… annoncés avant confirmation. Les overlays choisis sont ajoutés comme copies
+indépendantes ; les favoris sont fusionnés par référence/bus/signal, en gardant les
+noms locaux. La page actuelle reste ouverte ; **Ouvrir les pages ajoutées** est proposé
+après réussite. Ajouter deux fois le même modèle conserve deux copies indépendantes.
 
-Les quatre fichiers sources restent également disponibles dans
-[assets/dashboard-presets/](assets/dashboard-presets/) :
+Le format `CANorama.dashboard` **version 3** importe aussi les versions 1 et 2.
+Il conserve la grille **8 × 5**, les sources/conversions/interprétations, les réglages
+par instance et les positions flottantes normalisées. Les identifiants, références
+de pages, collisions, nombres et limites sont validés avant toute écriture :
+**64 pages actives**, **40 widgets par page**, **64 overlays**, **32 Mio UTF-8**.
+Une configuration locale récupérée au-delà de la capacité n’est pas tronquée ; son
+état précédent peut être récupéré par **Annuler la dernière restauration**, y compris
+la page sélectionnée. L’enregistrement est atomique ; un échec ne laisse pas une
+demi-restauration et conserve l’état précédent.
 
-| Profil | Widgets | Overlays | Contenu principal |
-| --- | ---: | ---: | --- |
-| [Conduite](assets/dashboard-presets/c4-i-conduite.json) | 13 | 3 | Grands cadrans vitesse/régime, températures, carburant, consommations |
-| [Économie](assets/dashboard-presets/c4-i-economie.json) | 14 | 3 | Courbe de consommation, autonomie, moyennes des trajets 1 et 2 |
-| [Diagnostic](assets/dashboard-presets/c4-i-diagnostic.json) | 14 | 4 | Historiques moteur/huile, tension du calculateur frein, voyants et alerte thermique |
-| [Confort et stationnement](assets/dashboard-presets/c4-i-confort.json) | 10 | 3 | Grand radar, températures extérieure/habitacle, volume et luminosité |
+Cette restauration porte uniquement sur l’affichage. Elle ne modifie ni associations
+CAN/KEY, ni DBC active, jetons, intégrations, captures, trajets, carnets, thème ou
+fond global. Les sections étrangères d’un fichier global ne sont pas appliquées.
+Les références nécessaires sont calculées sur la sélection effective. Une DBC
+incompatible n’est jamais sélectionnée ni réassociée automatiquement : les pages
+peuvent être préparées hors ligne avec leurs sources indisponibles.
 
-Le profil complet inclut les 51 widgets et une seule copie des overlays radar,
-volume et luminosité, ainsi que l’alerte thermique du diagnostic. La référence est
-**Citroën C4 I, B5/c4, AEE2004.full, bus LS.CONF**, issue de PSA-RE embarqué à la
-révision `67f7581e7622410efdbb29c7eda3b86982b9b450`. Ce n’est pas B5/picasso.
-Empreinte de la DBC générée :
+### Catalogue embarqué
+
+[Tableau de bord véhicule](assets/dashboard-presets/vehicle-dashboard.json) propose
+38 pages d’usage courant et 24 overlays facultatifs, sans catalogue technique caché.
+Les quatre synthèses et les variantes selon équipement appartiennent à cette même
+bibliothèque. Les anciens fichiers restent lisibles pour compatibilité ; aucun
+bouton séparé Profils C4 I / Profils RT3 ne contourne la sélection commune.
+
+La référence technique est **Citroën C4 I, B5/c4, AEE2004.full, bus LS.CONF**, issue
+de PSA-RE embarqué à la révision `67f7581e7622410efdbb29c7eda3b86982b9b450` (pas
+B5/picasso), SHA-256
 `8373def19c1855eb7d0b5f1c49a6d06083f41c60ce832508232c34b196e0d1cf`.
+Les associations attendues sont versionnées dans la
+[définition des modèles](../scripts/vehicle-model-definition.json). Les conversions,
+gardes et déclencheurs sont construits par le
+[générateur](../scripts/generate-vehicle-model.mjs), sans dépendance aux notes locales.
+Après génération de la DBC canonique par `tests/run-c4-dashboard-presets-tests.ps1`,
+exécuter depuis la racine `node android/scripts/generate-vehicle-model.mjs` pour
+reproduire l’asset embarqué ; un autre chemin DBC peut être passé en argument.
+Les consignes de climatisation, pressions de pneus et distances de navigation sont
+interprétées, pas affichées comme codes bruts. Une définition candidate n’est pas
+une validation sur le véhicule ; aucune émission ou commande n’est ajoutée.
 
-Si cette référence n’est pas active, la fenêtre propose d’abord **Sélectionner DBC
-C4 I**. Cette étape distincte sélectionne la référence locale, sans envoi au backend
-et sans restaurer le profil. Une nouvelle confirmation permet ensuite de restaurer
-widgets et overlays ; son annulation conserve leur disposition précédente.
+Vérifications : `tests/run-dashboard-backup-tests.ps1` (SAF, sélection, modèles,
+annulation, undo et positions réelles), `../../tests/run-dashboard-backup-selection-tests.ps1`
+(sélection fine, références, identifiants, capacité et aller-retour de 64 pages
+complètes dépassant 2 Mio), `tests/run-dashboard-cloud-ui-tests.ps1` et
+`tests/run-vehicle-dashboard-model-tests.ps1` (DBC exacte, 38 pages, 24 overlays,
+conversions et déclencheurs). Ce sont des contrôles logiciels/émulateur, pas une
+recette sur véhicule.
 
-Correspondances contrôlées dans la DBC, avec facteurs/décalages DBC déjà appliqués :
-
-| Donnée | Clé exacte | Traitement dans le profil |
-| --- | --- | --- |
-| Vitesse / régime | `182:SPEED`, `182:RPM` | km/h / tr/min, sans double mise à l’échelle |
-| Température moteur / extérieure filtrée | `246:COOLANT_TEMPERATURE`, `246:EXTERNAL_FILTERED_TEMPERATURE` | °C |
-| Température huile / réservoir | `353:ENGINE_OIL_TEMPERATURE`, `353:FILTERED_FUEL_LEVEL` | °C / % |
-| Consommation instantanée | `545:TRIP_INSTANT_FUEL_CONSUMPTION` | L/100 km, uniquement si `545:CHECK_CONSUMPTION = 0` |
-| Autonomie | `545:AUTONOMY` | km, uniquement si `545:CHECK_AUTONOMY = 0` |
-| Consommations moyennes | `673:MEAN_CONSUMPTION`, `609:MEAN_CONSUMPTION` | Trajets 1 et 2 en L/100 km |
-| Contact | `246:MAIN_STATUS` | 0 = arrêt, 1/2 = contact/démarreur ; 3 inconnu masqué |
-| Marche arrière | `246:REVERSE_STATUS` | Booléen exact, pas une interprétation non nulle du rapport de boîte |
-| Volume / luminosité | `421:VOLUME`, `54:BRIGHTNESS` | Respectivement ×100/30 et ×100/15 pour les pourcentages |
-| Radar | `225:*_STATUS`, six capteurs | 0 = très proche, 7 = très loin ; conversion −valeur + 7 en barres de proximité |
-| Affichage radar | `225:AAS_DISPLAY_REQUEST` | Demande d’affichage booléenne |
-| Température habitacle | `400:CABIN_AIR_TEMPERATURE` | Température réellement mesurée, pas une consigne relative |
-| Tension calculateur frein | `230:BATTERY_VOLTAGE_UC_BRAKE` | V, libellé spécifique au calculateur |
-
-Les sources des profils masquent les valeurs hors des plages physiques et attendent
-leurs indicateurs de validité. `182:FUEL_CONSUMPTION` (mm³ injectés) n’est pas utilisé
-comme L/100 km. Les consignes de climatisation gauche/droite à codage relatif non
-linéaire ne sont pas faussement présentées en °C. Les définitions disponibles ne
-garantissent pas que tous les équipements émettent ces signaux sur un véhicule.
-
-Vérifications reproductibles :
-
-- `tests/run-dashboard-backup-tests.ps1` : aller-retour widgets/overlays/positions,
-  validation stricte, échec d’écriture et rollback, export/import de fichiers via
-  les mêmes chemins SAF que l’interface (sélecteur système intercepté), annulation,
-  undo, profils embarqués et position réelle d’un overlay après restauration.
-- `tests/run-c4-dashboard-presets-tests.ps1` : génération fraîche de la DBC B5/c4
-  depuis l’archive embarquée, présence des signaux, placements, décodage de trames
-  connues, conversions/validité et reproductibilité des quatre JSON. Ce test exécute
-  `tests/generate-dashboard-presets.ps1 -Check` ; le générateur peut régénérer les
-  fichiers avec la DBC B5/c4 exacte passée via `-DbcPath`.
-
-Ces contrôles sont logiciels et sur émulateur ; aucun essai sur véhicule n’est inclus.
 # Appairage HA sans copie de token
 
 Dans **Réglages → Synchronisation · HA → Configurer la connexion Home Assistant**, renseigner
@@ -698,7 +762,7 @@ de capture et de suppression locale, sans réglages d’envoi HA.
 
 ### Pages du dashboard
 
-L’accueil peut contenir jusqu’à **16 pages**, chacune avec sa grille indépendante
+L’accueil peut contenir jusqu’à **64 pages**, chacune avec sa grille indépendante
 **8 × 5**. Les onglets en bas permettent de choisir une page ; hors mode
 Disposition, un balayage horizontal dans la grille passe à la page voisine.
 La dernière page ouverte est conservée au redémarrage. Aucun header n’est ajouté.
@@ -714,12 +778,13 @@ En **mode Disposition** :
 - **Réglages → Apparence → Gérer les pages du dashboard** active ce mode et ouvre
   la gestion. Les gestes de déplacement des widgets restent prioritaires en édition.
 
-Les courbes et min/max continuent d’être suivis sur les pages masquées tant que
-l’accueil est affiché. Les overlays restent globaux, indépendants de la page.
-La sauvegarde JSON **version 2** inclut toutes les pages, leur ordre, leurs noms,
-la page ouverte, tous les widgets et les overlays avec leurs positions. La restauration
-et son annulation conservent cet ensemble atomiquement. Les fichiers version 1
-et profils C4 I existants restent importables sous la forme d’une page « Accueil ».
+Seule la page affichée crée et actualise ses vues ; restaurer un catalogue ne
+crée pas toutes ses pages en arrière-plan. Les overlays restent globaux et explicites.
+La sauvegarde JSON **version 3** inclut toutes les pages, leur ordre, leurs noms,
+la page ouverte, tous les widgets et les overlays avec leurs positions. Une restauration
+ouvre la première page remplacée ou conserve la page actuelle en ajout ; son annulation
+rétablit l’état précédent. Les fichiers version 1 sans pages restent importables
+sous la forme d’une page « Accueil » ; les anciennes versions multipages gardent leur structure.
 ### Récupération des pages manquantes
 
 Si un ancien état local référence une page absente de la liste des pages,
@@ -728,7 +793,7 @@ les widgets à leur position d’origine. Sources DBC, conversions et overlays n
 sont pas réécrits. Une sélection de page devenue invalide revient à la première page.
 Cette récupération permet aussi de sauvegarder l’état précédent avant une
 restauration et de l’annuler ensuite, même lorsque cet état était incohérent.
-La création reste limitée à 16 pages ; des pages récupérées supplémentaires sont
+La création reste limitée à 64 pages ; des pages récupérées supplémentaires sont
 conservées plutôt que supprimées. Les imports restent validés : aucune référence
 de page inconnue n’est ignorée et aucun widget n’est supprimé silencieusement.
 ### Animation des pages
@@ -755,14 +820,16 @@ courbes, barres et petits widgets. Les textes longs restent ajustés à la large
 ### Section unique et restauration sélective
 
 **Réglages → Sauvegarde / restauration** regroupe désormais sauvegarde JSON,
-restauration de fichier, profils C4 I et annulation. Les liens doublons dans
+restauration Fichier local / Cloud / Modèles et annulation. Les liens doublons dans
 Apparence et Overlay ont été retirés. Les exports DBC et CSV CAN sont également
 rangés dans cette catégorie, sous **Exports de données**, au lieu du véhicule/logger.
 
-À l’export et à la restauration, choisissez **Pages et widgets**, **Overlays** et/ou
-**Signaux favoris**, y compris les favoris seuls. Un fichier partiel indique ses sections ; une section absente ne peut
-pas être cochée à l’import et ne supprime jamais les données actuelles.
-Lorsqu’on restaure les pages, un choix explicite est requis :
+À l’export, choisissez les sections **Pages et widgets**, **Overlays** et/ou
+**Signaux favoris**, y compris les favoris seuls. À la restauration, les pages et
+overlays sont sélectionnés individuellement, les favoris en section indépendante.
+Un fichier partiel indique ses sections ; une section absente n’est pas proposée
+à l’import et ne supprime jamais les données actuelles.
+Pour toutes les sections choisies, un mode explicite et commun est requis :
 
 - **Tout remplacer** remplace les pages et widgets actuels. Les overlays ne sont
   remplacés que s’ils sont cochés.
@@ -779,10 +846,10 @@ sont pas réinitialisés lors d’un ajout ou d’une restauration des seules pa
 Les fichiers version 1/2 sans sélection explicite restent compatibles (deux sections).
 Les nouveaux exports version 3 ajoutent `favorites` dans `sections` et le tableau
 `favoriteSignals` (champs `dbc`, `bus`, `signal`, `name`, 2048 entrées maximum).
-Le choix **Fusionner les favoris** est indépendant du mode des pages : les noms
-locaux sont prioritaires en cas de doublon. Sans fusion, la liste est remplacée,
-y compris par une liste vide. Une ancienne sauvegarde ou un profil C4 sans favoris
-ne touche jamais aux favoris locaux. L'annulation restaure aussi les favoris.
+En ajout, les favoris choisis sont fusionnés et les noms locaux sont prioritaires
+en cas de doublon. En remplacement, seuls les favoris explicitement choisis sont
+remplacés, y compris par une liste vide confirmée. Une ancienne sauvegarde ou un
+modèle sans favoris ne touche jamais aux favoris locaux. L’annulation restaure aussi les favoris.
 Les anciens marqueurs `pages` et `overlays` restent compatibles.
 La DBC elle-même et les captures CSV restent des exports
 séparés, pas des données modifiées par la restauration JSON du dashboard.
@@ -797,8 +864,8 @@ ou jetons de connexion.
 
 **Restaurer → Cloud** affiche les sauvegardes de cet appareil. Le téléchargement
 vérifie l’identité, l’empreinte SHA-256 et le document avant de proposer le même
-aperçu que pour un fichier : sections à restaurer puis **Tout remplacer** ou
-**Ajouter aux pages existantes**. Il n’applique rien sans confirmation et requiert
+parcours que pour un fichier : choix individuels sans présélection, **Tout remplacer**
+ou **Ajouter (append)** sans mode par défaut, puis récapitulatif. Il n’applique rien sans confirmation et requiert
 le mode Disposition. L’annulation de la dernière restauration reste disponible.
 
 Une sauvegarde cloud n’est annoncée réussie qu’après accusé vérifié du serveur.
@@ -853,18 +920,18 @@ démonstration. Après enregistrement, le widget réel reste lié à sa source e
 reçoit jamais de valeur d’exemple. La configuration, les sauvegardes et les
 commandes CAN/KEY ne contiennent ni n’utilisent ces échantillons.
 
-### Douze instruments C4 I spécialisés
+### Instruments véhicule spécialisés
 
-Le catalogue propose désormais : **Voiture et ouvrants**, **Éclairage extérieur**,
+Le catalogue propose désormais : **Ouvrants**, **Eclairage**,
 **Climatisation bi-zone**, **Régulateur / limiteur**, **Pression des pneus**,
 **Échéance d’entretien**, **Températures eau / huile**, **Réservoir et autonomie**,
-**Alertes ceintures**, **Rapport et mode de boîte**, **Tension calculateur frein**,
+**Ceintures**, **Rapport et mode de boîte**, **Tension calculateur frein**,
 et **Diagnostic climatisation**. Ils utilisent des vues dédiées, pas seulement
 une valeur numérique générique. Les sources Confort sont préconfigurées pour la
 DBC B5/c4 auditée ; aucun changement automatique de référence DBC n’est effectué.
 Les valeurs non reçues, sentinelles ou liées à une autre DBC restent indisponibles.
 
-Chaque entrée est réaffectable dans Données. Voiture et ouvrants propose une
+Chaque entrée est réaffectable dans Données. Ouvrants propose une
 carrosserie **3 ou 5 portes**. Couleur, précision et disposition restent réglables,
 et les entrées/carrosserie sont conservées dans les sauvegardes locales/cloud.
 Les courbes eau/huile et tension gardent jusqu’à cinq minutes d’échantillons bornés,

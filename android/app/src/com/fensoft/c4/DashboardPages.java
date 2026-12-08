@@ -7,7 +7,7 @@ import java.util.*;
 
 /** Stable page identities: renaming/reordering never changes a widget's destination. */
 final class DashboardPages {
-    // Creation stays capped at 16; recovery needs room for each existing widget's orphaned page.
+    // Creation stays capped at 64; recovery needs room for each existing widget's orphaned page.
     static final int MAX_STORED_PAGES=DashboardLayout.MAX_PAGES+DashboardLayout.MAX_WIDGETS;
     static JSONObject page(String id,String title){try{return new JSONObject().put("id",id).put("title",title);}catch(JSONException e){throw new IllegalArgumentException(e);}}
     static JSONArray defaults(){return new JSONArray().put(page(DashboardLayout.HOME_PAGE,"Accueil"));}

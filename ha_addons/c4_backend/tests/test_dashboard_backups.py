@@ -102,7 +102,7 @@ def test_invalid_snapshot(tmp_path, change):
         assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
 
 
-def test_document_validation_limits_and_listing(tmp_path):
+def test_document_validation_limits_and_listing(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path, 'test')) as client:
         for edits in ({'sections': []}, {'sections':['pages','pages']}, {'rows':4},
                       {'widgets':{}}, {'pages':[]}, {'widgets':[{'x':8}]},
@@ -114,15 +114,19 @@ def test_document_validation_limits_and_listing(tmp_path):
             payload['document'] = json.dumps(root)
             payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
             assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
-        payload = backup(); payload['document'] += ' ' * (2*1024*1024)
-        payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
-        assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
-        assert client.post(PATH, headers=ADMIN, content=b'x'*(4*1024*1024+65537)).status_code == 413
+        # Exercise the actual boundary branches without allocating a 64 MiB request.
+        with monkeypatch.context() as limits:
+            limits.setattr('app.dashboard_backups.MAX_DOCUMENT', 1024)
+            limits.setattr('app.main.MAX_ENVELOPE', 4096)
+            payload = backup(); payload['document'] += ' ' * 1024
+            payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
+            assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
+            assert client.post(PATH, headers=ADMIN, content=b'x'*4097).status_code == 413
         # A document above the general 2MiB JSON-envelope limit remains accepted.
         payload = backup(); root = json.loads(payload['document'])
-        root['padding'] = '\n'*(750*1024); payload['document'] = json.dumps(root)
+        root['padding'] = 'x'*(3*1024*1024); payload['document'] = json.dumps(root)
         payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
-        assert len(json.dumps(payload).encode()) > 2*1024*1024
+        assert len(payload['document'].encode()) > 2*1024*1024
         assert client.post(PATH, headers=ADMIN, json=payload).status_code == 201
         for _ in range(101):
             assert client.post(PATH, headers=ADMIN, json=backup()).status_code == 201
@@ -161,3 +165,45 @@ def test_browser_accounts_only_access_their_own_device_backups(tmp_path):
             assert client.get(path, headers=browser_b, params={'device_id':'phone-a'}).status_code == 403
             assert client.get(path, headers=browser_a, params={'device_id':'phone-b'}).status_code == 403
             assert client.get(path, headers=ADMIN, params={'device_id':'phone-a'}).status_code == 200
+
+
+def test_full_64_page_capacity_and_recovered_metadata(tmp_path):
+    from app.dashboard_backups import document_sections
+    root = json.loads(backup()['document'])
+    root['pages'] = [{'id': f'page-{page}', 'title': f'Page {page}'} for page in range(64)]
+    root['selectedPage'] = 'page-0'
+    root['widgets'] = [
+        {'id': f'w-{page}-{cell}', 'type': 'digital', 'page': f'page-{page}',
+         'x': cell % 8, 'y': cell // 8, 'w': 1, 'h': 1}
+        for page in range(64) for cell in range(40)
+    ]
+    assert len(root['widgets']) == 2560
+    document = json.dumps(root)
+    payload = {**backup(), 'document': document, 'sha256': hashlib.sha256(document.encode()).hexdigest()}
+    with TestClient(create_app(tmp_path, 'test')) as client:
+        response = client.post(PATH, headers=ADMIN, json=payload)
+        assert response.status_code == 201, response.text
+        saved = client.get(PATH+'/'+payload['id'], headers=ADMIN, params={'device_id':'phone-123'})
+        assert saved.json()['document'] == document
+    # Recovery metadata remains exportable, but cannot bypass the widget cap.
+    root['pages'].extend({'id': f'page-{n}', 'title': 'Recovered'} for n in range(64, 2624))
+    assert document_sections(json.dumps(root)) == ['pages', 'overlays']
+    root['widgets'].append({'id': 'overflow', 'type': 'digital', 'page': 'page-64'})
+    with pytest.raises(ValueError):
+        document_sections(json.dumps(root))
+    root['widgets'].pop()
+    root['pages'].append({'id': 'page-overflow'})
+    with pytest.raises(ValueError):
+        document_sections(json.dumps(root))
+
+
+def test_display_only_limit_constants_match_android():
+    from app.dashboard_backups import MAX_DOCUMENT, MAX_ENVELOPE
+    from app.main import MAX_BODY
+    assert MAX_DOCUMENT == 32 * 1024 * 1024
+    assert MAX_ENVELOPE == 64 * 1024 * 1024 + 64 * 1024
+    assert MAX_BODY == 2 * 1024 * 1024
+    from pathlib import Path
+    android = Path(__file__).parents[3] / 'android/app/src/com/fensoft/c4'
+    assert 'WIRE_LIMIT=64*1024*1024+64*1024' in (android / 'DashboardCloudClient.java').read_text(encoding='utf-8')
+    assert 'MAX_BYTES=32*1024*1024' in (android / 'DashboardBackup.java').read_text(encoding='utf-8')

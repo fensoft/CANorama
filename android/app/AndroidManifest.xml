@@ -21,6 +21,10 @@
         <provider android:name=".ApkUpdateProvider" android:authorities="com.fensoft.c4.apkupdates"
             android:exported="false" android:grantUriPermissions="true"/>
         <service android:name=".SimulationService" android:exported="false"/>
+        <service android:name=".CockpitNotificationListener" android:label="RT3 - sources Android" android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE" android:exported="true">
+            <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
+        </service>
+        <activity android:name=".CockpitVoiceActivity" android:exported="false"/>
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
         </receiver>

@@ -8,7 +8,7 @@ public final class DashboardThemesTest {
     private static double luminance(int c){return .2126*channel((c>>16)&255)+.7152*channel((c>>8)&255)+.0722*channel(c&255);}
     private static double contrast(int a,int b){double x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);}
     public static void main(String[] args){
-        check(DashboardThemes.ALL.length==20,"Exactly twenty selectable themes");
+        check(DashboardThemes.ALL.length==28,"Twenty existing plus eight approved RT3 themes");
         HashSet<String> ids=new HashSet<>();
         for(DashboardThemes.Palette t:DashboardThemes.ALL){
             check(ids.add(t.id),"Duplicate ID: "+t.id);
@@ -25,6 +25,6 @@ public final class DashboardThemesTest {
         check(DashboardThemes.fraction(-10,100)==0,"Negative clamps");
         check(DashboardThemes.fraction(150,100)==1,"Overflow clamps");
         check(DashboardThemes.fraction(50,100)==.5,"Scale");
-        System.out.println("PASS twenty themes, stable IDs, fallback, contrast and gauge scaling");
+        System.out.println("PASS twenty-eight themes, stable IDs, fallback, contrast and gauge scaling");
     }
 }

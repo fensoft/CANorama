@@ -73,6 +73,21 @@ public final class DashboardLayoutTest {
         overlay.enabled=true;overlay.trigger="reverse";
         check(rule.visible(overlay,Double.NaN,true,6000),"Reverse trigger does not require primary numeric source");
         check(!rule.visible(overlay,0,false,6001),"Reverse trigger hides on exit");
+        overlay.trigger="below";overlay.threshold=3;overlay.hysteresis=2;rule=new OverlayRule();
+        check(rule.visible(overlay,2,false,7000),"Ice alert enters below threshold");
+        check(rule.visible(overlay,4,false,7001),"Hysteresis retains alert in transition band");
+        check(!rule.visible(overlay,5,false,7002),"Alert releases at rearm threshold");
+        check(!rule.visible(overlay,4,false,7003),"Transition band does not retrigger");
+        check(!rule.visible(overlay,Double.NaN,false,7004),"Unknown never becomes recovered zero");
+        overlay.trigger="change";rule=new OverlayRule();Map<String,String> changed=new LinkedHashMap<>();changed.put("volume","15");changed.put("mute","0");
+        check(!rule.visibleChanges(overlay,changed,8000),"Independent change fields establish their baseline");
+        changed.put("mute",null);check(!rule.visibleChanges(overlay,changed,8100),"One expired dependency cannot flash an unchanged value");
+        changed.put("mute","0");check(!rule.visibleChanges(overlay,changed,8200),"Reacquired same value is a fresh baseline");
+        changed.put("mute",null);changed.put("volume","16");check(rule.visibleChanges(overlay,changed,8300),"Known volume change still works when mute is unavailable");
+        check(DashboardLayout.MAX_PAGES==64,"38-page model can append to ordinary dashboards");
+        check(DashboardLayout.type("exteriorLights").name.equals("Eclairage"),"Lighting uses requested unbranded title");
+        for(DashboardLayout.Type type:DashboardLayout.TYPES)check(!type.group.contains("C4 I"),"User-facing catalogue categories are vehicle neutral");
+        for(DashboardLayout.Type type:DashboardLayout.TYPES)check(!type.renderer.equals("cockpit_panel")&&!type.id.equals("vehicleCentre"),"Removed Centre is not in catalogue");
         System.out.println("PASS dashboard placement, sources and overlay lifecycle");
     }
 }

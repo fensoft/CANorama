@@ -24,6 +24,7 @@ final class SettingsPanel extends LinearLayout {
         {"associations","Association","lucide_link"},
         {"appearance","Apparence","lucide_pencil"},
         {"overlays","Overlay","lucide_layers"},
+        {"sources","Sources / intégrations","lucide_radio"},
         {"backup","Sauvegarde / restauration","lucide_history"},
         {"sync","Synchronisation · HA","lucide_refresh_cw"},
         {"permissions","Autorisations","lucide_shield_check"},

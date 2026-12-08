@@ -5,7 +5,7 @@ import java.util.*;
 /** Platform-independent dashboard catalogue, placement and signal conversion. */
 final class DashboardLayout {
     static final int MIN_PRECISION=-6,MAX_PRECISION=6;
-    static final int COLUMNS=8,ROWS=5,MAX_PAGES=16;
+    static final int COLUMNS=8,ROWS=5,MAX_PAGES=64;
     static final int MAX_WIDGETS=MAX_PAGES*COLUMNS*ROWS;static final String HOME_PAGE="home";
     static final class Type {
         final String id,name,group,renderer,key,unit;final double min,max;final int w,h;
@@ -50,48 +50,86 @@ final class DashboardLayout {
         t("camera","Raccourci Caméra","Raccourcis","shortcut","CVBS","",0,1,2,1),
         t("trips","Raccourci Historique","Raccourcis","shortcut","Historique","",0,1,2,1),
         t("alarm","Alerte à seuil","Alertes","condition","","",0,100,3,1),
-        t("openings","Voiture et ouvrants","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
-        t("exteriorLights","Éclairage extérieur","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
-        t("seatbelts","Alertes ceintures","C4 I · Carrosserie","vehicle_panel","","",0,1,3,3),
-        t("cruiseControl","Régulateur / limiteur","C4 I · Conduite","vehicle_panel","","km/h",0,254,3,2),
-        t("tyres","Pression des pneus","C4 I · Conduite","vehicle_panel","","bar",0,6.2,3,3),
-        t("maintenance","Échéance d’entretien","C4 I · Conduite","vehicle_panel","","",0,140000,3,2),
-        t("fuelRange","Réservoir et autonomie","C4 I · Conduite","vehicle_panel","","",0,100,3,2),
-        t("gearbox","Rapport et mode de boîte","C4 I · Conduite","vehicle_panel","","",0,15,2,2),
-        t("engineTemperatures","Températures eau / huile","C4 I · Moteur et clim","vehicle_panel","","°C",-40,150,4,3),
-        t("ecuVoltage","Tension calculateur frein","C4 I · Moteur et clim","vehicle_panel","","V",7,18.5,3,2),
-        t("dualClimate","Climatisation bi-zone","C4 I · Moteur et clim","vehicle_panel","","",0,35,4,3),
-        t("acDiagnostics","Diagnostic climatisation","C4 I · Moteur et clim","vehicle_panel","","",0,4000,4,2)
+        t("openings","Ouvrants","Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("exteriorLights","Eclairage","Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("seatbelts","Ceintures","Carrosserie","vehicle_panel","","",0,1,3,3),
+        t("cruiseControl","Régulateur / limiteur","Conduite","vehicle_panel","","km/h",0,254,3,2),
+        t("tyres","Pression des pneus","Conduite","vehicle_panel","","bar",0,6.2,3,3),
+        t("maintenance","Échéance d’entretien","Conduite","vehicle_panel","","",0,140000,3,2),
+        t("fuelRange","Réservoir et autonomie","Conduite","vehicle_panel","","",0,100,3,2),
+        t("gearbox","Rapport et mode de boîte","Conduite","vehicle_panel","","",0,15,2,2),
+        t("engineTemperatures","Températures eau / huile","Moteur et clim","vehicle_panel","","°C",-40,150,4,3),
+        t("ecuVoltage","Tension calculateur frein","Moteur et clim","vehicle_panel","","V",7,18.5,3,2),
+        t("dualClimate","Climatisation bi-zone","Moteur et clim","vehicle_panel","","",0,35,4,3),
+        t("acDiagnostics","Diagnostic climatisation","Moteur et clim","vehicle_panel","","",0,4000,4,2),
+        t("portableOpenings","Ouvrants configurables","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableSeatbelts","Boucles de ceinture","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableClimate","Climatisation bizone","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableValues","Panneau multivaleurs","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableAlerts","Liste d’alertes","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableTrip","Résumé de trajet","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableMedia","Carte média","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableCall","Carte appel","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableNavigation","Instruction de navigation","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableTyres","État des pneumatiques","Panneaux configurables","portable_panel","","",0,1,4,3),
+        t("portableConnection","État de liaison","Panneaux configurables","portable_panel","","",0,1,4,2)
     };
-    static final String[] OVERLAYS={"radar","volume","brightness","digital","dial","arc","segments","bar","vertical","history","led","condition","minmax","alarm","speed","rpm","temp","fuel","averageFuel","climate","fault","ignition","reverse","clock","date","duration","distance","litres","tripAverage","connection","comfort","cd"};
+    static final String[] OVERLAYS={"radar","volume","brightness","digital","dial","arc","segments","bar","vertical","history","led","condition","minmax","alarm","speed","rpm","temp","fuel","averageFuel","climate","fault","ignition","reverse","clock","date","duration","distance","litres","tripAverage","connection","comfort","cd","portableOpenings","portableSeatbelts","portableClimate","portableValues","portableAlerts","portableTrip","portableMedia","portableCall","portableNavigation","portableTyres","portableConnection"};
     static Type type(String id){for(Type t:TYPES)if(t.id.equals(id))return t;return TYPES[0];}
     static final class Source {
-        String key,dbc="",bus="Confort",signal="",label="";double factor=1,offset=0,min=0,max=7;
-        String guardSignal="";double guardValue=0;boolean bounded;
+        String key,dbc="",bus="Confort",signal="",label="",unit="auto";double factor=1,offset=0,min=0,max=7;
+        String recipe="";String guardSignal="";double guardValue=0;boolean bounded;
         Source(String key){this.key=key;}
         double read(Map<String,?> state,Map<String,String> signals,String fingerprint){
             Object raw="dbc".equals(key)?(!dbc.isEmpty()&&dbc.equals(fingerprint)?signals.get(bus+";"+signal):null):state.get(key);
             if(raw==null)return Double.NaN;
             try{if(!guardSignal.isEmpty()){String guard=signals.get(bus+";"+guardSignal);if(guard==null||Double.parseDouble(guard)!=guardValue)return Double.NaN;}double v=raw instanceof Boolean?((Boolean)raw?1:0):Double.parseDouble(raw.toString());if(bounded&&(!finite(v)||v<min||v>max))return Double.NaN;double result=v*factor+offset;return finite(result)?result:Double.NaN;}catch(NumberFormatException e){return Double.NaN;}
         }
-        Source copy(){Source s=new Source(key);s.dbc=dbc;s.bus=bus;s.signal=signal;s.label=label;s.factor=factor;s.offset=offset;s.min=min;s.max=max;s.guardSignal=guardSignal;s.guardValue=guardValue;s.bounded=bounded;return s;}
-        boolean same(Source s){return s!=null&&key.equals(s.key)&&dbc.equals(s.dbc)&&bus.equals(s.bus)&&signal.equals(s.signal)&&factor==s.factor&&offset==s.offset&&bounded==s.bounded&&(!bounded||min==s.min&&max==s.max)&&guardSignal.equals(s.guardSignal)&&guardValue==s.guardValue;}
+        Source copy(){Source s=new Source(key);s.recipe=recipe;s.dbc=dbc;s.bus=bus;s.signal=signal;s.label=label;s.unit=unit;s.factor=factor;s.offset=offset;s.min=min;s.max=max;s.guardSignal=guardSignal;s.guardValue=guardValue;s.bounded=bounded;return s;}
+        boolean same(Source s){return s!=null&&key.equals(s.key)&&dbc.equals(s.dbc)&&bus.equals(s.bus)&&signal.equals(s.signal)&&factor==s.factor&&offset==s.offset&&unit.equals(s.unit)&&recipe.equals(s.recipe)&&bounded==s.bounded&&(!bounded||min==s.min&&max==s.max)&&guardSignal.equals(s.guardSignal)&&guardValue==s.guardValue;}
     }
     static final class Item {
         String id=UUID.randomUUID().toString(),type,title,unit,renderer,onText="Actif",offText="Inactif",trigger="always",position="top_right";
-        String page=HOME_PAGE;
-        int x,y,w,h,doors=5,decimals=1,color=0,seconds=3,size=100;double min,max,threshold=0;boolean enabled=true,autoPrecision;
+        String page=HOME_PAGE,levelMode="direct";
+        int x,y,w,h,doors=5,decimals=1,color=0,seconds=3,size=100,priority=50;double min,max,threshold=0,hysteresis=0;String condition="";boolean enabled=true,autoPrecision;
         Source source;final Map<String,Source> inputs=new LinkedHashMap<>();
-        Item copy(){Item c=new Item();c.id=id;c.page=page;c.type=type;c.title=title;c.unit=unit;c.renderer=renderer;c.onText=onText;c.offText=offText;c.trigger=trigger;c.position=position;c.doors=doors;c.x=x;c.y=y;c.w=w;c.h=h;c.decimals=decimals;c.autoPrecision=autoPrecision;c.color=color;c.seconds=seconds;c.size=size;c.min=min;c.max=max;c.threshold=threshold;c.enabled=enabled;c.source=source.copy();for(Map.Entry<String,Source> e:inputs.entrySet())c.inputs.put(e.getKey(),e.getValue().copy());return c;}
+        Item copy(){Item c=new Item();c.id=id;c.page=page;c.levelMode=levelMode;c.type=type;c.title=title;c.unit=unit;c.renderer=renderer;c.onText=onText;c.offText=offText;c.trigger=trigger;c.position=position;c.doors=doors;c.x=x;c.y=y;c.w=w;c.h=h;c.decimals=decimals;c.autoPrecision=autoPrecision;c.color=color;c.seconds=seconds;c.size=size;c.priority=priority;c.min=min;c.max=max;c.threshold=threshold;c.hysteresis=hysteresis;c.condition=condition;c.enabled=enabled;c.source=source.copy();for(Map.Entry<String,Source> e:inputs.entrySet())c.inputs.put(e.getKey(),e.getValue().copy());return c;}
     }
     static Item create(String id){Type t=type(id);Item i=new Item();i.type=t.id;i.renderer=t.renderer;i.title=t.name;i.unit="auto";i.source=new Source(t.key);i.min=t.min;i.max=t.max;i.w=t.w;i.h=t.h;
         if(id.equals("volume")||id.equals("brightness"))i.trigger="change";
         if(id.equals("radar"))i.trigger="reverse";
         if(id.equals("alarm")){i.trigger="above";i.threshold=90;i.onText="ALERTE";i.offText="Normal";}
-        C4Widgets.configure(i);return i;
+        C4Widgets.configure(i);PortablePanels.configure(i);return i;
     }
     static boolean finite(double v){return !Double.isNaN(v)&&!Double.isInfinite(v);}
+    static boolean level(Item item){return item.type.equals("volume")||item.type.equals("brightness");}
+    static boolean percentLevel(Item item){return level(item)&&item.levelMode.equals("percent");}
+    static double levelValue(Item item,double value,String fingerprint,double dbcMin,double dbcMax){
+        if(!percentLevel(item)||!finite(value))return value;
+        if(!item.source.key.equals("dbc"))return Math.max(0,Math.min(100,value));
+        GaugeRange range=dbcRange(item,fingerprint,dbcMin,dbcMax);
+        return range.valid?Math.max(0,Math.min(100,(value-range.min)/(range.max-range.min)*100)):Double.NaN;
+    }
+    static final class GaugeRange {
+        final double min,max;final boolean dbc,valid;
+        GaugeRange(double min,double max,boolean dbc){this.min=min;this.max=max;this.dbc=dbc;valid=finite(min)&&finite(max)&&max>min&&finite(max-min);}
+    }
+    /** DBC bounds are already physical: only the user's additional conversion is applied. */
+    static GaugeRange gaugeRange(Item item,boolean overlay,String fingerprint,double dbcMin,double dbcMax){
+        if(percentLevel(item)){
+            if(item.source.key.equals("dbc")&&!dbcRange(item,fingerprint,dbcMin,dbcMax).valid)return new GaugeRange(Double.NaN,Double.NaN,true);
+            return new GaugeRange(0,100,item.source.key.equals("dbc"));
+        }
+        if((!overlay&&!level(item))||!item.source.key.equals("dbc"))return new GaugeRange(item.min,item.max,false);
+        return dbcRange(item,fingerprint,dbcMin,dbcMax);
+    }
+    private static GaugeRange dbcRange(Item item,String fingerprint,double dbcMin,double dbcMax){
+        if(item.source.dbc.isEmpty()||!item.source.dbc.equals(fingerprint)||!finite(dbcMin)||!finite(dbcMax)||dbcMax<=dbcMin)return new GaugeRange(Double.NaN,Double.NaN,true);
+        double a=dbcMin*item.source.factor+item.source.offset,b=dbcMax*item.source.factor+item.source.offset;
+        return new GaugeRange(Math.min(a,b),Math.max(a,b),true);
+    }
     static String unit(Item item,String fingerprint,String dbcUnit){
+        if(percentLevel(item))return "%";
         if(!"auto".equalsIgnoreCase(item.unit.trim()))return item.unit;
         if(item.source.key.equals("dbc"))return !item.source.dbc.isEmpty()&&item.source.dbc.equals(fingerprint)?dbcUnit:"";
         if(!item.source.key.isEmpty())for(Type type:TYPES)if(type.key.equals(item.source.key))return type.unit;

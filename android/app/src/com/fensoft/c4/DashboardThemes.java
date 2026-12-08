@@ -36,7 +36,15 @@ final class DashboardThemes {
         p("topographic","Topographie","Relief discret · forêt et beige",0x111a14,0x1d2b21,0x2a3b2d,0xfff4d8,0xc0c6a9,0xdacb89,5,12),
         p("horizon","Horizon","Crépuscule bleu · touches orangées",0x101b31,0x1b2b45,0x293c55,0xfff3e7,0xbac7da,0xffba8b,6,20),
         p("daylight","Plein Jour","Surfaces claires · contraste renforcé",0xdce5ec,0xffffff,0xe7eef4,0x101b28,0x44576a,0x0053a4,0,12),
-        p("night-red","Nuit Rouge","Noir profond · éclairage rouge atténué",0x080203,0x130608,0x210b0e,0xe88e92,0xc77980,0xe8848b,0,6)
+        p("night-red","Nuit Rouge","Noir profond · éclairage rouge atténué",0x080203,0x130608,0x210b0e,0xe88e92,0xc77980,0xe8848b,0,6),
+        p("rt3-colour","RT3 couleur historique","T01 · bandeaux bleus inspirés du RT3",0x071325,0x112746,0x1b3555,0xf5f4dd,0xc3cfda,0xffd66a,2,2),
+        p("rt3-amber","Monochrome ambre","T02 · une seule famille de couleur",0x0b0700,0x191000,0x291b04,0xffe6ad,0xe1bb72,0xffc04b,0,2),
+        p("rt3-green","Monochrome vert","T03 · lecture rétro verte",0x020b04,0x071a0b,0x102912,0xd3ffd2,0xa0ce9f,0x8efa9a,2,2),
+        p("c4-oem-plus","C4 OEM+","T04 · graphite discret et accents ambre",0x101113,0x1b1e22,0x2a2e33,0xf4f3e9,0xc1c4c7,0xf4bc6c,0,8),
+        p("android-modern","Android moderne","T05 · cartes simples et angles doux",0x0b111c,0x141f30,0x243249,0xf2f6ff,0xb7c9e2,0xaac7ff,0,22),
+        p("rt3-night-red","Nuit rouge RT3","T06 · surfaces noires et faible luminance",0x000000,0x080102,0x140406,0xe88e92,0xc77980,0xe8848b,0,2),
+        p("rt3-high-contrast","Contraste renforcé","T07 · bordures nettes et contrastes explicites",0x000000,0x080808,0x161616,0xffffff,0xdddddd,0xffff6d,2,0),
+        p("rt3-technical","Instrumentation technique","T08 · grille dense pour consultation à l’arrêt",0x07100e,0x101f1b,0x1c3028,0xe3fff2,0xb0ccbf,0x8fe0be,2,0)
     };
     static Palette find(String id){for(Palette t:ALL)if(t.id.equals(id))return t;return LEGACY;}
     static double fraction(double value,double ceiling){if(Double.isNaN(value)||Double.isInfinite(value))return Double.NaN;return Math.max(0,Math.min(1,value/Math.max(1,ceiling)));}

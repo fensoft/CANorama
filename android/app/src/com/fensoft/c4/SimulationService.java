@@ -22,6 +22,9 @@ public class SimulationService extends Service {
     private static SimulationService running;
     private String decodedDbc="";
     private final Map<String,String> latestSignalValues=new HashMap<>();
+    private final SignalCache freshSignals=new SignalCache();
+    private final Map<String,Long> measurementTimes=new HashMap<>();
+    private DarkScreen darkScreen;
     private long cachedSelectionRevision=-1;
     static volatile String cameraDarkState = null;
     private static final VehicleMeasurements measurements=new VehicleMeasurements();
@@ -48,7 +51,7 @@ public class SimulationService extends Service {
         Notification.Builder b=Build.VERSION.SDK_INT>=26?new Notification.Builder(this,"simulation"):new Notification.Builder(this);startForeground(1,b.setContentTitle("CANorama · actif").setContentText("Service et radar actifs").setSmallIcon(android.R.drawable.ic_menu_compass).setContentIntent(pending).setOngoing(true).build());
         store=new VehicleStore(this);captureSession=store.activeSession();JSONObject recovered=store.activeTrip();if(recovered!=null){tripId=recovered.optLong("id");tripStarted=recovered.optLong("started");tripDistance=recovered.optDouble("distance");tripLitres=recovered.optDouble("litres");tripComplete=false;}
         windows=(WindowManager)getSystemService(WINDOW_SERVICE);
-        DashboardConfig.initialize(this);dashboardOverlays=new DashboardOverlays(this);
+        DashboardConfig.initialize(this);dashboardOverlays=new DashboardOverlays(this);darkScreen=new DarkScreen(this);
         synchronized(lock){try{int initialBrightness=Math.max(1,Math.round(Settings.System.getInt(getContentResolver(),Settings.System.SCREEN_BRIGHTNESS,255)*100f/255));simulation.put("brightness",initialBrightness<=1?0:initialBrightness);simulation.put("brightnessApplied",Settings.System.canWrite(this));}catch(Exception ignored){}}
         canBridge=new CanBridge(this,new CanBridge.Listener(){public void frame(String bus,String frame,long date,boolean historical){receiveCanFrame(bus,frame,date,historical);}public void state(boolean up,String status){synchronized(lock){try{simulation.put("esp",up);simulation.put("comfort",up);simulation.put("cd",up);simulation.put("canConnection",status);if(!up){measurements.clear();parkingRadar.clear();latestSignalValues.clear();simulation.put("decodedCan",new org.json.JSONArray());simulation.put("decodedSummary",status);simulation.put("lastCanFrame","");for(String key:sensorKeys)simulation.put(key,-1);}}catch(Exception ignored){}}}});
         handler.post(refresh);
@@ -56,6 +59,7 @@ public class SimulationService extends Service {
     @Override public int onStartCommand(Intent i,int flags,int id){if(i!=null&&ACTION_SYNC_CAPTURES.equals(i.getAction())){syncRequested.set(true);syncTrips();}return START_STICKY;}
     @Override public IBinder onBind(Intent i){return null;}
     static JSONObject snapshot(){synchronized(lock){try{
+        if(running!=null)running.expireMeasurements();
         JSONObject state=simulation==null?new JSONObject():new JSONObject(simulation.toString());
         for(Map.Entry<String,Object> value:measurements.snapshot().entrySet())state.put(value.getKey(),value.getValue());
         for(Map.Entry<String,Object> value:parkingRadar.snapshot().entrySet())state.put(value.getKey(),value.getValue());
@@ -71,7 +75,7 @@ public class SimulationService extends Service {
         long revision=VehicleDbc.getInstance(this).selectionRevision();
         if(cachedSelectionRevision!=revision){measurements.clear();parkingRadar.clear();latestSignalValues.clear();if(simulation!=null)simulation.remove("volume");cachedSelectionRevision=revision;}
     }}
-    private final Runnable refresh=new Runnable(){public void run(){refreshMeasurementReference();refreshDashboardBindings();JSONObject s=snapshot();synchronized(lock){clearDisconnectedSignalValues(s);}long now=System.currentTimeMillis();updateTrip(s,now);if(now>=nextSync){nextSync=now+30000;syncTrips();}if(dashboardOverlays!=null)dashboardOverlays.update();handler.postDelayed(this,500);}};
+    private final Runnable refresh=new Runnable(){public void run(){refreshMeasurementReference();refreshDashboardBindings();JSONObject s=snapshot();synchronized(lock){clearDisconnectedSignalValues(s);}long now=System.currentTimeMillis();updateTrip(s,now);if(now>=nextSync){nextSync=now+30000;syncTrips();}if(darkScreen!=null)darkScreen.update();if(dashboardOverlays!=null)dashboardOverlays.update();handler.postDelayed(this,500);}};
     private void refreshDashboardBindings(){
         DashboardConfig.migrateDisplays(this);
         android.content.SharedPreferences prefs=DashboardConfig.prefs(this);Map<String,?> configuration=prefs.getAll();String widgetJson=(String)configuration.get(DashboardConfig.WIDGETS),overlayJson=(String)configuration.get(DashboardConfig.OVERLAYS),signature=widgetJson+"\n"+overlayJson;
@@ -86,8 +90,8 @@ public class SimulationService extends Service {
             boolean level=key.equals("volume")||key.equals("brightness");
             double value=source.read(Collections.emptyMap(),latestSignalValues,catalogue.fingerprint);if(!DashboardLayout.finite(value)){measurements.remove(key);if(key.equals("volume"))simulation.remove(key);continue;}
             String decoded=java.math.BigDecimal.valueOf(value).toPlainString();
-            if(level){int percentage=SignalAssociation.percentage(decoded);if(!simulation.has(key)||simulation.optInt(key)!=percentage||key.equals("brightness")&&!simulation.optBoolean("brightnessApplied"))changeLevel(key,percentage,true);}
-            else measurements.apply(action,decoded);
+            if(level){if(key.equals("volume"))measurementTimes.put("volume",android.os.SystemClock.elapsedRealtime());int percentage=SignalAssociation.percentage(decoded);if(!simulation.has(key)||simulation.optInt(key)!=percentage||key.equals("brightness")&&!simulation.optBoolean("brightnessApplied"))changeLevel(key,percentage,true);}
+            else {measurements.apply(action,decoded);measurementTimes.put(key,android.os.SystemClock.elapsedRealtime());}
         }
     }
     private void readRadarScreen(){
@@ -201,6 +205,8 @@ public class SimulationService extends Service {
                 Set<String> updatedSignals=new HashSet<>();
                 for(DbcCatalogue.DecodedSignal signal:catalogue.decode(bus,frame)){
                     String cacheKey=bus+";"+signal.info.key;latestSignalValues.put(cacheKey,signal.exactValue);updatedSignals.add(cacheKey);
+                    long ttl=(signal.info.messageId==545||signal.info.messageId==609||signal.info.messageId==673||signal.info.messageId==935)?30000:5000;
+                    freshSignals.put(cacheKey,signal.exactValue,android.os.SystemClock.elapsedRealtime(),ttl);
                     JSONObject item=new JSONObject();item.put("signal",signal.info.key);item.put("name",signal.info.name);item.put("message",signal.info.message);item.put("id",signal.info.idLabel());item.put("value",signal.value);item.put("exactValue",signal.exactValue);item.put("display",signal.displayValue());item.put("unit",signal.info.unit);item.put("label",signal.label);decoded.put(item);
                     if(summary.length()>0)summary.append('\n');summary.append(signal.info.name).append(" = ").append(signal.displayValue());
                     if(!learningButton){for(Map.Entry<String,?> entry:associations.entrySet())if(!migratedDisplayAssociations.contains(entry.getKey())&&SignalAssociation.sameSignal(entry.getKey(),signal.associationKey)&&entry.getValue() instanceof String){SignalAssociation binding=SignalAssociation.parse((String)entry.getValue());if(binding.accepts(signal.exactValue,entry.getKey().equals(signal.associationKey)))runButtonAction(entry.getKey(),binding.action,signal.exactValue,bus,signal.info.min,signal.info.max);}}
@@ -222,6 +228,7 @@ public class SimulationService extends Service {
         }catch(Exception e){android.util.Log.w("C4","Décodage CAN",e);}}
     }
     private void clearDisconnectedSignalValues(JSONObject state){
+        latestSignalValues.keySet().retainAll(freshSignals.snapshot(android.os.SystemClock.elapsedRealtime()).keySet());
         if(!state.optBoolean("esp")){latestSignalValues.clear();parkingRadar.clear();if(simulation!=null)simulation.remove("volume");return;}
         if(!state.optBoolean("comfort"))parkingRadar.clearBus("Confort");
         if(!state.optBoolean("cd"))parkingRadar.clearBus("Chargeur CD");
@@ -236,9 +243,13 @@ public class SimulationService extends Service {
     }
     private void runButtonAction(String button,String action,String decodedValue,String bus,double min,double max) {
         if(learningButton)return;
+        if(LegacyDashboardMigration.isObsoleteAction(action)||action.equals(LegacyDashboardMigration.REASSIGN))return;
+        if(action.equals("DARK Android")){handler.post(()->{if(darkScreen!=null)darkScreen.toggle();});return;}
+        if(action.equals("Assistant vocal")){handler.post(()->CockpitAndroidEvents.startVoice(this));return;}
+        if(action.equals("Retour Android")||action.equals("Accueil Android")||action.startsWith("Focus ")){sendBroadcast(new Intent("com.fensoft.c4.UI_NAVIGATION").setPackage(getPackageName()).putExtra("action",action));return;}
         if(VehicleMeasurements.index(action)>=0){
             if(decodedValue==null)return;
-            try{measurements.apply(action,decodedValue);simulation.put("lastAction",action+" = "+decodedValue);simulation.put("lastSetDecodedValue",decodedValue);}catch(IllegalArgumentException e){android.util.Log.w("C4","Mesure invalide",e);}catch(org.json.JSONException ignored){}
+            try{measurements.apply(action,decodedValue);measurementTimes.put(VehicleMeasurements.KEYS[VehicleMeasurements.index(action)],android.os.SystemClock.elapsedRealtime());simulation.put("lastAction",action+" = "+decodedValue);simulation.put("lastSetDecodedValue",decodedValue);}catch(IllegalArgumentException e){android.util.Log.w("C4","Mesure invalide",e);}catch(org.json.JSONException ignored){}
             return;
         }
         if(SignalAssociation.SET_PARKING_VISIBLE.equals(action)){
@@ -251,7 +262,7 @@ public class SimulationService extends Service {
         }
         if(SignalAssociation.isSet(action)){
             String sensor=SignalAssociation.parkingSensor(action);if(sensor!=null){if(decodedValue==null)return;ParkingRadar.Reading reading=parkingRadar.apply(sensor,bus,decodedValue,min,max);try{simulation.put("lastAction",action+" = "+reading.label());simulation.put("lastSetDecodedValue",decodedValue);}catch(Exception ignored){}return;}
-            if(decodedValue==null)return;int percentage=SignalAssociation.percentage(decodedValue);changeLevel(action.equals(SignalAssociation.SET_VOLUME)?"volume":"brightness",percentage,true);
+            if(decodedValue==null)return;int percentage=SignalAssociation.percentage(decodedValue);if(action.equals(SignalAssociation.SET_VOLUME))measurementTimes.put("volume",android.os.SystemClock.elapsedRealtime());changeLevel(action.equals(SignalAssociation.SET_VOLUME)?"volume":"brightness",percentage,true);
             try{simulation.put("lastAction",action+" = "+percentage+" %");simulation.put("lastSetDecodedValue",decodedValue);}catch(Exception ignored){}return;
         }
         if(button.startsWith("DARK ") && cameraDarkState != null && !cameraDarkState.equals(button)) {
@@ -357,5 +368,6 @@ public class SimulationService extends Service {
             p.setStyle(Paint.Style.FILL);p.setStrokeCap(Paint.Cap.BUTT);c.restore();
         }
     }
-    @Override public void onDestroy(){synchronized(lock){if(running==this)running=null;}if(canBridge!=null){canBridge.close();canBridge=null;}canLearner.cancel();learningButton=false;handler.removeCallbacksAndMessages(null);if(dashboardOverlays!=null){dashboardOverlays.close();dashboardOverlays=null;}if(levelOverlay!=null)windows.removeView(levelOverlay);hideRadarOverlay();super.onDestroy();}
+    private void expireMeasurements(){long now=android.os.SystemClock.elapsedRealtime();for(Iterator<Map.Entry<String,Long>> it=measurementTimes.entrySet().iterator();it.hasNext();){Map.Entry<String,Long> e=it.next();if(now-e.getValue()>=5000){measurements.remove(e.getKey());if(e.getKey().equals("volume")&&simulation!=null)simulation.remove("volume");it.remove();}}}
+    @Override public void onDestroy(){synchronized(lock){if(running==this)running=null;}if(canBridge!=null){canBridge.close();canBridge=null;}canLearner.cancel();learningButton=false;handler.removeCallbacksAndMessages(null);if(dashboardOverlays!=null){dashboardOverlays.close();dashboardOverlays=null;}if(darkScreen!=null){darkScreen.close();darkScreen=null;}CockpitAndroidEvents.close();if(levelOverlay!=null)windows.removeView(levelOverlay);hideRadarOverlay();super.onDestroy();}
 }

@@ -27,6 +27,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     }
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
+        LegacyDashboardMigration.initialize(this);
         AdbStartup.applyIfEnabled(this);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); applyFullscreen();
         android.content.Intent service = new android.content.Intent(this, SimulationService.class);
@@ -43,6 +44,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         showScreen();
         vehicleDbc.restore(this,()->showScreen());
         handler.post(tick);
+        registerReceiver(navigationActions,new android.content.IntentFilter("com.fensoft.c4.UI_NAVIGATION"),"com.fensoft.c4.permission.INTERNAL_CAMERA",null);
         updater=new AppUpdater(this);handler.post(()->updater.check(false));
         if(!getPreferences(MODE_PRIVATE).getBoolean("home_prompt_shown",false)){getPreferences(MODE_PRIVATE).edit().putBoolean("home_prompt_shown",true).apply();new AlertDialog.Builder(this).setTitle("Écran d’accueil par défaut").setMessage("Utiliser CANorama comme écran d’accueil de l’autoradio ? Android vous proposera de choisir l’application par défaut.").setNegativeButton("Plus tard",null).setPositiveButton("Choisir",(dialog,which)->openHomeSettings()).show();}
     }
@@ -79,6 +81,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private GaugeView speedGauge,rpmGauge,tempGauge,consumptionGauge;
     private DashboardGrid dashboardGrid;
     private DashboardBackupUi dashboardBackup;
+    private final android.content.BroadcastReceiver navigationActions=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){if(i.getStringExtra("action")!=null&&i.getStringExtra("action").startsWith("Focus ")){UiNavigation.focus(MainActivity.this,i.getStringExtra("action"));return;}if("Accueil Android".equals(i.getStringExtra("action"))){while(UiNavigation.closeTop()){}page="Trajet";showScreen();}else if(!UiNavigation.closeTop()){page="Trajet";showScreen();}}};
     private final ArrayList<Sample> history=new ArrayList<>();
     private String lastButton = "", output = "ouverte";
     private AppUpdater updater;
@@ -93,11 +96,12 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         if(!button.equals(lastButton)) { output="ouverte"; if(!button.isEmpty()) for(String m:mappings) if(m.toLowerCase(Locale.ROOT).startsWith(button.toLowerCase(Locale.ROOT)+" →")) { output=m; break; } lastButton=button; }
         if("Réglages".equals(page)&&"associations".equals(settingsState.category))for(Runnable refresh:associationValueRefreshes)refresh.run();
         refreshLive(s,now); handler.postDelayed(this,1000);
+        if(ThemeUi.dark(MainActivity.this)&&!android.provider.Settings.canDrawOverlays(MainActivity.this)&&!DarkScreen.dialogShowing)DarkScreen.show(MainActivity.this);
     }};
     private JSONObject snapshot() { return SimulationService.snapshot(); }
     private void loadData() {
         android.content.SharedPreferences p=getPreferences(MODE_PRIVATE);
-        readList(p,"shortcuts",shortcuts);for(int i=shortcuts.size()-1;i>=0;i--)try{if(Arrays.asList("DBC","Mesures","Association","Apprentissage").contains(new JSONObject(shortcuts.get(i)).optString("page")))shortcuts.remove(i);}catch(Exception ignored){}if(!p.getBoolean("internal_shortcuts_added",false)){for(int i=internalPages.length-1;i>=0;i--)shortcuts.add(0,internalItem(internalPages[i]));p.edit().putBoolean("internal_shortcuts_added",true).apply();}p.edit().remove("reminders").apply();if(!p.getBoolean("history_shortcut_added",false)){shortcuts.add(internalItem("Historique"));p.edit().putBoolean("history_shortcut_added",true).apply();}readList(p,"definitions",definitions);readList(p,"mappings",mappings);readList(p,"trips",trips);if(!p.getBoolean("cvbs_shortcut_added",false)){shortcuts.add(internalItem("CVBS"));p.edit().putBoolean("cvbs_shortcut_added",true).apply();}persist();
+        readList(p,"shortcuts",shortcuts);for(int i=shortcuts.size()-1;i>=0;i--)try{if(Arrays.asList("DBC","Mesures","Association","Apprentissage").contains(new JSONObject(shortcuts.get(i)).optString("page")))shortcuts.remove(i);}catch(Exception ignored){}if(!p.getBoolean("internal_shortcuts_added",false)){for(int i=internalPages.length-1;i>=0;i--)shortcuts.add(0,internalItem(internalPages[i]));p.edit().putBoolean("internal_shortcuts_added",true).apply();}if(!p.getBoolean("history_shortcut_added",false)){shortcuts.add(internalItem("Historique"));p.edit().putBoolean("history_shortcut_added",true).apply();}readList(p,"definitions",definitions);readList(p,"mappings",mappings);readList(p,"trips",trips);if(!p.getBoolean("cvbs_shortcut_added",false)){shortcuts.add(internalItem("CVBS"));p.edit().putBoolean("cvbs_shortcut_added",true).apply();}persist();
     }
     private void readList(android.content.SharedPreferences p,String key,ArrayList<String> target){try{org.json.JSONArray a=new org.json.JSONArray(p.getString(key,"[]"));for(int i=0;i<a.length();i++){String entry=a.getString(i);if(key.equals("shortcuts"))try{JSONObject item=new JSONObject(entry);if(item.optString("page").equals("Apprentissage")||item.optString("page").equals("Association")){item.put("page","Association");item.put("label","Association");entry=item.toString();}}catch(Exception ignored){}target.add(entry);}}catch(Exception ignored){}}
     private void persist(){getPreferences(MODE_PRIVATE).edit().putString("shortcuts",new org.json.JSONArray(shortcuts).toString()).putString("definitions",new org.json.JSONArray(definitions).toString()).putString("mappings",new org.json.JSONArray(mappings).toString()).putString("trips",new org.json.JSONArray(trips).toString()).apply();}
@@ -226,6 +230,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
                 LinearLayout appearance=settingsCard(parent,"Apparence","Thème et fond du tableau de bord. Chaque widget se configure directement depuis l’accueil.");
                 CheckBox disposition=new CheckBox(this);disposition.setText("Mode Disposition");disposition.setContentDescription("Mode Disposition");disposition.setTextColor(theme().text);disposition.setChecked(layoutEditing);appearance.addView(disposition);disposition.setOnCheckedChangeListener((control,enabled)->setLayoutEditing(enabled));
                 DashboardEditor.label(this,appearance,"Un appui long sur la barre de menu active ou désactive ce mode. Le bouton + permet alors d’ajouter une icône ou un widget.");
+                settingsAction(appearance,"DARK Android · écran sombre",()->DarkScreen.show(this));
                 settingsAction(appearance,"Choisir un thème · "+theme().name,()->ThemeUi.choose(this,()->refreshTheme()));
                 settingsAction(appearance,"Configurer les widgets de l’accueil",()->{setLayoutEditing(true);page="Trajet";showScreen();});
                 settingsAction(appearance,"Gérer les pages du dashboard",()->{setLayoutEditing(true);page="Trajet";showScreen();dashboardGrid.managePages();});
@@ -233,6 +238,10 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
                 settingsAction(appearance,"Changer le fond · "+DashboardBackgrounds.NAMES[selectedBackground()],()->chooseBackground());break;
             }
             case "overlays":DashboardEditor.overlaySettings(this,parent,()->showScreen());break;
+            case "sources":{
+                LinearLayout sources=settingsCard(parent,"Sources / intégrations","Sources Android facultatives : notifications, média, appels et navigation. Elles se choisissent ensuite dans les entrées de chaque widget ou overlay ; aucune association véhicule n’est imposée.");
+                CockpitAndroidEvents.addSettings(this,sources,null);break;
+            }
             case "backup":{
                 LinearLayout backup=settingsCard(parent,"Sauvegarde / restauration","Choisir les pages, les widgets, les overlays et les signaux favoris à conserver ou à restaurer.");dashboardBackup.settings(backup);
                 LinearLayout exports=settingsCard(parent,"Exports de données","Fichiers de référence et captures CAN, indépendants du tableau de bord.");vehicleDbc.exportSettings(this,exports);
@@ -442,8 +451,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void exportCanCsv(){android.content.Intent export=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(android.content.Intent.EXTRA_TITLE,"capture-can.csv");startActivityForResult(export,701);}
     @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(dashboardBackup!=null&&dashboardBackup.result(request,result,data))return;if(request==702&&result==RESULT_OK&&data!=null&&data.getData()!=null){vehicleDbc.export(this,data.getData());return;}if(request==701&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Destination indisponible");vehicleStore.writeCsv(out);Toast.makeText(this,"Capture exportée",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show();}}}
     // Display sources belong to widgets/overlays; legacy targets remain executable.
-    private static final String[] ASSOCIATION_ACTIONS={"Brightness +","Brightness -","SET Luminosité","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action"};
-    private static final String[] ASSOCIATION_LABELS={"Luminosité +","Luminosité −","SET Luminosité · valeur décodée (%)","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","Aucune action"};
+    private static final String[] ASSOCIATION_ACTIONS={"Brightness +","Brightness -","SET Luminosité","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","DARK Android","Retour Android","Accueil Android","Assistant vocal","Focus suivant","Focus précédent","Focus valider","Aucune action"};
+    private static final String[] ASSOCIATION_LABELS={"Luminosité +","Luminosité −","SET Luminosité · valeur décodée (%)","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","DARK Android","Retour Android (ESC)","Accueil Android (ESC long)","Assistant vocal","Focus suivant","Focus précédent","Focus valider","Aucune action"};
     private void searchDbcAssociation(){
         DbcSignalPicker.show(this,vehicleDbc,(catalogue,selected,function)->{
             if(function){List<SixInputAssociation.Input> inputs=new ArrayList<>();for(DbcSignalPicker.Input input:selected)inputs.add(new SixInputAssociation.Input(input.bus,input.signal.key));SixInputAssociation rule=new SixInputAssociation(catalogue.fingerprint,inputs,"0","1",SignalAssociation.SET_BRIGHTNESS);SixInputAssociationEditor.show(this,vehicleDbc,"GROUP · "+java.util.UUID.randomUUID(),selected.size()+" entrée(s) · zéro / sinon",rule,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
@@ -494,7 +503,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         for(String key:keys){
             String label=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");
             SixInputAssociation function=key.startsWith("GROUP · ")?SixInputAssociation.parse(prefs.getString(key,"")):null;
-            SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":"\nFiltre : "+rule.filter.description()),target=function==null?rule.action:function.action;
+            SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":"\nFiltre : "+rule.filter.description()),target=function==null?rule.action:function.action;if(LegacyDashboardMigration.isObsoleteAction(target))target=LegacyDashboardMigration.REASSIGN;
             LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(rounded(theme().surface,12));
             LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(4,4,4,4);parent.addView(card,rowParams);
             LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(10,4,8,4);card.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -549,5 +558,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Réglages";settingsState.category="favorites";refreshLearningOnResume=true;}super.onStop();}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,"Apprentissage annulé en quittant l’écran",Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null)settingsPanel.save(out);else settingsState.save(out);}
-    @Override public void onDestroy() { if(updater!=null)updater.close(); closeSignalLearning(); handler.removeCallbacks(tick);if(vehicleDbc!=null)vehicleDbc.close(this); super.onDestroy(); }
+    @Override public boolean onKeyDown(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){event.startTracking();return true;}return super.onKeyDown(code,event);}
+    @Override public boolean onKeyUp(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){if(!event.isCanceled())UiNavigation.closeTop();return true;}return super.onKeyUp(code,event);}
+    @Override public boolean onKeyLongPress(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){while(UiNavigation.closeTop()){}page="Trajet";showScreen();return true;}return super.onKeyLongPress(code,event);}
+    @Override public void onDestroy() {try{unregisterReceiver(navigationActions);}catch(IllegalArgumentException ignored){} if(updater!=null)updater.close(); closeSignalLearning(); handler.removeCallbacks(tick);if(vehicleDbc!=null)vehicleDbc.close(this); super.onDestroy(); }
 }

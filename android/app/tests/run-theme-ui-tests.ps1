@@ -28,4 +28,4 @@ if($LASTEXITCODE -ne 0){throw 'Theme UI test sign failed'}
 if($LASTEXITCODE -ne 0){throw 'Theme UI test install failed'}
 $output=& $adb -s $Device shell am instrument -w com.fensoft.c4.themetest/.ThemeUiInstrumentation
 $output | Write-Output
-if($LASTEXITCODE -ne 0 -or !($output -match 'PASS 20 actual theme tiles')){throw 'Theme UI regression failed'}
+if($LASTEXITCODE -ne 0 -or !($output -match 'PASS 28 actual theme tiles')){throw 'Theme UI regression failed'}

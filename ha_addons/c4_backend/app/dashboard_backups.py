@@ -12,8 +12,8 @@ from pydantic import Field, model_validator
 from .models import DeviceId, StrictModel
 from .store import Conflict
 
-MAX_DOCUMENT = 2 * 1024 * 1024
-MAX_ENVELOPE = 4 * 1024 * 1024 + 65536
+MAX_DOCUMENT = 32 * 1024 * 1024
+MAX_ENVELOPE = 64 * 1024 * 1024 + 65536
 BASE_PATH = '/api/v1/dashboard-backups'
 
 
@@ -72,12 +72,12 @@ def document_sections(document):
         pages = {'home'}
         if root['version'] >= 2 and 'pages' in sections:
             values = root.get('pages')
-            if not isinstance(values, list) or not 1 <= len(values) <= 656 or any(not isinstance(p, dict) or not isinstance(p.get('id'), str) or not 1 <= len(p['id']) <= 128 for p in values):
+            if not isinstance(values, list) or not 1 <= len(values) <= 2624 or any(not isinstance(p, dict) or not isinstance(p.get('id'), str) or not 1 <= len(p['id']) <= 128 for p in values):
                 raise ValueError()
             pages = {p['id'] for p in values}
             if len(pages) != len(values) or root.get('selectedPage') not in pages:
                 raise ValueError()
-        if len(root['widgets']) > min(640, 40 * len(pages)) or len(root['overlays']) > 64:
+        if len(root['widgets']) > min(2560, 40 * len(pages)) or len(root['overlays']) > 64:
             raise ValueError()
         occupied, ids = set(), set()
         for overlay, items in ((False, root['widgets']), (True, root['overlays'])):
@@ -117,7 +117,7 @@ def document_sections(document):
                     raise ValueError()
         return [s for s in ('pages', 'overlays', 'favorites') if s in sections]
     except (ValueError, TypeError, UnicodeError, RecursionError):
-        raise ValueError('Invalid dashboard document or document exceeds 2 MiB') from None
+        raise ValueError('Invalid dashboard document or document exceeds 32 MiB') from None
 
 
 class DashboardBackup(StrictModel):

@@ -135,22 +135,17 @@ public final class VehicleDbc {
         return new Active(target,label,details,text);
     }
     private void select(Activity activity,String car,String version,String label,Runnable refresh,boolean notify) {
-        select(activity,car,version,label,refresh,notify,null);
-    }
-    boolean selectDashboardPreset(Activity activity,Runnable ready){if(busy)return false;select(activity,"B5","c4","Citroën C4 I (2004–2011)",()->{},true,ready);return true;}
-    private void select(Activity activity,String car,String version,String label,Runnable refresh,boolean notify,Runnable ready) {
         if(busy)return;busy=true;error="";
         worker.execute(()->{
             try {
                 Active loaded=loadSelection(car,version,label);String text=new String(loaded.raw,StandardCharsets.UTF_8),details=loaded.details;
-                if(!car.isEmpty()&&ready==null)try(DbcUploadStore outbox=new DbcUploadStore(context)){outbox.enqueue(label.length()>128?label.substring(0,128):label,details,text);}
-                if(!car.isEmpty()&&ready==null)DbcUploadSync.queued(context);
+                if(!car.isEmpty())try(DbcUploadStore outbox=new DbcUploadStore(context)){outbox.enqueue(label.length()>128?label.substring(0,128):label,details,text);}
+                if(!car.isEmpty())DbcUploadSync.queued(context);
                 if(!preferences.edit().remove("bridge_hash").putString("car",car).putString("version",version).putString("label",label).commit())throw new IOException("Sélection non enregistrée");
-                if(ready!=null)DashboardConfig.prefs(context).edit().putString("migrated_dbc",loaded.catalogue.fingerprint).apply();
                 active=loaded;selectionRevision++;busy=false;
                 changed();
-                if(!car.isEmpty()&&ready==null)DbcUploadSync.request(context);
-                post(activity,()->{if(notify)Toast.makeText(activity,"DBC sélectionnée · "+loaded.catalogue.frames+" trames",Toast.LENGTH_SHORT).show();if(ready!=null)ready.run();});
+                if(!car.isEmpty())DbcUploadSync.request(context);
+                post(activity,()->{if(notify)Toast.makeText(activity,"DBC sélectionnée · "+loaded.catalogue.frames+" trames",Toast.LENGTH_SHORT).show();});
             } catch(Exception e) {failed(activity,refresh,e);}
         });
         if(notify)refresh.run();

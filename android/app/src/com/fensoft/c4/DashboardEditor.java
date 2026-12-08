@@ -25,7 +25,7 @@ final class DashboardEditor {
     static final String[] POSITION_NAMES={"Haut gauche","Haut centre","Haut droite","Centre gauche","Centre","Centre droite","Bas gauche","Bas centre","Bas droite"};
     static void catalogue(Activity a,boolean overlay,Chosen selected){DashboardCatalogue.show(a,overlay,selected);}
     static void configure(Activity a,DashboardLayout.Item original,boolean overlay,boolean fresh,Saved save,Runnable delete){DashboardWidgetEditor.show(a,original,overlay,fresh,save,delete);}
-    static String sourceName(DashboardLayout.Source s){if(s.key.equals("dbc"))return (s.label.isEmpty()?s.signal:s.label)+" · "+s.bus;for(int n=0;n<SOURCE_KEYS.length;n++)if(SOURCE_KEYS[n].equals(s.key))return SOURCE_NAMES[n];return s.key;}
+    static String sourceName(DashboardLayout.Source s){for(int n=0;n<ANDROID_KEYS.length;n++)if(s.key.equals("android."+ANDROID_KEYS[n]))return "Android · "+ANDROID_NAMES[n];for(int n=0;n<LOCAL_KEYS.length;n++)if(s.key.equals("local."+LOCAL_KEYS[n]))return LOCAL_NAMES[n];if(s.key.equals("dbc"))return (s.label.isEmpty()?s.signal:s.label)+" · "+s.bus;for(int n=0;n<SOURCE_KEYS.length;n++)if(SOURCE_KEYS[n].equals(s.key))return SOURCE_NAMES[n];return s.key;}
     static void chooseSource(Activity a,DashboardLayout.Source current,SourceSelected selected){
         DbcSignalPicker.showSingle(a,VehicleDbc.getInstance(a),(catalogue,signals,function)->{
             if(signals.isEmpty()){selected.set(new DashboardLayout.Source(""));return;}
@@ -35,9 +35,20 @@ final class DashboardEditor {
             s.dbc=catalogue.fingerprint;s.bus=picked.bus;s.signal=picked.signal.key;s.label=FavoriteSignals.name(a,catalogue.fingerprint,picked.bus,picked.signal.key,picked.signal.name);selected.set(s);
         });
     }
+    private static final String[] ANDROID_KEYS=new String[]{"media.title","media.artist","media.album","media.state","call.name","call.number","call.state","navigation.instruction","navigation.distance","navigation.eta","voice.state","voice.intent"},ANDROID_NAMES=new String[]{"Titre du média","Artiste","Album","État du média","Nom de l’appelant","Numéro de l’appelant","État de l’appel","Instruction de navigation","Distance de navigation","Arrivée estimée","État de reconnaissance vocale","Intention reconnue"},LOCAL_KEYS=new String[]{"tripDuration","tripDistance","tripLitres","tripAverage","esp","comfort","cd","speed","rpm","temp","clock","date"},LOCAL_NAMES=new String[]{"Durée du trajet","Distance du trajet","Carburant du trajet","Consommation moyenne du trajet","Liaison CAN","Bus Confort","Bus Chargeur CD","Vitesse associée","Régime associé","Température associée","Horloge","Date"};
+    static void choosePortableSource(Activity a,DashboardLayout.Source current,SourceSelected selected){
+        new AlertDialog.Builder(a).setTitle("Source du champ").setItems(new String[]{"Signal CAN / DBC","Source Android","Donnée locale","Aucune source"},(d,index)->{
+            if(index==0){chooseSource(a,current,s->{DbcCatalogue catalogue=VehicleDbc.getInstance(a).catalogue();if(catalogue!=null&&s.key.equals("dbc"))s.unit=catalogue.signalUnit(s.signal);selected.set(s);});return;}
+            if(index==3){selected.set(new DashboardLayout.Source(""));return;}
+            String[] keys=index==1?ANDROID_KEYS:LOCAL_KEYS;
+            String[] names=index==1?ANDROID_NAMES:LOCAL_NAMES;
+            String prefix=index==1?"android.":"local.";
+            new AlertDialog.Builder(a).setTitle(index==1?"Source Android":"Donnée locale").setItems(names,(picker,choice)->{DashboardLayout.Source s=new DashboardLayout.Source(prefix+keys[choice]);s.label=names[choice];s.unit=index==1?"":new String[]{"s","km","L","L/100 km","","","","km/h","tr/min","°C","",""}[choice];selected.set(s);}).setNegativeButton("Annuler",null).show();
+        }).setNegativeButton("Annuler",null).show();
+    }
     static void overlaySettings(Activity a,LinearLayout parent,Runnable refresh){
         label(a,parent,"Overlay");label(a,parent,"Ajoutez chaque superposition, puis configurez ses signaux, son apparence et son déclencheur.");
-        action(a,parent,"Ajouter un overlay",()->catalogue(a,true,item->configure(a,item,true,true,saved->{List<DashboardLayout.Item> list=DashboardConfig.load(a,true);list.add(saved);DashboardConfig.save(a,true,list);refresh.run();return true;},()->{})));
+        action(a,parent,"Ajouter un overlay",()->{if(DashboardConfig.load(a,true).size()>=64){Toast.makeText(a,"64 overlays maximum : retirez-en un avant d’en ajouter.",Toast.LENGTH_LONG).show();return;}catalogue(a,true,item->configure(a,item,true,true,saved->{List<DashboardLayout.Item> list=DashboardConfig.load(a,true);if(list.size()>=64){Toast.makeText(a,"64 overlays maximum",Toast.LENGTH_LONG).show();return false;}list.add(saved);DashboardConfig.save(a,true,list);refresh.run();return true;},()->{}));});
         if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.canDrawOverlays(a))action(a,parent,"Autoriser les overlays Android",()->a.startActivity(new Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+a.getPackageName()))));
         List<DashboardLayout.Item> items=DashboardConfig.load(a,true);if(items.isEmpty())label(a,parent,"Aucun overlay ajouté. Le radar, le volume et la luminosité sont les premiers modèles du catalogue.");
         for(DashboardLayout.Item item:items){
@@ -63,6 +74,6 @@ final class DashboardEditor {
     static int index(String[] values,String value){for(int n=0;n<values.length;n++)if(values[n].equals(value))return n;return 0;}
     static double parse(EditText e){try{double d=Double.parseDouble(e.getText().toString().trim().replace(',','.'));if(DashboardLayout.finite(d))return d;}catch(NumberFormatException ignored){}throw new IllegalArgumentException("Nombre invalide : "+e.getContentDescription());}
     static String num(double d){return java.math.BigDecimal.valueOf(d).stripTrailingZeros().toPlainString();}
-    static void show(Activity a,AlertDialog d,int width){d.show();d.getWindow().setBackgroundDrawable(SettingsUi.surface(a,ThemeUi.current(a).background,12));d.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-24,SettingsUi.dp(a,width)),-2);}
+    static void show(Activity a,AlertDialog d,int width){d.show();UiNavigation.track(d);d.getWindow().setBackgroundDrawable(SettingsUi.surface(a,ThemeUi.current(a).background,12));d.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-24,SettingsUi.dp(a,width)),-2);}
     private DashboardEditor(){}
 }

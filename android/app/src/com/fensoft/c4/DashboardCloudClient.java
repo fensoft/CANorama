@@ -14,7 +14,7 @@ import javax.net.ssl.HttpsURLConnection;
 
 /** Authenticated dashboard transport. Never changes dashboard preferences. Call off the UI thread. */
 final class DashboardCloudClient {
-    private static final int LIST_LIMIT=256*1024,WIRE_LIMIT=4*1024*1024+64*1024;
+    private static final int LIST_LIMIT=256*1024,WIRE_LIMIT=64*1024*1024+64*1024;
     private final String base,token,device;
     private final Opener opener;
     interface Opener { HttpsURLConnection open(URL url)throws IOException; }
@@ -36,7 +36,7 @@ final class DashboardCloudClient {
     }
     JSONObject upload(String id,String name,DashboardBackup.Document doc)throws IOException{
         uuid(id);require(name!=null&&!name.trim().isEmpty()&&name.length()<=80&&!control(name),"Nom de sauvegarde invalide (1 à 80 caractères).");require(doc!=null,"Sauvegarde absente.");
-        String encoded=doc.encode();require(encoded.getBytes(StandardCharsets.UTF_8).length<=DashboardBackup.MAX_BYTES,"Sauvegarde limitée à 2 Mio.");
+        String encoded=doc.encode();require(encoded.getBytes(StandardCharsets.UTF_8).length<=DashboardBackup.MAX_BYTES,"Sauvegarde limitée à 32 Mio.");
         try{DashboardBackup.parse(encoded);}catch(IllegalArgumentException e){throw new IOException("Sauvegarde invalide : exportez à nouveau le tableau de bord.");}
         String digest=sha256(encoded);
         try{JSONObject body=new JSONObject().put("id",id).put("device_id",device).put("name",name).put("document",encoded).put("sha256",digest);
@@ -50,7 +50,7 @@ final class DashboardCloudClient {
         return items;
     }
     DashboardBackup.Document download(String id)throws IOException{
-        uuid(id);JSONObject result=request("GET",base+"/"+id+query(),null,WIRE_LIMIT);metadata(result);require(id.equals(string(result,"id")),"Identifiant de sauvegarde cloud différent.");String encoded=string(result,"document");require(encoded.getBytes(StandardCharsets.UTF_8).length<=DashboardBackup.MAX_BYTES,"Sauvegarde cloud limitée à 2 Mio.");require(sha256(encoded).equals(string(result,"sha256")),"Intégrité de la sauvegarde cloud incorrecte. Téléchargez-la à nouveau.");
+        uuid(id);JSONObject result=request("GET",base+"/"+id+query(),null,WIRE_LIMIT);metadata(result);require(id.equals(string(result,"id")),"Identifiant de sauvegarde cloud différent.");String encoded=string(result,"document");require(encoded.getBytes(StandardCharsets.UTF_8).length<=DashboardBackup.MAX_BYTES,"Sauvegarde cloud limitée à 32 Mio.");require(sha256(encoded).equals(string(result,"sha256")),"Intégrité de la sauvegarde cloud incorrecte. Téléchargez-la à nouveau.");
         try{return DashboardBackup.parse(encoded);}catch(IllegalArgumentException e){throw new IOException("Document cloud invalide : aucune restauration effectuée.");}
     }
     private String query()throws IOException{return "?device_id="+URLEncoder.encode(device,"UTF-8");}
