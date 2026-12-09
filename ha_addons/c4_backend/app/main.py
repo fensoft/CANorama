@@ -19,6 +19,7 @@ from .dbc_uploads import dbc_upload_router
 from .pairing import Pairing, ingress, pairing_router
 from .dashboard_backups import BASE_PATH, MAX_ENVELOPE, backup_path, dashboard_backup_router
 from .ownership import account_scope
+from .favorite_addresses import FAVORITE_PATH, FAVORITE_SYNC_PATH, MAX_FAVORITE_OPERATION, favorite_address_router
 
 
 MAX_BODY = 2 * 1024 * 1024
@@ -65,13 +66,15 @@ class ApiBoundary:
         upload = scope["method"] == "POST" and scope["path"] in ("/api/v1/trips", "/api/v1/captures", "/api/v1/dbcs")
         dashboard = ((scope['method'] == 'GET' and backup_path(scope['path'])) or
                      (scope['method'] == 'POST' and scope['path'] == BASE_PATH))
+        favorite_read = scope['method'] == 'GET' and scope['path'] == FAVORITE_PATH
+        favorite_sync = scope['method'] == 'POST' and scope['path'] == FAVORITE_SYNC_PATH
         allowed = ((admin or ingress(scope)) if access else
-                   admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload or dashboard)))
+                   admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload or dashboard or favorite_read or favorite_sync)))
         if len(credentials) > 1 or not allowed:
             return await JSONResponse({"detail": "Invalid bearer token"}, 401,
                                       headers={"WWW-Authenticate": "Bearer"})(scope, receive, secured_send)
         chunks, size = [], 0
-        maximum = (MAX_ENVELOPE if dashboard else 8192 if candidate or access else
+        maximum = (MAX_FAVORITE_OPERATION if favorite_sync else MAX_ENVELOPE if dashboard else 8192 if candidate or access else
                    16 * 1024 * 1024 if scope['path'] == '/api/v1/editor/dumps/import' else MAX_BODY)
         while True:
             message = await receive()
@@ -84,11 +87,15 @@ class ApiBoundary:
             chunks.append(chunk)
             if not message.get("more_body", False):
                 break
-        if principal and (principal[0] == "device" or upload or dashboard):
+        if principal and (principal[0] == "device" or upload or dashboard or favorite_read or favorite_sync):
             expected_device = (await run_in_threadpool(self.dashboard_device, principal)
-                               if dashboard else principal[1])
+                               if dashboard or favorite_read or favorite_sync else principal[1])
             try:
-                if dashboard and scope['method'] == 'GET':
+                if favorite_read:
+                    values = parse_qs(scope.get('query_string', b'').decode('ascii'), keep_blank_values=True)
+                    own_device = ((not values and principal[0] == 'browser') or
+                                  (bool(expected_device) and values == {'device_id': [expected_device]}))
+                elif dashboard and scope['method'] == 'GET':
                     values = parse_qs(scope.get('query_string', b'').decode('ascii'), keep_blank_values=True)
                     own_device = bool(expected_device) and values.get('device_id') == [expected_device]
                 else:
@@ -128,11 +135,12 @@ def create_app(data_dir, api_token, publisher=None):
             if publisher:
                 publisher.stop()
 
-    app = FastAPI(title="C4 VTS backend", version="0.7.0", lifespan=lifespan,
+    app = FastAPI(title="C4 VTS backend", version="0.8.1", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiBoundary, token=api_token, pairing=pairing)
     app.include_router(pairing_router(pairing))
     app.include_router(dashboard_backup_router(store))
+    app.include_router(favorite_address_router(store))
     app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 
     @app.exception_handler(KeyError)
@@ -159,7 +167,7 @@ def create_app(data_dir, api_token, publisher=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.7.0"}
+        return {"status": "ok", "version": "0.8.1"}
 
     @app.get("/")
     def index():

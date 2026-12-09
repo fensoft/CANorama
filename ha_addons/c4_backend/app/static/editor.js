@@ -13,14 +13,14 @@
     channel: '', selectedStat: null, frames: emptyFrames(), frameOffset: 0,
     preview: null, previewOffset: 0, plotSignal: '', invalidFields: [],
     bindings: [], decoded: null, decoderError: '', decoderLoading: false, decoderSaving: false,
-    listsSequence: 0, bindingSequence: 0,
+    listsSequence: 0, bindingSequence: 0, addressesRefresh:0,
     projectSequence: 0, dumpSequence: 0, frameSequence: 0, previewSequence: 0,
   });
   let vm, access, accessTimer;
   const session = new C4Session(reason => { access?.invalidate(); if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
   const app = createApp({
-    components: {PairingPanel: globalThis.C4PairingPanel || {}},
-    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
+    components: {PairingPanel: globalThis.C4PairingPanel || {}, FavoriteAddressesPanel: globalThis.C4FavoriteAddressesPanel || {}},
+    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'addresses',label:'Adresses favorites'}, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
     computed: {
       pendingPairings() { return this.pairingRequests.filter(r => r.status === 'pending'); },
       showPairingBanner() { return !!(this.accessAvailable && this.pendingPairings.length && !(this.connected ? this.tab === 'pairing' : this.pairingOpen)); },
@@ -123,7 +123,9 @@
         session.assert(generation);
         if (sequence === this.listsSequence) { [this.projects, this.dumps, this.trips] = result; this.bindings = result[3].bindings; }
       },
+      addressRequest(path,options) { return session.request(path,options); },
       async reload() {
+        if(this.tab==='addresses'){this.addressesRefresh++;return;}
         await this.task(async generation => {
           await this.lists(generation); session.assert(generation);
           await this.refreshSelectedDump(generation); session.assert(generation);

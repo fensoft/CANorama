@@ -27,6 +27,7 @@
             <intent-filter><action android:name="android.service.notification.NotificationListenerService"/></intent-filter>
         </service>
         <activity android:name=".CockpitVoiceActivity" android:exported="false"/>
+        <activity android:name=".FavoriteAddressesActivity" android:exported="false"/>
         <receiver android:name=".BootReceiver" android:exported="false">
             <intent-filter><action android:name="android.intent.action.BOOT_COMPLETED"/></intent-filter>
         </receiver>

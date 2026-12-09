@@ -3,6 +3,7 @@ import java.util.*;
 
 /** No simulated/default readings: absent, stale and incomplete values stay unavailable. */
 final class VoiceInformation {
+    static List<String> requiredSignals(String id){if(id.equals("info.duration"))return Arrays.asList("ignition","rpm");if(id.equals("info.distance"))return Arrays.asList("ignition","rpm","speed","fuel");String key=key(id);return key==null?Collections.emptyList():Collections.singletonList(key);}
     static String key(String id){return id.equals("info.average")?"averageFuel":id.equals("info.range")?"range":id.equals("info.fuel")?"fuelLevel":id.equals("info.outside")?"outsideTemp":null;}
     static boolean unitMatches(String key,String unit){String u=unit.toLowerCase(Locale.ROOT).replace(" ","");return key.equals("range")?u.equals("km"):key.equals("fuelLevel")?u.equals("%"):key.equals("averageFuel")?u.equals("l/100km"):key.equals("outsideTemp")&&(u.equals("°c")||u.equals("degc")||u.equals("c"));}
     static final String UNAVAILABLE="Cette information n'est pas disponible actuellement";

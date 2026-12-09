@@ -37,15 +37,51 @@ Les canaux vocaux Android existants peuvent exposer en mémoire le dernier état
 pendant leur courte durée de validité, pour les affichages configurés par l'utilisateur.
 
 Les expressions personnalisées, actions activées, applications cibles, choix TTS,
-sources DBC et destinations maison/travail sont conservés en préférences privées.
+sources DBC, destinations maison/travail et favoris nommés (adresse ou lien partagé
+Waze saisi par l'utilisateur) sont conservés en préférences privées.
 Les voix Google TTS annoncées réseau peuvent transmettre le texte d'une réponse
 (notamment une information véhicule). Les destinations demandées sont transmises à
-l'application GPS choisie. Le test d'expression saisi dans les réglages est local
-et n'exécute aucune action. Aucun compte de facturation ni clé d'API Cloud ajouté.
+l'application GPS choisie. Les favoris personnels de Waze ne sont pas lus ni
+importés automatiquement ; ses favoris Maison et Travail sont appelés par lien
+officiel. Aucun compte de facturation ni clé d'API Cloud ajouté.
 
 L'autorisation caméra sert à afficher l'entrée vidéo de l'autoradio compatible.
 Le code actuel ne sauvegarde ni n'envoie les images de cette prévisualisation.
 Les raccourcis affichent les applications accessibles par le lanceur Android.
+
+## Adresses favorites Home Assistant
+
+Après configuration de Home Assistant, la liste du compte C4 appairé est lue par
+HTTPS avec le jeton et l'identifiant déjà configurés. Ajouter, modifier, activer,
+désactiver ou supprimer depuis Android prépare aussi un envoi vers ce même compte.
+Les routes sont `GET /api/c4_vts/favorite-addresses?device_id=…` et
+`POST /api/c4_vts/favorite-addresses/sync`. Les requêtes contiennent l'identifiant
+d'appareil, les UUID d'adresse/opération et, pour les ajouts/éditions, le nom,
+l'adresse et l'état d'activation. Aucun nouveau compte ni secret n'est créé.
+
+Le stockage privé garde la liste HA confirmée et une file FIFO persistante des
+modifications Android, sans copie du jeton dans la file. Cache et file sont liés
+au serveur normalisé, à l'appareil et à une empreinte du jeton. Les changements en
+attente sont visibles comme aperçu local et utilisables pour les noms vocaux ;
+ils ne sont pas présentés comme déjà confirmés par HA. Les noms/adresses et le
+jeton ne sont pas écrits par ce module dans les journaux techniques.
+
+Les échanges ont lieu à l'ouverture/reprise de l'écran, après les modifications,
+sur demande et environ toutes les 20 secondes pendant son affichage. Si le service
+CANorama fonctionne déjà, son cycle existant réessaie aussi environ toutes les
+30 secondes, après ses autres envois, au plus une mutation favorite par passage.
+Il n'y a pas de nouveau service permanent. Une erreur conserve la tête et bloque
+les mutations suivantes ; les réessais gardent les mêmes UUID/corps pour éviter
+une double application après perte d'accusé de réception.
+
+L'abandon de la file exige une confirmation dans l'écran des favoris. Il retire
+les changements locaux encore en attente, mais n'annule pas ce que HA a déjà
+reçu. Changer de compte ne transfère ni ne supprime automatiquement l'ancienne
+file privée. Les anciennes préférences Waze sont conservées et servent seulement
+lorsque HA n'est pas configuré ; les favoris personnels Waze ne sont pas lus.
+Un appui sur une adresse activée transmet cette destination au GPS choisi, sans
+ouvrir le microphone. La désinstallation/effacement des données Android supprime
+le cache et les files locales, pas les copies déjà reçues par HA.
 
 ## Destinations et déclenchement des échanges
 

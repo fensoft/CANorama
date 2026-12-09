@@ -1,4 +1,24 @@
-# Non publié
+# 0.8.1
+
+- Adresses favorites modifiables depuis Android et HA : ajout, modification,
+  activation et suppression, avec synchronisation dans les deux sens.
+- File Android persistante FIFO par compte ; accusés idempotents pour éviter les
+  doublons après une coupure réseau. Une opération refusée bloque les suivantes.
+- Ordre commun défini par les transactions reçues par HA, et non par les horloges
+  des appareils hors ligne. Une modification ne recrée pas une adresse supprimée.
+- Actualisation automatique de la liste HA sans effacer le formulaire en cours.
+- Relais HTTPS dédié aux mutations de la seule liste de l'appareil appairé.
+  Redémarrer HA après la mise à jour de l'intégration 0.8.1.
+
+# 0.8.0
+
+- Onglet Adresses favorites : saisie, modification, activation et suppression par
+  compte appairé, sans données personnelles préremplies.
+- Stockage SQLite durable et isolé ; noms normalisés pour les commandes vocales.
+- Relais HTTPS GET borné pour lire la seule liste de l'appareil Android appairé,
+  sans ouvrir d'autres lectures ou écritures aux tokens appareils.
+- Cache Android privé lié au serveur/appareil/token et choix de destination GPS.
+- Intégration HA 0.8.0 : redémarrer HA après la mise à jour pour la nouvelle route.
 
 - Connexion web uniquement par sélection de compte : aucun champ de jeton,
   aucun formulaire de secours, même hors Ingress ou après expiration de session.

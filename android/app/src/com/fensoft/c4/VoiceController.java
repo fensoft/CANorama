@@ -27,7 +27,7 @@ final class VoiceController {
     private final AudioManager audio;
     private SpeechRecognizer recognizer;
     private WindowManager windows;
-    private LinearLayout card;
+    private VoiceCard card;
     private TextView status,transcript;
     private TextToSpeech tts;
     private boolean ttsReady,focus;
@@ -53,22 +53,22 @@ final class VoiceController {
             CockpitAndroidEvents.get(context).voice("listening","");
             recognizer=SpeechRecognizer.createSpeechRecognizer(context,google);
             recognizer.setRecognitionListener(new RecognitionListener(){
-                public void onReadyForSpeech(Bundle p){if(session.current(token))status.setText("J'écoute…");}
+                public void onReadyForSpeech(Bundle p){if(session.current(token)){card.setStage(VoiceCard.Stage.LISTENING);status.setText("J'écoute…");}}
                 public void onBeginningOfSpeech(){}
-                public void onRmsChanged(float rms){}
+                public void onRmsChanged(float rms){if(session.current(token)&&card!=null)card.rms(rms);}
                 public void onBufferReceived(byte[] bytes){}
-                public void onEndOfSpeech(){if(session.current(token))status.setText("Je cherche la commande…");}
+                public void onEndOfSpeech(){if(session.current(token)){card.setStage(VoiceCard.Stage.PROCESSING);status.setText("Je cherche la commande…");}}
                 public void onEvent(int kind,Bundle data){}
                 public void onPartialResults(Bundle data){if(!session.current(token)||data==null)return;ArrayList<String> words=data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);if(words!=null&&!words.isEmpty())transcript.setText(words.get(0));}
-                public void onError(int code){if(!session.accept(token))return;releaseRecognizer();clearDeadline();CockpitAndroidEvents.get(context).voice("unavailable","");status.setText("Pas de commande exécutée");transcript.setText(error(code));dismissLater(token,3000);}
+                public void onError(int code){if(!session.accept(token))return;releaseRecognizer();clearDeadline();card.setStage(VoiceCard.Stage.ERROR);CockpitAndroidEvents.get(context).voice("unavailable","");status.setText("Pas de commande exécutée");transcript.setText(error(code));dismissLater(token,3000);}
                 public void onResults(Bundle data){
                     if(!session.accept(token))return;releaseRecognizer();clearDeadline();ArrayList<String> words=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(destroyed||SimulationService.learningButton||!config.prefs.getBoolean("enabled",true)){close();return;}
-                    if(words==null||words.isEmpty()){status.setText("Je n'ai pas compris");dismissLater(token,2500);return;}
+                    if(words==null||words.isEmpty()){card.setStage(VoiceCard.Stage.ERROR);status.setText("Je n'ai pas compris");dismissLater(token,2500);return;}
                     String text=words.get(0);CockpitAndroidEvents.get(context).voice("recognized",text);transcript.setText(text);VoiceCommands.Match match=VoiceCommands.resolve(text,config.grammar());
-                    if(match.ids.size()!=1){status.setText(match.ids.isEmpty()?"Commande non reconnue":"Plusieurs actions correspondent · précisez");dismissLater(token,3500);return;}
+                    if(match.ids.size()!=1){card.setStage(VoiceCard.Stage.ERROR);status.setText(match.ids.isEmpty()?"Commande non reconnue":"Plusieurs actions correspondent · précisez");dismissLater(token,3500);return;}
                     if(match.id.equals("cancel")){close();return;}
-                    VoiceActions.Reply reply=actions.execute(match);status.setText(reply.text);
+                    VoiceActions.Reply reply=actions.execute(match);card.setStage(VoiceCard.Stage.RESULT);status.setText(reply.text);
                     if(config.prefs.getBoolean("tts",true)&&(reply.information||config.prefs.getBoolean("confirm",false)))speak(token,reply.text);else dismissLater(token,2500);
                 }
             });
@@ -77,14 +77,11 @@ final class VoiceController {
         }catch(RuntimeException e){close();Toast.makeText(context,"Impossible de démarrer le vocal",Toast.LENGTH_LONG).show();}
     }
     private int dp(int value){return Math.round(value*context.getResources().getDisplayMetrics().density);}
-    private TextView label(String value,int size){TextView v=new TextView(context);v.setText(value);v.setTextSize(size);v.setTextColor(Color.WHITE);v.setPadding(0,dp(5),0,dp(5));return v;}
     private void showCard(){
-        card=new LinearLayout(context);card.setTag("voice-card");card.setOrientation(1);card.setPadding(dp(18),dp(10),dp(18),dp(10));GradientDrawable bg=new GradientDrawable();bg.setColor(Color.argb(248,17,34,41));bg.setCornerRadius(dp(16));bg.setStroke(dp(1),Color.rgb(113,222,199));card.setBackground(bg);card.setElevation(dp(12));
-        status=label("J'écoute…",22);status.setTag("voice-status");status.setMaxLines(3);card.addView(status);transcript=label("",17);transcript.setTag("voice-transcript");transcript.setMaxLines(3);card.addView(transcript);
-        LinearLayout row=new LinearLayout(context);Button finish=new Button(context);finish.setText("Terminer");finish.setAllCaps(false);finish.setOnClickListener(v->{if(recognizer!=null)try{recognizer.stopListening();}catch(RuntimeException ignored){close();}});row.addView(finish,new LinearLayout.LayoutParams(0,-2,1));
-        Button cancel=new Button(context);cancel.setText("Annuler");cancel.setTag("voice-close");cancel.setAllCaps(false);cancel.setOnClickListener(v->close());row.addView(cancel,new LinearLayout.LayoutParams(0,-2,1));card.addView(row);
-        int width=Math.min(dp(560),context.getResources().getDisplayMetrics().widthPixels-dp(24));int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
-        WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,-2,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=dp(64);windows.addView(card,p);
+        card=new VoiceCard(context,()->{if(recognizer!=null)try{recognizer.stopListening();}catch(RuntimeException ignored){close();}},this::close);
+        status=card.status;transcript=card.transcript;
+        int width=Math.min(dp(500),context.getResources().getDisplayMetrics().widthPixels-dp(24));int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+        WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,-2,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=dp(56);p.setTitle("CANorama voice card");windows.addView(card,p);
     }
     private void speak(long token,String text){
         if(!VoicePreferences.googleTtsAvailable(context)){status.setText(text+"\nTTS Google indisponible");dismissLater(token,3000);return;}

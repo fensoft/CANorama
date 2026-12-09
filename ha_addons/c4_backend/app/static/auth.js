@@ -18,14 +18,14 @@
     async request(path, options = {}) {
       const generation = this.generation, controller = new AbortController(); this.controllers.add(controller);
       try {
-        const { raw, ...init } = options;
+        const { raw, conflictMessage, ...init } = options;
         const response = await fetch('api/v1/' + path, { ...init, headers: { Authorization: 'Bearer ' + this.token, ...(init.body ? { 'Content-Type': 'application/json' } : {}), ...init.headers }, signal: controller.signal, cache: 'no-store' });
         this.assert(generation);
         if (response.status === 401) { const message = 'Session expirée. Sélectionnez à nouveau un compte.'; this.clear(true, message); throw Error(message); }
         if (!response.ok) {
           let detail; try { detail = (await response.json()).detail; } catch (_) { /* Non-JSON proxy error. */ }
           this.assert(generation);
-          throw Error(response.status === 409 ? 'Conflit de révision : votre brouillon est conservé. Exportez-le ou ouvrez la base enregistrée avant de réessayer.' : typeof detail === 'string' ? detail : 'Erreur ' + response.status + (detail ? ' : ' + JSON.stringify(detail) : ' du backend'));
+          throw Error(response.status === 409 ? (conflictMessage || 'Conflit de révision : votre brouillon est conservé. Exportez-le ou ouvrez la base enregistrée avant de réessayer.') : typeof detail === 'string' ? detail : 'Erreur ' + response.status + (detail ? ' : ' + JSON.stringify(detail) : ' du backend'));
         }
         const result = response.status === 204 ? null : raw ? await response.blob() : await response.json();
         this.assert(generation); return result;

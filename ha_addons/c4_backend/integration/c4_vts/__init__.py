@@ -3,7 +3,7 @@ from aiohttp import web
 from homeassistant.components.http import HomeAssistantView
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from .bridge import MAX_BODY, MAX_BACKUP_BODY, DashboardBackupBridge, TripBridge
+from .bridge import MAX_BODY, MAX_BACKUP_BODY, MAX_FAVORITE_OPERATION, DashboardBackupBridge, FavoriteAddressesBridge, TripBridge
 
 DOMAIN = "c4_vts"
 
@@ -16,6 +16,8 @@ async def async_setup(hass, config):
     hass.http.register_view(C4PairingRequestView(hass))
     hass.http.register_view(C4PairingStatusView(hass))
     hass.http.register_view(C4DashboardBackupView(hass))
+    hass.http.register_view(C4FavoriteAddressesView(hass))
+    hass.http.register_view(C4FavoriteAddressesSyncView(hass))
     return True
 
 
@@ -24,6 +26,7 @@ async def async_setup_entry(hass, entry):
     hass.data[DOMAIN]["capture_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "captures")
     hass.data[DOMAIN]["dbc_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "dbcs")
     hass.data[DOMAIN]["dashboard_backup_bridge"] = DashboardBackupBridge(async_get_clientsession(hass), entry.data["backend_url"])
+    hass.data[DOMAIN]["favorite_addresses_bridge"] = FavoriteAddressesBridge(async_get_clientsession(hass), entry.data["backend_url"])
     for collection in ("requests", "status"):
         hass.data[DOMAIN]["pairing_" + collection] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "pairing/" + collection)
     entry.async_on_unload(entry.add_update_listener(_reload))
@@ -41,6 +44,7 @@ async def async_unload_entry(hass, entry):
     hass.data[DOMAIN]["pairing_requests"] = None
     hass.data[DOMAIN]["pairing_status"] = None
     hass.data[DOMAIN]["dashboard_backup_bridge"] = None
+    hass.data[DOMAIN]["favorite_addresses_bridge"] = None
     return True
 
 
@@ -118,3 +122,37 @@ class C4DashboardBackupView(C4TripView):
 
     async def post(self, request, id=None):
         return await self.get(request, id=id)
+
+
+class C4FavoriteAddressesView(HomeAssistantView):
+    url = '/api/c4_vts/favorite-addresses'
+    name = 'api:c4_vts:favorite-addresses'
+    requires_auth = False
+    max_body_size = 8192
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def get(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get('favorite_addresses_bridge')
+        if bridge is None:
+            return web.json_response({'detail': 'C4 integration unavailable'}, status=503,
+                                     headers={'Cache-Control': 'no-store'})
+        return await bridge.handle(request)
+
+
+class C4FavoriteAddressesSyncView(HomeAssistantView):
+    url = '/api/c4_vts/favorite-addresses/sync'
+    name = 'api:c4_vts:favorite-addresses:sync'
+    requires_auth = False
+    max_body_size = MAX_FAVORITE_OPERATION
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get('favorite_addresses_bridge')
+        if bridge is None:
+            return web.json_response({'detail': 'C4 integration unavailable'}, status=503,
+                                     headers={'Cache-Control': 'no-store'})
+        return await bridge.handle_sync(request)

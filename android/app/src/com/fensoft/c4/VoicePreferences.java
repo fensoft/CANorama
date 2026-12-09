@@ -6,7 +6,15 @@ import java.util.*;
 final class VoicePreferences {
     static final String NAME="voice_commands_v1",CAN_ACTION="Assistant vocal";
     final SharedPreferences prefs;
-    VoicePreferences(Context c){prefs=c.getSharedPreferences(NAME,Context.MODE_PRIVATE);}
+    private final Context context;
+    VoicePreferences(Context c){context=c.getApplicationContext();prefs=c.getSharedPreferences(NAME,Context.MODE_PRIVATE);}
+    Map<String,String> favorites(){
+        if(FavoriteAddressesStore.configured(context)){try{return new FavoriteAddressesStore(context).view().favorites();}catch(java.io.IOException error){return new LinkedHashMap<>();}}
+        // Historical local favorites are preserved, but never mixed with a paired HA account.
+        Map<String,String> result=new LinkedHashMap<>();try{JSONArray rows=new JSONArray(prefs.getString("waze_favorites","[]"));for(int i=0;i<rows.length();i++){JSONObject row=rows.getJSONObject(i);result.put(row.getString("name"),row.getString("target"));}}catch(JSONException ignored){}return result;
+    }
+    String missingFavorite(){return FavoriteAddressesStore.configured(context)&&new FavoriteAddressesStore(context).cached()==null?"Chargez les adresses depuis Réglages > Vocal > Adresses favorites · Home Assistant.":"Favori absent ou désactivé. Vérifiez les adresses favorites dans Home Assistant.";}
+    void saveFavorites(Map<String,String> values){JSONArray rows=new JSONArray();for(Map.Entry<String,String> entry:values.entrySet())try{VoiceDestinations.validateTarget(entry.getValue());JSONObject row=new JSONObject();row.put("name",entry.getKey()).put("target",entry.getValue());rows.put(row);}catch(JSONException e){throw new IllegalArgumentException("Favori invalide");}prefs.edit().putString("waze_favorites",rows.toString()).apply();}
     static boolean googleTtsAvailable(Context c){try{if(!c.getPackageManager().getApplicationInfo("com.google.android.tts",0).enabled)return false;return !c.getPackageManager().queryIntentServices(new Intent(android.speech.tts.TextToSpeech.Engine.INTENT_ACTION_TTS_SERVICE).setPackage("com.google.android.tts"),0).isEmpty();}catch(android.content.pm.PackageManager.NameNotFoundException e){return false;}}
     Map<String,List<String>> grammar(){Map<String,List<String>> result=VoiceCommands.defaults();for(VoiceCommands.Action a:VoiceCommands.catalog()){
         if(!prefs.getBoolean("enabled."+a.id,true)){result.remove(a.id);continue;}

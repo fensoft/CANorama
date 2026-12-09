@@ -1,5 +1,65 @@
 # Installation sur HAOS
 
+## Adresses favorites HA ↔ autoradio (0.8.1)
+
+Installer `c4_backend-0.8.1.zip`, reconstruire/redémarrer l'add-on, puis redémarrer
+Home Assistant pour charger le nouveau relais. La configuration et le stockage
+`/data` restent en place. Ne pas supprimer l'add-on ni les comptes appairés.
+
+Choisir dans le panneau C4 le compte de l'autoradio, puis **Adresses favorites**.
+Chaque ligne comporte un nom de 1 à 80 caractères, une adresse/lieu de 1 à 500
+caractères et une case d'activation. Maximum 200 lignes par compte ; les noms
+équivalents à l'oral (casse, accents et ponctuation normalisés) ne sont pas dupliqués.
+Saisir une adresse, pas un lien ni des identifiants. Aucun exemple personnel n'est
+prérempli. Les champs sont échappés à l'affichage, jamais interprétés comme HTML.
+
+Stockage SQLite indépendant, isolé par propriétaire. Le navigateur authentifié
+gère ses lignes ; les tokens d'appareils acceptés peuvent lire leur propre liste
+et envoyer des mutations sur le seul endpoint de synchronisation dédié.
+Aucun accès aux favoris d'un autre compte ni aux autres lectures
+de trajets/captures n'est ajouté. Le token administratif historique conserve son
+espace legacy distinct : choisir le bon compte pour remplir la liste de l'autoradio.
+
+Routes internes : GET/POST `/api/v1/favorite-addresses`, PUT/DELETE
+`/api/v1/favorite-addresses/{uuid}`. POST crée l'UUID et répond 201 ; PUT répond 200 ;
+DELETE répond 204. Chaque mutation augmente une révision durable. Conflit de nom :
+409 ; validation : 422 ; ligne absente/étrangère : 404.
+
+Le relais HTTPS public de lecture est :
+`/api/c4_vts/favorite-addresses?device_id=<identifiant existant>`, avec Bearer C4.
+Réponse `{device_id,revision,items:[{id,name,address,enabled,updated_at}]}` ; JSON
+borné à 1 Mio, sans cache HTTP ni redirection. Aucun token n'est placé dans l'URL.
+
+### Synchronisation FIFO bidirectionnelle
+
+POST public `/api/c4_vts/favorite-addresses/sync`, interne
+`/api/v1/favorite-addresses/sync`, avec Bearer C4 et corps
+`{device_id,operation_id,id,action,value}`. Les deux identifiants sont des UUID
+canoniques ; action vaut `add`, `edit` ou `remove`. `value` contient
+`{name,address,enabled}`, ou null pour remove. Réponse 200
+`{operation_id,snapshot}` avec le schéma GET pour snapshot.
+
+Le reçu est enregistré dans la même transaction que la mutation, par compte et
+appareil. Un réessai strictement identique ne réapplique jamais la mutation et
+renvoie l'état courant. Réutiliser un operation_id avec un autre contenu donne
+409. Modifier une ligne déjà supprimée donne 409 ; supprimer une ligne absente
+est sans effet et confirmé. Les noms en doublon restent refusés.
+
+Android conserve la file sur disque, rejoue uniquement sa tête et ne l'enlève
+qu'après un accusé validé et un cache enregistré. Les changements en attente sont
+visibles localement. Toute erreur bloque les opérations suivantes ; l'utilisateur
+peut réessayer ou abandonner explicitement la file après confirmation.
+L'ordre FIFO concerne la file Android ; entre plusieurs appareils/navigateur,
+l'ordre commun est celui de réception/transaction HA, pas l'heure hors ligne.
+La liste HA se recharge toutes les 10 secondes sans effacer le brouillon.
+
+Dans CANorama Android, ouvrir **Adresses favorites · Home Assistant** depuis Vocal :
+actualiser, puis toucher la destination. Le serveur/appairage existants sont utilisés.
+Une erreur réseau conserve le dernier cache du même compte ; une liste vide confirmée
+le vide. Un changement de serveur, d'appareil ou de token rend l'ancien cache inutilisable.
+Les noms activés servent aussi à « va à mon favori garage ». Les adresses sont privées :
+ne pas les inclure dans les journaux ou fichiers de tests partagés.
+
 ## Données privées par compte et Appairage (0.7.0)
 
 La session ouverte par sélection d’un compte affiche uniquement ses trajets,

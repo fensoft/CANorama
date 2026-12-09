@@ -1,5 +1,20 @@
 # C4 VTS Backend pour HAOS
 
+## Adresses favorites (0.8.1)
+
+Dans l'onglet **Adresses favorites**, saisir les noms à prononcer et les adresses
+du compte C4 sélectionné. Ajouter, modifier, masquer ou supprimer sans toucher aux
+trajets, captures, DBC ni sauvegardes. Une liste vide est proposée au départ.
+
+L'autoradio appairé peut ajouter, modifier ou supprimer ses adresses via le
+HTTPS/token C4 existants, puis choisir une destination Waze ou Google Maps.
+Les changements Android sont enregistrés dans une file FIFO persistante jusqu'à
+confirmation par HA ; une erreur conserve et bloque la file, sans perte silencieuse.
+HA sérialise les changements des deux côtés dans leur ordre de réception. Une
+modification hors ligne d'une adresse supprimée sur HA est refusée, pas recréée.
+L'application conserve un cache privé lié au compte. L'intégration HA **0.8.1**
+doit être chargée (redémarrage HA après mise à jour) pour la nouvelle route.
+
 Application HAOS personnelle : réception des trajets Android, captures CAN
 annotées, stockage SQLite et capteurs de dernier trajet via Mosquitto local.
 Elle remplace l'hébergement OVH décrit dans l'ancienne spécification.

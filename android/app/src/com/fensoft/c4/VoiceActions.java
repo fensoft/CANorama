@@ -31,12 +31,23 @@ final class VoiceActions {
             if(a.id.startsWith("camera.")||a.id.startsWith("parking.")){String action;switch(a.id){case "camera.show":action="Caméra";break;case "camera.hide":action="Quitter caméra";break;case "parking.show":action=SignalAssociation.PARKING_SHOW;break;default:action=SignalAssociation.PARKING_HIDE;}base.action(action);return new Reply(a.label+" · demandé",false);}
             if(a.id.startsWith("info."))return information(a.id);
             if(a.id.startsWith("nav.")){
-                String destination=match.argument;if(a.id.equals("nav.home"))destination=config.prefs.getString("home","");if(a.id.equals("nav.work"))destination=config.prefs.getString("work","");if(destination.trim().isEmpty())return new Reply("Configurez cette destination dans Réglages > Vocal.",true);
-                String pkg=config.prefs.getString("navigation_package","com.waze");Uri uri=pkg.equals("com.google.android.apps.maps")?Uri.parse("google.navigation:q="+Uri.encode(destination)+"&mode=d"):Uri.parse("https://waze.com/ul?q="+Uri.encode(destination)+"&navigate=yes&utm_source=canorama");
-                Intent intent=new Intent(Intent.ACTION_VIEW,uri).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);if(intent.resolveActivity(context.getPackageManager())==null)return new Reply("Application de navigation indisponible",true);context.startActivity(intent);return new Reply("Destination transmise : "+destination,false);
+                Map<String,String> favorites=config.favorites();
+                if(a.id.equals("nav.destination")&&VoiceDestinations.explicitFavorite(match.argument)&&VoiceDestinations.favorite(match.argument,favorites)==null)return new Reply(config.missingFavorite(),true);
+                String destination=a.id.equals("nav.home")?"Maison":a.id.equals("nav.work")?"Travail":match.argument;
+                return navigate(a.id,match.argument,destination,favorites);
             }
             return new Reply("Action indisponible",true);
         }catch(RuntimeException e){return new Reply("Impossible d'effectuer cette action",true);}
+    }
+    Reply navigateAddress(String address,String label){return navigate("nav.address",address,label,Collections.emptyMap());}
+    private Reply navigate(String action,String argument,String label,Map<String,String> favorites){
+        try{
+            String pkg=config.prefs.getString("navigation_package","com.waze"),url=action.equals("nav.address")?VoiceDestinations.addressUrl(pkg,argument):VoiceDestinations.url(pkg,action,argument,config.prefs.getString("home",""),config.prefs.getString("work",""),favorites);
+            Intent intent=new Intent(Intent.ACTION_VIEW,Uri.parse(url)).setPackage(pkg).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            if(intent.resolveActivity(context.getPackageManager())==null)return new Reply("Application de navigation indisponible",true);
+            context.startActivity(intent);return new Reply("Destination transmise : "+label,false);
+        }catch(IllegalArgumentException error){return new Reply("Configurez cette destination dans Réglages > Vocal.",true);}
+        catch(RuntimeException error){return new Reply("Impossible d'ouvrir l'application GPS",true);}
     }
     private Reply information(String id){
         JSONObject snapshot=SimulationService.snapshot();Map<String,Object> state=new HashMap<>();
