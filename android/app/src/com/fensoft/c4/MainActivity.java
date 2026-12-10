@@ -260,6 +260,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             case "permissions":{
                 LinearLayout display=settingsCard(parent,"Autorisations","Accès Android nécessaires aux fonctions de l’autoradio.");
                 AdbStartup.settings(this,display);
+                CockpitAndroidEvents.addPermissionSettings(this,display);
                 settingsAction(display,"Choisir l’écran d’accueil par défaut",()->openHomeSettings());
                 settingsAction(display,"Microphone vocal · "+(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED?"autorisé":"à autoriser"),()->startActivity(new android.content.Intent(this,VoicePermissionActivity.class)));
                 settingsAction(display,"Luminosité · "+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.System.canWrite(this)?"autorisée":"autorisation requise"),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,"Réglage autorisé",Toast.LENGTH_SHORT).show();});

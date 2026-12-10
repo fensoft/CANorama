@@ -15,7 +15,6 @@ import android.view.View;
 import android.widget.AdapterView;
 import android.widget.ArrayAdapter;
 import android.widget.Button;
-import android.widget.CheckBox;
 import android.widget.LinearLayout;
 import android.widget.Spinner;
 import android.widget.TextView;
@@ -46,7 +45,7 @@ public final class CockpitAndroidEvents {
         instance = null;
     }
     boolean enabled() {
-        return preferences.getBoolean("enabled", false);
+        return true;
     }
     private boolean hasAccess() {
         String enabled = Settings.Secure.getString(context.getContentResolver(), "enabled_notification_listeners");
@@ -144,35 +143,25 @@ public final class CockpitAndroidEvents {
     public static void startVoice(Context context) {
         VoiceController.request(context);
     }
+    public static void addPermissionSettings(final Activity activity, LinearLayout parent) {
+        final CockpitAndroidEvents events = get(activity);
+        SettingsUi.action(activity, parent,
+            "Accès aux notifications · " + (events.hasAccess() ? "autorisé" : "à autoriser"), () -> {
+                try {
+                    activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                } catch (RuntimeException unavailable) {
+                    android.widget.Toast.makeText(activity, "Réglage Android indisponible",
+                        android.widget.Toast.LENGTH_LONG).show();
+                }
+            });
+    }
     public static void addSettings(final Activity activity, LinearLayout parent, final Runnable refresh) {
         final CockpitAndroidEvents events = get(activity);
         TextView description = new TextView(activity);
-        description.setText("Sources Android optionnelles : notifications / média / appels / navigation. "
-            + "Aucune donnée sans accès explicite ; navigation = texte de notification, pas guidage structuré.");
+        description.setText("Sources Android : notifications / média / appels / navigation. "
+            + "Observations toujours activées ; accès aux notifications dans Réglages > Autorisations. "
+            + "Aucune donnée sans cet accès ; navigation = texte de notification, pas guidage structuré.");
         parent.addView(description);
-        CheckBox toggle = new CheckBox(activity);
-        toggle.setText("Activer les observations Android");
-        toggle.setChecked(events.enabled());
-        toggle.setOnCheckedChangeListener((button, checked) -> {
-            events.preferences.edit().putBoolean("enabled", checked).apply();
-            if (!checked)
-                events.notifications.clear();
-            if (refresh != null)
-                refresh.run();
-        });
-        parent.addView(toggle);
-        Button access = new Button(activity);
-        access.setText("Autoriser l'accès aux notifications (Android)");
-        access.setOnClickListener(v -> {
-            try {
-                activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
-            } catch (RuntimeException unavailable) {
-                android.widget.Toast
-                    .makeText(activity, "Réglage Android indisponible", android.widget.Toast.LENGTH_LONG)
-                    .show();
-            }
-        });
-        parent.addView(access);
         TextView label = new TextView(activity);
         label.setText("Fournisseur navigation (facultatif, application installée requise)");
         parent.addView(label);

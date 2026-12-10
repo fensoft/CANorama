@@ -92,6 +92,11 @@ Les tests UI restent réservés à l’émulateur ; la validation sur véhicule 
 
 ## ADB au démarrage
 
+L'accès aux notifications se règle dans **Réglages → Autorisations**. Les
+observations Android restent toujours activées côté CANorama, sans interrupteur
+supplémentaire ; elles ne lisent aucune notification tant que l'accès Android
+n'est pas accordé. Les préférences de navigation restent dans Sources / intégrations.
+
 Dans **Réglages → Autorisations**, **ADB on au démarrage** réactive le débogage
 au démarrage Android et à l’ouverture de CANorama. L’option est désactivée par
 défaut. La décocher supprime uniquement la réactivation automatique : une session
