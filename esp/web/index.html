@@ -67,7 +67,7 @@
   <details id="simulation-exclusions" hidden><summary>Définitions non simulables</summary><ul id="simulation-excluded"></ul></details>
   <div class="simulation-actions"><button id="simulation-toggle" formnovalidate disabled>Start</button><button id="simulation-apply" type="button" class="secondary" hidden>Appliquer les réglages</button></div>
  </form>
- <form id="backend-form"><h3>Source</h3><label>Backend<select id="backend"><option value="simulated">Simulateur</option><option value="hardware">CAN matériel</option></select></label><p class="muted">Le CAN matériel est indisponible dans cette version.</p><button class="secondary">Choisir la source</button></form>
+ <form id="backend-form"><h3>Source</h3><label>Backend<select id="backend"><option value="simulated">Simulateur</option><option value="hardware">CAN matériel</option></select></label><p class="muted">ESP : CAN physique par défaut. GPIO, débit et écoute seule configurables dans le firmware. Windows : simulateur.</p><button class="secondary">Choisir la source</button></form>
  <form id="keys-form"><h3>KEY1 / KEY2</h3><label>Masque des quatre sorties (0–15)<input id="keys" type="number" min="0" max="15" step="1" value="0"></label><output id="keys-bits" class="mono">0000</output><p class="muted">Le bit 0 pilote la sortie 0. Le masque reste appliqué jusqu’à la prochaine commande, puis revient à 0 à la déconnexion.</p><button>Appliquer le masque</button></form>
  </div>
 </details>

@@ -1,4 +1,38 @@
 menu "CAN bridge"
+    config CAN_PHYSICAL_SUPPORT
+        bool
+        default y
+        select TWAI_ISR_CACHE_SAFE
+    config CAN_LISTEN_ONLY
+        bool "Physical CAN listen-only (no transmit and no acknowledgments)" if ESP32C5_REV_MIN_FULL >= 100
+        default y
+        help
+            ESP32-C5 v0.x stays listen-only: its supported SDK snapshot does not
+            expose confirmed TX success (completion can also mean failure).
+    config CAN_CONFORT_TX_GPIO
+        int "Confort CAN TX GPIO (-1 disables this bus)"
+        range -1 28
+        default 4
+    config CAN_CONFORT_RX_GPIO
+        int "Confort CAN RX GPIO"
+        range -1 28
+        default 5
+    config CAN_CONFORT_BITRATE
+        int "Confort CAN bitrate (bits/second)"
+        range 10000 1000000
+        default 125000
+    config CAN_CD_TX_GPIO
+        int "Chargeur CD CAN TX GPIO (-1 disables this bus)"
+        range -1 28
+        default -1
+    config CAN_CD_RX_GPIO
+        int "Chargeur CD CAN RX GPIO (-1 disables this bus)"
+        range -1 28
+        default -1
+    config CAN_CD_BITRATE
+        int "Chargeur CD CAN bitrate (bits/second)"
+        range 10000 1000000
+        default 125000
     config CAN_WIFI_SSID
         string "Wi-Fi access point SSID"
         default "RT3-CAN"

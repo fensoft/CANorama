@@ -32,6 +32,64 @@ Estimate Android wall time = hello-receive wall time -
 (hello.clock_us - can.timestamp_us)/1000. Boot changes reset the time anchor/cursor.
 New frames after replay use the same clock mapping. Wall dates are estimates.
 
+## Autonomous gzip captures (ESP)
+
+`capture_gzip:true` in hello/status advertises these commands. On ESP only,
+absence of a real USB host enables an independent gzip journal on LittleFS
+**only while the physical backend is selected and started**. Simulated frames,
+including simulator generation, manual simulated sends and simulated replays,
+remain in RAM/the live stream and never create capture `.part`/`.gz` files.
+Switching sources seals the previous physical partial segment before the switch;
+existing physical archives remain available regardless of selected backend.
+Host detection uses USB SOF, not protocol hello/received or power presence: an
+attached PC/Android host returns to the original RAM-ring/stream mode even when
+no application reads. Detaching the host resumes autonomous recording.
+
+The journal contains original `can` JSON lines (UTF-8/LF), with original boot,
+sequence, monotonic timestamp and `historical:true`. One gzip file is completed
+each source-clock minute, including during silent ticks; empty minutes produce
+no file. Attaching a host seals the partial file. A 1 MiB uncompressed segment
+limit may split a busy minute further. Each member is at most 2 MiB compressed.
+Compression is streaming, with buffered block writes, no raw flash spool.
+
+Only completed `.jsonl.gz` files are listed. A power cut may lose the current
+`.part` file, reclaimed on the next ESP startup. Completed files survive boots.
+The capture quota is 10 MiB of the 14 MiB filesystem. Full quota/write failures
+stop the recorder and set status `capture_error`, without deleting completed
+captures, changing the RAM ring or formatting storage. `capture_autonomous`
+reports this physical/no-host recording eligibility; nonempty `capture_error`
+means recording is blocked by storage failure.
+Successful explicit deletion clears the capture error and permits retry.
+
+After hello, commands use the usual string `rid`:
+
+- `capture_next`: optional `after` filename (exclusive lexical cursor, not time
+  order) → `capture_info` with `eof:true` if none; otherwise `eof:false`, `name`,
+  `compressed` (numeric bytes), `sha256` (lowercase hex of the **gzip bytes**).
+  Omit `after` to obtain the first remaining file. One metadata object per reply.
+- `capture_get`: `name`, numeric `offset` and `length` (1..768) → `capture_chunk`
+  with `name`, `offset`, base64 `data`, boolean `eof`. Immutable completed files;
+  reading/listing never consumes them. Paths other than generated filenames are
+  rejected. Disconnect does not delete captures.
+- `capture_delete`: `name`, `sha256` → ack with `name` only after successful
+  deletion of the file whose compressed hash matches. Missing file is an error.
+  Clients must durably save/validate the complete gzip **before** requesting this.
+
+Android automatically retrieves these files in the background after ready,
+independently of live frame processing and DBC synchronization. It validates
+size, SHA-256 and gzip CRC/length, fsyncs and renames a local copy, then requests
+remote deletion. Failed/interrupted transfers remain on the ESP; a completed
+local copy is reused if a deletion reply was lost. Transfers belong to the
+connection generation and never migrate to another device.
+
+The transport settings offer **Exporter les archives autonomes gzip (ZIP)**.
+The ZIP preserves each original gzip, including boots/sequences/timestamps;
+archives are not fed to live actions or the RAM cursor. They remain independent
+of the regular CAN-session CSV export. Previous-boot wall dates are unknown:
+do not infer them from the download date or replay actions from the archives.
+Windows implements retrieval commands for compatibility/testing but never
+enables autonomous recording by default.
+
 ## Commands
 
 - `ping` → `pong` with `rid`, `clock_us`.
@@ -76,11 +134,41 @@ is over uncompressed bytes, not gzip headers.
 
 ## HTTP API (same engine)
 
+ESP physical status adds `backend_ready` (driver started), `backend_writable`
+and `backend_error`. `can_hardware` contains `listen_only`, `running`,
+`rx_queue_capacity` (512), decimal-string `rx_dropped`, `rx_rejected`,
+`rx_errors`, `tx_errors` and `buses` entries with logical bus, configured/enabled,
+TX/RX GPIO, bitrate, state (`active`/`warning`/`passive`/`bus_off`/`stopped`),
+`tx_pending`, RX/TX error counters and decimal-string bus error count.
+`tx_confirmation_supported` reports whether the SDK exposes confirmed TX
+success: false for the supported ESP32-C5 v0.1 snapshot. That silicon/profile
+stays listen-only regardless of a requested transmit configuration.
+Driver readiness does not establish transceiver wiring, valid bitrate or
+presence of traffic. GPIO/bitrates/listen-only are firmware build parameters.
+
+Physical mode defaults to listen-only: receive without transmitting or ACKing.
+`send`/replay start/reset/resume fail explicitly while not writable. Stop/pause
+remain available. Normal-mode TX ACK is emitted only after hardware confirmation,
+not enqueue, with a bounded 20 ms wait and no hardware retransmission. An error
+after a timeout means delivery is unknown; clients must not automatically retry.
+A late successful TX is logged once when confirmed. Runtime replay TX failures
+pause all current replay groups without crashing capture/control ticks.
+Polled physical RX/late-TX frames preserve ISR source-clock timestamps even
+after queueing; new synchronous TX frames never inherit a historical model time.
+FD/RTR frames are excluded. Queue overflow is reported separately from RAM-ring
+overwrites; the source never invents missing frames.
+
 GET `/api/status`: ring/clock/boot, `backend`, `simulation`, `period_ms`, `keys`,
 `dbc`, `storage_error`. GET `/api/frames?after=0&limit=100` → same metadata plus
 `frames` (max 200). POST `/api/send` with CAN fields above. POST `/api/keys` with
-`value`. POST `/api/backend` with `mode` (`simulated` or `hardware`; hardware
-returns 409 while disabled). POST `/api/simulation` with `enabled`, optional
+`value`. POST `/api/backend` with `mode` (`simulated` or `hardware`). ESP boots
+in hardware mode; Windows defaults to simulated and returns 409 for hardware.
+ESP hardware initialization failure remains selected/visible, never silently
+falls back. Selecting another source clears running/paused replays and stops
+simulation. Reselect hardware to restart the driver, discarding pending TX.
+POST `/api/simulation` with `enabled:true` requires explicit simulated backend
+selection (409 otherwise); stopping simulation remains permitted in any mode.
+POST `/api/simulation` accepts `enabled`, optional
 `period_ms` (20..60000), `drift_percent` (0..100, default 5), optional
 `definitions` (1..4096, also subject to the 1 MiB HTTP body limit). Each definition
 is a raw frame `{bus,id,extended,dlc,data,variations}`; `variations` uses the replay

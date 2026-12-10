@@ -30,9 +30,27 @@ fichiers générés pour corriger un problème de source.
 | Interface web et codec DBC dans le navigateur | [web/app.js](web/app.js), [web/dbc.js](web/dbc.js), [web/index.html](web/index.html), [web/style.css](web/style.css) |
 | Transport Android, reprise et compression DBC | [CanBridge.java](../android/app/src/com/fensoft/c4/CanBridge.java), [CanWire.java](../android/app/src/com/fensoft/c4/CanWire.java) |
 
-- Deux implémentations de la même abstraction : CAN simulé fonctionnel et CAN
-  matériel **désactivé**. Ne pas activer un pilote ou une émission matérielle sans
-  demande explicite ; ne pas masquer une indisponibilité par un basculement simulé.
+- Deux implémentations de la même abstraction : CAN simulé et CAN physique TWAI
+  (activation explicitement demandée le 2026-12-10). ESP démarre en **physique**,
+  Windows en simulé ; aucun repli automatique en cas d'échec matériel.
+  `main/physical_can.cpp` utilise `esp_driver_twai` du snapshot v0.1 ; ne pas revenir au
+  pilote TWAI legacy, incompatible avec les contrôleurs CAN FD du C5.
+  Première voie Confort TX4/RX5 à 125000 bit/s par défaut ; voie Chargeur CD
+  désactivée (-1/-1) tant que son câblage n'est pas renseigné. GPIO/débits sont
+  configurables dans Kconfig. Écoute seule par défaut (aucun TX/ACK) ; désactiver
+  CAN_LISTEN_ONLY à la compilation uniquement avec matériel/SDK v1.x permettant
+  la confirmation TX. La v0.1 reste en écoute seule (ancienne API TX ambiguë).
+  Valider toutes les collisions CAN/KEY/mémoire/USB/UART/boot avant configuration.
+  Files et callbacks RX/TX en RAM interne, ISR en IRAM via TWAI_ISR_CACHE_SAFE,
+  alloués avant la mesure SPIRAM du ring. TX avec buffers stables, confirmation
+  bornée 20 ms, fail_retry_cnt=0 ; une échéance expirée n'est pas un succès et ne
+  doit pas provoquer de réémission automatique. Les échecs de rejeu le mettent
+  en pause, les changements de backend retirent les anciens rejeux. Un ancien
+  rejeu restauré ne doit jamais migrer vers le physique au démarrage.
+  Bus-off : diagnostic explicite, resélection du physique pour réinitialiser
+  et détruire les transactions ; disable/enable seul conserverait les pointeurs
+  TX dans le pilote IDF et pourrait les réémettre. Aucun flash/test électrique
+  implicite. État et pertes via can_hardware/backend_error dans /api/status.
 - Deux libellés de bus : `Confort` et `Chargeur CD`. CAN classique, DLC 0–8,
   identifiants standard/étendus ; le drapeau étendu reste distinct même pour un
   identifiant numérique inférieur à `0x800`. Pas de CAN FD dans ce périmètre.
@@ -62,6 +80,25 @@ fichiers générés pour corriger un problème de source.
   compter/annoncer les pertes et reprendre avec `boot` + séquence. Un simple
   envoi au socket n'est pas un accusé de consommation. Le tampon reste disponible
   jusqu'à écrasement, y compris après accusé, pour permettre une reconnexion.
+- Capture autonome ESP : `core/capture.cpp` compresse les JSONL CAN en gzip
+  sur LittleFS par minute (1 Mio brut maximum par morceau). Écriture par blocs,
+  quota 10 Mio, aucune éviction de captures terminées. `usb_serial_jtag_is_connected`
+  (SOF d'un vrai hôte, pas `hello`/`received`) désactive immédiatement ce journal
+  et clôture le morceau partiel ; retour au mode RAM/transport antérieur même
+  sans lecteur. Une alimentation seule ne compte pas comme un hôte. Une coupure
+  peut perdre le `.part` courant, nettoyé au démarrage sans toucher aux `.gz`.
+  Échecs exposés par `capture_error`, sans casser le ring ni formater LittleFS.
+  `capture_next/get/delete` récupèrent les gzip par blocs <=768 octets, séparés
+  du flux direct. Android les sauvegarde/vérifie avant suppression distante et
+  propose l'export ZIP dans le panneau transport. Aucun rejeu d'actions depuis
+  ces fichiers, aucune date civile inventée pour les anciens boots. Tests :
+  `android/app/tests/run-can-capture-tests.ps1` et tests natifs habituels.
+- Archivage **physique uniquement** : `Bridge::captureEligible` exige la source
+  matérielle sélectionnée/démarrée, l'option autonome et aucun hôte USB. Les
+  trames du simulateur (générateur, send ou rejeux simulés) restent en RAM, sans
+  `.part` ni `.gz`. Clôturer la tranche réelle avant tout changement de source,
+  pour ne pas y mélanger des trames simulées. Ne pas supprimer les anciennes
+  archives physiques à cette occasion. `capture_autonomous` reflète cette garde.
 - Dates estimées côté Android, depuis une ancre échantillonnée avant le transfert :
   `date_trame_ms = date_ancre_ms - (horloge_source_us - timestamp_trame_us) / 1000`.
   Soustraire l'âge, pas directement le temps depuis le démarrage. L'horloge source
@@ -137,6 +174,28 @@ fichiers générés pour corriger un problème de source.
 
 Carte interrogée le 2026-12-03 : **ESP32-C5NR4 v0.1, PSRAM 4 Mo, flash 16 Mo**,
 USB Serial/JTAG `303A:1001`, alors sur **COM6**. Réénumérer avant utilisation.
+Confirmé de nouveau sur COM6 le 2026-12-10. **ESP-IDF 5.5.2 ne supporte pas cette
+révision** : esptool refuse les images min v1.0, sans aucune écriture. L'ancien
+profil `esp/.vscode/settings.json` visait 5.4.0 et le compilateur 20241119 dans
+le profil utilisateur, mais ces dossiers avaient disparu. SDK compatible isolé :
+`tools/esp-idf-c5-v01`, commit exact `d930a386dae78cfab75f313af3df67921e748fc4`,
+dernier snapshot v0.1 indiqué par Espressif (issue14021), avec le nouveau TWAI.
+Outils/Python : `tools/espressif-c5-v01`, esptool4.8.1, contraintes locales
+`esp/requirements-idf-v01.txt`. Restaurer avec `esp/setup-sdk-v01.ps1`.
+Ne jamais forcer un firmware v1.x sur cette carte ni simplement changer son
+en-tête ; ne pas modifier le SDK pour supprimer les contrôles de révision.
+Le build par défaut utilise `build-idf-v01/` et `CONFIG_ESP32C5_REV_MIN_1=y`.
+Sur ce snapshot, callback TX = fin de tentative, pas succès confirmé. Garder
+la v0.1 en écoute seule ; adapter l'ancienne signature RX de receive_from_isr.
+Flash effectué le 2026-12-10 sur COM6 après sauvegarde de l'ancien firmware
+(`build-native-physical/com6-firmware-before.bin`, adresses 0..0x110000).
+L'ancienne table n'avait que NVS/PHY/factory (application 1 Mio), aucun LittleFS.
+Bootloader/table/application v0.1 écrits et empreintes vérifiées ; zone LittleFS
+vierge à 0x200000 initialisée une seule fois avec storage.bin (14 Mio), empreinte
+vérifiée. Ne plus lancer storage-flash pour les mises à jour suivantes.
+Contrôle USB réel réussi : hello/ready/ping, capture_next renvoie capture_info
+eof=true, capacité PSRAM 60120 trames. Cela valide démarrage/protocole/stockage,
+pas la réception électrique sur le CAN du véhicule (aucune trame observée).
 Configuration dans [sdkconfig.defaults](sdkconfig.defaults),
 [partitions.csv](partitions.csv) et [Kconfig.projbuild](main/Kconfig.projbuild).
 
@@ -181,14 +240,25 @@ powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
   de sortie distinct ; les tests réseau/navigateur acceptent `CAN_BRIDGE_EXE`.
   `-Test` exécute les tests dans un dossier temporaire vierge hors Dropbox pour
   ne pas restaurer l’état de rejeu d’un ancien test ni subir les verrous de synchronisation.
-- [build-esp.ps1](build-esp.ps1) utilise ESP-IDF 5.5.2 et les outils locaux voisins,
-  ou `IDF_PATH`/`IDF_TOOLS_PATH`. Il gère `subst R:` pour les chemins GCC longs
+- [build-esp.ps1](build-esp.ps1) choisit le snapshot v0.1 isolé par défaut,
+  restauré avec [setup-sdk-v01.ps1](setup-sdk-v01.ps1). `-SdkPath` permet de viser
+  un autre matériel explicitement. Il gère `subst R:` pour les chemins GCC longs
   (`-ShortDrive S:` si occupé) et l'expansion de `%PATH%` exporté par IDF.
   Garder Python/SDK/outils sur des chemins cohérents dans un même build.
-  Sorties dans `build-idf/` ; les vieux `sdkconfig` Zigbee ne sont pas la nouvelle
+  Sorties dans `build-idf-v01/` ; les vieux `sdkconfig` Zigbee ne sont pas la nouvelle
   configuration active. Ne pas modifier le SDK pour contourner ce problème.
-  En environnement restreint, placer `CCACHE_DIR` sous `build-idf/` : le cache
+  En environnement restreint, placer `CCACHE_DIR` sous `build-idf-v01/` : le cache
   externe par défaut peut bloquer la compilation faute d'accès en écriture.
+- Si Ninja échoue à supprimer un `.obj.d` avec `GetLastError() = 32` dans le
+  dossier synchronisé, garder les fichiers de dépendances avec
+  `-KeepDependencyFiles` (Ninja `-d keepdepfile`), dans le même environnement IDF
+  exporté et avec le mapping `subst` actif. C'est un verrou Windows de fichier
+  généré, pas une erreur à contourner en modifiant le SDK ou les sources.
+- Le snapshot d930a386 omet esp_memory_utils.h dans le pilote TWAI lorsque
+  cache-safe est activé : le CMake applicatif fournit `-include` à ce composant
+  uniquement pour v0.x, sans modifier le SDK. Pip doit utiliser un cache local
+  ou `--no-cache-dir`, y compris ses sous-processus de build LittleFS : un cache
+  utilisateur interdit peut boucler silencieusement dans NamedTemporaryFile.
 - Web : `node esp/tests/web_codec.test.cjs` et `node esp/tests/web_app.test.cjs`.
   La disposition compacte replie les contrôles et les outils d'import/export :
   ouvrir via le lien de navigation ou le résumé avant une action de test.
@@ -219,9 +289,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
   Inclure les fichiers web et licences, pas uniquement l'exécutable.
 - Exécuter les vérifications liées aux changements et lire leurs résultats.
   Les anciennes preuves de tests ne remplacent pas une validation du code actuel.
-  Distinguer compilation, simulation et validation matérielle. Au dernier travail
-  documenté ici, aucun flash du nouveau firmware ni test USB Android physique
-  n'avait été effectué ; ne pas annoncer un succès matériel sur cette seule base.
+  Distinguer compilation, simulation et validation matérielle. Le flash COM6,
+  le handshake USB PC et l'accès LittleFS ont été vérifiés (voir l'état ci-dessus),
+  pas la liaison Android physique ni la réception électrique sur le CAN du véhicule.
 
 ## Intégration Android et pièges appris
 

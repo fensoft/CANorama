@@ -10,13 +10,13 @@ if(!$Compiler){
 }
 $isZig=(Split-Path $Compiler -Leaf) -eq 'zig.exe'
 if($isZig){$env:ZIG_GLOBAL_CACHE_DIR=Join-Path $build 'zig-global';$env:ZIG_LOCAL_CACHE_DIR=Join-Path $build 'zig-local'}
-$base=@('-std=c++17','-O1','-g','-Wall','-Wextra','-DMINIZ_NO_ARCHIVE_APIS','-DMINIZ_NO_DEFLATE_APIS','-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES','-DMINIZ_NO_STDIO',"-I$project/core","-I$project/third_party/cjson","-I$project/third_party/miniz")
+$base=@('-std=c++17','-O1','-g','-Wall','-Wextra','-DMINIZ_NO_ARCHIVE_APIS','-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES','-DMINIZ_NO_STDIO',"-I$project/core","-I$project/third_party/cjson","-I$project/third_party/miniz")
 $sources=@(Get-ChildItem "$project/core" -Filter *.cpp | ForEach-Object FullName)
-$cSources=@("$project/third_party/cjson/cJSON.c","$project/third_party/miniz/miniz.c","$project/third_party/miniz/miniz_tinfl.c")
+$cSources=@("$project/third_party/cjson/cJSON.c","$project/third_party/miniz/miniz.c","$project/third_party/miniz/miniz_tinfl.c","$project/third_party/miniz/miniz_tdef.c")
 $objects=@()
 foreach($source in $cSources){
   $obj=Join-Path $build ((Split-Path $source -Leaf)+'.o');$objects+=$obj
-  $cargs=@('-O1','-DMINIZ_NO_ARCHIVE_APIS','-DMINIZ_NO_DEFLATE_APIS','-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES','-DMINIZ_NO_STDIO','-c',$source,'-o',$obj)
+  $cargs=@('-O1','-DMINIZ_NO_ARCHIVE_APIS','-DMINIZ_NO_ZLIB_COMPATIBLE_NAMES','-DMINIZ_NO_STDIO','-c',$source,'-o',$obj)
   if($isZig){& $Compiler cc @cargs}else{& $Compiler @cargs}
   if($LASTEXITCODE -ne 0){throw "C compilation failed: $source"}
 }

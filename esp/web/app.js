@@ -288,11 +288,14 @@ if(typeof document!=='undefined') (()=>{
   $('monitor-info').textContent=`${latestOnly?'Dernières valeurs':'Log'} · ${frames.length} trame(s) affichée(s), ${source.length} retenue(s) · Horloge monotone en µs · Dernière séquence ${state.after}`;
  }
  function renderStatus(status,syncReplays=true,syncSimulation=true){
+  if(state.backend!==status.backend && ['hardware','simulated'].includes(status.backend)){
+   state.backend=status.backend;$('backend').value=status.backend;
+  }
   replayResetSupported=status.replay_reset===true;
   const replaySupported=Array.isArray(status.replays);
   if(syncReplays){state.replays=replaySupported?status.replays:null;syncReplayButtons();}
   $('status').replaceChildren();for(const [label,value]of [['Source',typeof status.backend==='string'?status.backend:JSON.stringify(status.backend)],['Simulation',status.simulation?'Active':'Arrêtée'],['ID périodiques actifs',status.periodic_groups??0],['Capacité tampon',status.capacity],['Trames perdues',status.lost],['Sorties KEY',status.keys],['Horloge (µs)',status.clock_us]]){const el=node('div',label,'metric');el.append(node('strong',String(value??'—')));$('status').append(el);}
-  const error=status.storage_error||(!replaySupported?'Source CAN ancienne version : mettez-la à jour ou redémarrez le serveur pour Lecture/Pause.':'');
+  const error=status.storage_error||status.backend_error||status.capture_error||(!replaySupported?'Source CAN ancienne version : mettez-la à jour ou redémarrez le serveur pour Lecture/Pause.':'');
   $('storage-error').hidden=!error;$('storage-error').textContent=error;
   if(syncSimulation&&!simulationBusy)renderSimulationStatus(status);
  }

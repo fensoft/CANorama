@@ -1,7 +1,11 @@
 #include "bridge.hpp"
+#include "capture.hpp"
+#include "miniz.h"
+#include "physical_can.hpp"
 #include "sha256.hpp"
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <stdexcept>
 using namespace canbridge;
 static int checks = 0;
@@ -9,6 +13,401 @@ static void check(bool ok, const char *why) {
   ++checks;
   if (!ok)
     throw std::runtime_error(why);
+}
+struct CapturePhysicalBackend final : CanBackend {
+  bool start() override { return true; }
+  void stop() override {}
+  bool send(const Frame &) override { return false; }
+  bool writable() const override { return false; }
+  std::string name() const override { return "hardware"; }
+  void poll(uint64_t, std::vector<Frame> &) override {}
+};
+static void checkSimulatedCaptureExcluded() {
+  const std::string dir = "capture-physical-only";
+  std::filesystem::create_directory(dir);
+  Frame mem[64];
+  CapturePhysicalBackend hw;
+  Bridge b(dir, "physical-only");
+  b.initRing(mem, 64);
+  b.enableAutonomousCapture();
+  b.tick(100);
+  auto configure = b.http(
+      "POST", "/api/simulation",
+      R"({"enabled":true,"period_ms":20,"drift_percent":0,"definitions":[{"bus":"Confort","id":42,"extended":false,"dlc":1,"data":"DE"}]})");
+  check(configure.status == 200, "configure autonomous simulated traffic");
+  b.tick(200);
+  b.tick(60000000);
+  check(b.status().text("latest") != "0", "simulation still reaches RAM ring");
+  check(std::filesystem::is_empty(dir),
+        "simulation never creates LittleFS capture files, including partial "
+        "files");
+  check(!b.status().boolean("capture_autonomous"),
+        "simulated source cannot report active flash capture");
+  b.http("POST", "/api/simulation", R"({"enabled":false})");
+  check(
+      b.http(
+           "POST", "/api/send",
+           R"({"bus":"Confort","id":42,"extended":false,"dlc":1,"data":"DE"})")
+              .status == 200,
+      "manual simulated TX remains available");
+  b.http(
+      "POST", "/api/presets",
+      R"([{"name":"simulation","bus":"Confort","id":42,"extended":false,"dlc":1,"data":"DE"}])");
+  b.http("POST", "/api/replay", R"({"index":0,"period_ms":20})");
+  b.tick(120000000);
+  for (const auto &file : std::filesystem::directory_iterator(dir))
+    check(file.path().extension() != ".gz" &&
+              file.path().extension() != ".part",
+          "manual/replayed simulation never archives");
+  check(b.setHardwareBackend(hw), "switch to physical capture source");
+  b.tick(120000100);
+  Frame real;
+  real.id = 42;
+  real.dlc = 1;
+  real.data[0] = 0xA5;
+  b.receive(real);
+  check(b.status().boolean("capture_autonomous"),
+        "standalone physical source enables archive");
+  check(b.http("POST", "/api/backend", R"({"mode":"simulated"})").status == 200,
+        "switch from partial physical minute to simulation");
+  Session s;
+  b.command(s, R"({"type":"hello","version":1})");
+  auto first = Json(b.command(s, R"({"type":"capture_next"})"));
+  check(!first.boolean("eof"),
+        "source change seals partial real capture before simulator takes over");
+  auto saved = Storage(dir).read(first.text("name"), MaxCaptureGzip);
+  b.tick(180000000);
+  b.receive(real);
+  b.tick(240000000);
+  Json q;
+  q.put("type", "capture_next");
+  q.put("after", first.text("name"));
+  check(Json(b.command(s, q.dump())).boolean("eof"),
+        "no new archive after switching to simulation");
+  check(Storage(dir).read(first.text("name"), MaxCaptureGzip) == saved,
+        "simulation never appends to earlier physical archive");
+  check(b.http("POST", "/api/backend", R"({"mode":"hardware"})").status == 200,
+        "return to physical mode");
+  b.tick(240000100);
+  b.receive(real);
+  b.tick(300000000);
+  auto second = Json(b.command(s, q.dump()));
+  check(!second.boolean("eof"), "physical recording resumes after simulator");
+  for (const auto &meta : {first, second}) {
+    auto gzip = Storage(dir).read(meta.text("name"), MaxCaptureGzip);
+    char raw[4096];
+    size_t n = tinfl_decompress_mem_to_mem(raw, sizeof(raw), gzip.data() + 10,
+                                           gzip.size() - 18, 0);
+    check(n != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED,
+          "physical-only archive decompresses");
+    std::string lines(raw, n);
+    check(lines.find("\"data\":\"A5\"") != std::string::npos &&
+              lines.find("\"data\":\"DE\"") == std::string::npos,
+          "archives contain physical frames only");
+  }
+}
+static void checkPhysicalBackend() {
+  struct Physical final : CanBackend {
+    bool started = false, fail = false, write = false;
+    int sends = 0, polls = 0;
+    std::vector<Frame> incoming;
+    bool start() override {
+      started = !fail;
+      return started;
+    }
+    void stop() override {
+      started = false;
+      incoming.clear();
+    }
+    bool send(const Frame &) override {
+      ++sends;
+      return started && write;
+    }
+    bool writable() const override { return started && write; }
+    std::string name() const override { return "hardware"; }
+    std::string error() const override {
+      return fail ? "hardware failed" : "listen only";
+    }
+    void poll(uint64_t, std::vector<Frame> &out) override {
+      ++polls;
+      out.swap(incoming);
+    }
+  } hw;
+  std::filesystem::create_directory("physical-test");
+  Frame mem[16];
+  Bridge b("physical-test", "physical");
+  b.initRing(mem, 16);
+  b.http(
+      "POST", "/api/presets",
+      R"([{"name":"old simulation","bus":"Confort","id":42,"extended":false,"dlc":1,"data":"AA"}])");
+  b.http("POST", "/api/replay", R"({"index":0,"period_ms":20})");
+  check(b.setHardwareBackend(hw), "physical selected at ESP startup");
+  check(b.status().text("backend") == "hardware" &&
+            b.status().boolean("backend_ready"),
+        "physical default is visible");
+  b.tick(100000);
+  check(b.status().text("latest") == "0",
+        "old simulation replays cannot migrate onto physical CAN");
+  Frame rx;
+  rx.bus = 1;
+  rx.id = 7;
+  rx.extended = true;
+  rx.dlc = 1;
+  rx.data[0] = 0xA5;
+  rx.timestamp = 90000;
+  hw.incoming.push_back(rx);
+  b.tick(150000);
+  Json frames(b.http("GET", "/api/frames?after=0").body);
+  Json first(cJSON_GetArrayItem(frames.get("frames"), 0));
+  check(first.text("timestamp_us") == "90000" && first.boolean("extended") &&
+            first.text("bus") == "Chargeur CD",
+        "physical RX retains ISR time, bus and low numeric extended ID");
+  auto send = R"({"bus":"Confort","id":7,"extended":false,"dlc":0,"data":""})";
+  check(b.http("POST", "/api/send", send).status == 400 && hw.sends == 0,
+        "passive backend rejects TX before driver and without fake frame");
+  check(b.http("POST", "/api/replay", R"({"index":0,"period_ms":20})").status ==
+            400,
+        "periodic physical emissions rejected in listen-only mode");
+  check(b.http("POST", "/api/simulation", R"({"enabled":true})").status == 409,
+        "simulation requires explicit simulated backend");
+  hw.write = true;
+  check(b.http("POST", "/api/send", send).status == 200 && hw.sends == 1,
+        "normal physical send uses driver confirmation");
+  rx.bus = 0;
+  rx.id = 42;
+  rx.extended = false;
+  rx.data[0] = 0x55;
+  rx.timestamp = 1000;
+  hw.incoming.push_back(rx);
+  b.tick(160000);
+  check(b.http("POST", "/api/replay",
+               R"({"index":0,"reset":true,"data":"00","signal_bits":[0]})")
+                .status == 200,
+        "masked reset can reuse old physical RX context");
+  Json resetFrames(b.http("GET", "/api/frames?after=0").body);
+  auto resetList = resetFrames.get("frames");
+  Json reset(cJSON_GetArrayItem(resetList, cJSON_GetArraySize(resetList) - 1));
+  check(reset.text("direction") == "tx" &&
+            reset.text("timestamp_us") == "160000",
+        "new TX never inherits old RX timestamp from reset context");
+  check(b.http("POST", "/api/replay", R"({"index":0,"period_ms":20})").status ==
+            200,
+        "physical replay explicit in writable mode");
+  hw.write = false;
+  b.tick(180000);
+  check(!b.status().text("backend_error").empty(),
+        "runtime TX failure is contained and diagnosed, never crashes tick");
+  check(b.http("POST", "/api/backend", R"({"mode":"simulated"})").status ==
+                200 &&
+            !hw.started,
+        "explicit simulator selection stops physical");
+  hw.fail = true;
+  check(b.http("POST", "/api/backend", R"({"mode":"hardware"})").status == 409,
+        "physical startup failure explicit");
+  check(b.status().text("backend") == "hardware" &&
+            !b.status().boolean("backend_ready"),
+        "failed physical startup never silently falls back");
+  int before = hw.polls;
+  b.tick(200000);
+  check(hw.polls == before, "unstarted driver never polled");
+  check(b.http("POST", "/api/send", send).status == 400,
+        "failed startup cannot create synthetic TX");
+  hw.fail = false;
+  check(b.http("POST", "/api/backend", R"({"mode":"hardware"})").status == 200,
+        "reselect hardware allows explicit recovery");
+  std::array<PhysicalCanBus, 2> buses{{{4, 5, 125000}, {-1, -1, 125000}}};
+  check(physicalCanConfigError(buses, {{-1, -1, -1, -1}}).empty(),
+        "one documented physical bus permitted");
+  buses[1] = {6, 7, 125000};
+  check(physicalCanConfigError(buses, {{0, 1, 2, 3}}).empty(),
+        "two independent physical controllers");
+  for (int bad : {11, 12, 13, 14, 15, 16, 22, 27, 28}) {
+    auto copy = buses;
+    copy[1].rx = bad;
+    check(!physicalCanConfigError(copy, {{-1, -1, -1, -1}}).empty(),
+          "CAN reserved memory/USB/UART/boot pins rejected");
+  }
+  auto copy = buses;
+  copy[1].rx = 4;
+  check(!physicalCanConfigError(copy, {{-1, -1, -1, -1}}).empty(),
+        "CAN buses cannot share pins");
+  check(!physicalCanConfigError(buses, {{6, -1, -1, -1}}).empty(),
+        "CAN and KEY collisions rejected");
+  copy = buses;
+  copy[1].rx = -1;
+  check(!physicalCanConfigError(copy, {{-1, -1, -1, -1}}).empty(),
+        "half configured bus rejected");
+  copy = buses;
+  copy[1].bitrate = 0;
+  check(!physicalCanConfigError(copy, {{-1, -1, -1, -1}}).empty(),
+        "invalid bitrate rejected");
+}
+static void checkAutonomousCapture() {
+  std::filesystem::create_directory("captures-test");
+  Frame mem[8];
+  CapturePhysicalBackend hw;
+  Bridge b("captures-test", "capture-boot");
+  b.initRing(mem, 8);
+  b.setHardwareBackend(hw);
+  b.enableAutonomousCapture();
+  b.tick(100);
+  Frame f;
+  f.id = 42;
+  f.dlc = 1;
+  f.data[0] = 0xA5;
+  b.receive(f);
+  for (const auto &file : std::filesystem::directory_iterator("captures-test"))
+    check(file.path().filename().string().size() <= 64,
+          "capture names must fit existing LittleFS images (64 characters)");
+  b.tick(59999999);
+  Session s;
+  b.command(s, R"({"type":"hello","version":1})");
+  auto next = [&]() {
+    return Json(b.command(s, R"({"type":"capture_next","rid":"n"})"));
+  };
+  check(next().boolean("eof"), "no completed archive before minute");
+  b.tick(60000000);
+  auto meta = next();
+  check(!meta.boolean("eof"), "minute segment persisted without consumer");
+  auto name = meta.text("name");
+  auto size = size_t(meta.integer("compressed"));
+  check(size > 18 && size < 1024, "capture is compact gzip");
+  std::string gzip;
+  for (size_t offset = 0; offset < size;) {
+    Json q;
+    q.put("type", "capture_get");
+    q.put("name", name);
+    q.put("offset", offset);
+    q.put("length", 17);
+    Json r(b.command(s, q.dump()));
+    auto chunk = base64Decode(r.text("data"));
+    check(!chunk.empty() && chunk.size() <= 17, "bounded capture blocks");
+    gzip += chunk;
+    offset += chunk.size();
+    check(r.boolean("eof") == (offset == size), "capture eof boundary");
+  }
+  check(sha256(gzip) == meta.text("sha256"), "wire archive hash");
+  check((uint8_t)gzip[0] == 0x1f && (uint8_t)gzip[1] == 0x8b,
+        "real gzip wrapper");
+  char raw[4096];
+  size_t rawSize = tinfl_decompress_mem_to_mem(
+      raw, sizeof(raw), gzip.data() + 10, gzip.size() - 18, 0);
+  check(rawSize != TINFL_DECOMPRESS_MEM_TO_MEM_FAILED,
+        "raw gzip deflate decodes");
+  std::string json(raw, rawSize);
+  check(json.find("\"data\":\"A5\"") != std::string::npos &&
+            json.find("\"historical\":true") != std::string::npos,
+        "raw frames and history retained");
+  check(json.find("capture-boot") != std::string::npos,
+        "original boot retained");
+  b.tick(60000100);
+  b.receive(f);
+  b.setUsbHost(true);    // No protocol hello needed to switch back.
+  auto partial = next(); // first archive remains until explicit deletion
+  check(partial.text("name") == name, "reading never deletes archives");
+  Json q;
+  q.put("type", "capture_next");
+  q.put("after", name);
+  auto second = Json(b.command(s, q.dump()));
+  check(!second.boolean("eof"), "USB attachment seals partial minute");
+  b.receive(f);
+  b.tick(180000000);
+  q.put("after", second.text("name"));
+  check(Json(b.command(s, q.dump())).boolean("eof"),
+        "host attached means RAM-only even without consumption");
+  check(b.status().text("latest") == "3", "normal RAM capture preserved");
+  CapturePhysicalBackend rhw;
+  Bridge reboot("captures-test", "other-boot");
+  Frame other[8];
+  reboot.initRing(other, 8);
+  reboot.setHardwareBackend(rhw);
+  reboot.enableAutonomousCapture();
+  Session rs;
+  reboot.command(rs, R"({"type":"hello","version":1})");
+  check(Json(reboot.command(rs, R"({"type":"capture_next"})")).text("name") ==
+            name,
+        "archive survives reboot");
+  q = Json();
+  q.put("type", "capture_delete");
+  q.put("name", name);
+  q.put("sha256", std::string(64, '0'));
+  check(Json(b.command(s, q.dump())).text("type") == "error",
+        "wrong hash cannot delete archive");
+  q.put("sha256", meta.text("sha256"));
+  check(Json(b.command(s, q.dump())).text("type") == "ack",
+        "verified archive can be deleted");
+  q = Json();
+  q.put("type", "capture_get");
+  q.put("name", "../presets.json");
+  q.put("offset", 0);
+  q.put("length", 768);
+  check(Json(b.command(s, q.dump())).text("type") == "error",
+        "capture rejects path traversal");
+  b.setUsbHost(false);
+  b.tick(240000000);
+  b.receive(f);
+  b.tick(300000000);
+  q = Json();
+  q.put("type", "capture_next");
+  q.put("after", second.text("name"));
+  check(!Json(b.command(s, q.dump())).boolean("eof"),
+        "power-only capture resumes on detach");
+  CaptureJournal full("captures-test", "quota-boot", 1);
+  full.append("{}\n", 1, 0);
+  full.seal();
+  check(!full.error.empty(), "quota failure reported without eviction");
+  check(std::filesystem::exists("captures-test/" + second.text("name")),
+        "quota keeps old archives");
+  CapturePhysicalBackend ahw;
+  Bridge attached("captures-test", "attached-boot");
+  Frame a[8];
+  attached.initRing(a, 8);
+  attached.setHardwareBackend(ahw);
+  attached.enableAutonomousCapture();
+  attached.setUsbHost(true);
+  attached.tick(0);
+  attached.receive(f);
+  attached.tick(60000000);
+  check(!attached.status().boolean("capture_autonomous"),
+        "host at boot bypasses recorder");
+  std::filesystem::create_directory("capture-power-loss");
+  const std::string orphan =
+      "can-0123456789abcdef0123456789abcdef-0000000000000001.part";
+  {
+    FILE *part = std::fopen(("capture-power-loss/" + orphan).c_str(), "wb");
+    std::fputs("partial", part);
+    std::fclose(part);
+  }
+  {
+    CaptureJournal recovered("capture-power-loss", "restart");
+    recovered.prepare();
+    check(!std::filesystem::exists("capture-power-loss/" + orphan),
+          "startup reclaims only unfinished capture files");
+  }
+  std::filesystem::create_directory("capture-large");
+  CaptureJournal large("capture-large", "large");
+  std::string line(1023, 'A');
+  line += '\n';
+  for (int n = 0; n < 1025; ++n)
+    large.append(line, uint64_t(n + 1), 1);
+  large.seal();
+  auto part1 = large.next("");
+  auto part2 = large.next(part1.text("name"));
+  check(!part1.boolean("eof") && !part2.boolean("eof") &&
+            large.next(part2.text("name")).boolean("eof"),
+        "large minute split into bounded gzip members");
+  check(large.error.empty() && part1.integer("compressed") < 8192,
+        "gzip actually compresses repetitive traffic");
+  CapturePhysicalBackend mhw;
+  Bridge missing("missing/storage", "missing");
+  Frame m[2];
+  missing.initRing(m, 2);
+  missing.setHardwareBackend(mhw);
+  missing.enableAutonomousCapture();
+  missing.receive(f);
+  check(missing.status().text("latest") == "1" &&
+            !missing.status().text("capture_error").empty(),
+        "unmounted storage never breaks live ring");
 }
 static void checkSimulationDrift() {
   Frame mem[256]; Bridge b(".", "simulation-drift"); b.initRing(mem, 256);
@@ -427,6 +826,9 @@ int main() {
     auto before = b.status().text("latest");
     b.tick(2000000);
     check(b.status().text("latest") != before, "autonomous simulated traffic");
+    checkPhysicalBackend();
+    checkSimulatedCaptureExcluded();
+    checkAutonomousCapture();
     checkSimulationDrift();
     checkMergedReplay();
     checkPausedReplay();

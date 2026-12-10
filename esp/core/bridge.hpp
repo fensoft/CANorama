@@ -1,4 +1,5 @@
 #pragma once
+#include "capture.hpp"
 #include "storage.hpp"
 #include <array>
 #include <functional>
@@ -36,14 +37,9 @@ public:
   virtual bool send(const Frame &) = 0;
   virtual std::string name() const = 0;
   virtual void poll(uint64_t, std::vector<Frame> &) = 0;
-};
-class HardwareCanBackend final : public CanBackend {
-public:
-  bool start() override { return false; }
-  void stop() override {}
-  bool send(const Frame &) override { return false; }
-  std::string name() const override { return "hardware-disabled"; }
-  void poll(uint64_t, std::vector<Frame> &) override {}
+  virtual bool writable() const { return true; }
+  virtual std::string error() const { return ""; }
+  virtual Json diagnostics() const { return Json(); }
 };
 struct SignalRange {
   std::vector<uint8_t> bits;
@@ -99,13 +95,22 @@ struct HttpResponse {
 };
 class Bridge {
   Storage storage_;
+  CaptureJournal captures_;
+  bool autonomousCapture_ = false, usbHost_ = false;
   std::string boot_;
   Frame *ring_ = nullptr;
   size_t capacity_ = 0, count_ = 0;
   uint64_t latest_ = 0, now_ = 0;
   SimulatedCanBackend simulated_;
-  HardwareCanBackend hardware_;
+  CanBackend *hardware_ = nullptr;
   CanBackend *backend_ = &simulated_;
+  bool backendStarted_ = true;
+  bool captureEligible() const {
+    return autonomousCapture_ && !usbHost_ && hardware_ &&
+           backend_ == hardware_ && backendStarted_;
+  }
+  std::string backendRunError_;
+  bool selectBackend(CanBackend &);
   std::string presets_ = "[]";
   int keys_ = 0;
   bool keysPulseActive_ = false, keysReleasePending_ = false;
@@ -150,6 +155,9 @@ public:
   void setGpio(std::function<bool(uint8_t)> f) { gpio_ = std::move(f); }
   void tick(uint64_t now);
   void receive(Frame);
+  bool setHardwareBackend(CanBackend &);
+  void enableAutonomousCapture();
+  void setUsbHost(bool connected);
   Json status() const;
   std::string command(Session &, const std::string &);
   std::vector<std::string> poll(Session &, size_t limit = 16);

@@ -1,10 +1,25 @@
-param([string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:', [switch]$AppOnly)
+param([string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:', [switch]$AppOnly, [switch]$KeepDependencyFiles)
 $ErrorActionPreference='Stop'
 $project=$PSScriptRoot
 $workspace=Split-Path $project -Parent
-if(!$SdkPath){if($env:IDF_PATH){$SdkPath=$env:IDF_PATH}else{$SdkPath=Join-Path $workspace 'tools/esp-idf'}}
-if(!(Test-Path "$SdkPath/tools/idf.py")){throw 'ESP-IDF >=5.5.2 requis. Définir IDF_PATH ou utiliser -SdkPath.'}
-if(!$env:IDF_TOOLS_PATH -and (Test-Path (Join-Path $workspace 'tools/espressif'))){$env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif'}
+# Image builders spawn pip too. Keep caches writable in restricted environments.
+$env:PIP_CACHE_DIR=Join-Path $project 'build-pip-cache'
+$env:PIP_NO_CACHE_DIR='1'
+$env:PIP_DISABLE_PIP_VERSION_CHECK='1'
+$env:PIP_NO_INPUT='1'
+$env:PIP_DEFAULT_TIMEOUT='20'
+$env:PIP_RETRIES='1'
+if(!$SdkPath){$SdkPath=Join-Path $workspace 'tools/esp-idf-c5-v01'}
+if(!(Test-Path "$SdkPath/tools/idf.py")){throw 'SDK ESP32-C5 v0.1 absent : restaurer le snapshot d930a386 (voir README), ou fournir -SdkPath.'}
+$legacySdk=(Get-Content "$SdkPath/components/esp_hw_support/port/esp32c5/Kconfig.hw_support" -Raw) -match 'config ESP32C5_REV_MIN_1\s'
+if($legacySdk){
+  # Online 5.5 constraints now target v1.x esptool. This isolated environment
+  # uses requirements-idf-v01.txt, not those changed online constraints.
+  $env:IDF_PYTHON_CHECK_CONSTRAINTS='0'
+  # Never inherit a modern exported IDF environment for this silicon profile.
+  $env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif-c5-v01'
+  $env:IDF_PYTHON_ENV_PATH=Join-Path $env:IDF_TOOLS_PATH 'python_env/idf5.5_py3.10_env'
+}elseif(!$env:IDF_TOOLS_PATH -and (Test-Path (Join-Path $workspace 'tools/espressif'))){$env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif'}
 $env:IDF_PATH=$SdkPath
 $python=$env:IDF_PYTHON_ENV_PATH
 if($python){$python=Join-Path $python 'Scripts/python.exe'}else{
@@ -42,7 +57,15 @@ if($env:OS -eq 'Windows_NT' -and $SdkPath.StartsWith($workspace,[StringCompariso
   $env:IDF_PATH=$SdkPath
   Write-Host "SDK via $ShortDrive pour les chemins GCC longs (mapping local réutilisable)."
 }
-if(!$BuildDirectory){$BuildDirectory=Join-Path $project 'build-idf'}
+if(!$BuildDirectory){$BuildDirectory=Join-Path $project $(if($legacySdk){'build-idf-v01'}else{'build-idf'})}
 Push-Location $project
 $idfAction=if($AppOnly){'app'}else{'build'}
-try {& $python "$SdkPath/tools/idf.py" -B $BuildDirectory $idfAction;if($LASTEXITCODE -ne 0){throw 'ESP build failed'}} finally {Pop-Location}
+try {
+  if($KeepDependencyFiles){
+    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory reconfigure
+    if($LASTEXITCODE -ne 0){throw 'ESP configuration failed'}
+    $ninjaAction=if($AppOnly){'app'}else{'all'}
+    & ninja -C $BuildDirectory -d keepdepfile $ninjaAction
+  }else{& $python "$SdkPath/tools/idf.py" -B $BuildDirectory $idfAction}
+  if($LASTEXITCODE -ne 0){throw 'ESP build failed'}
+} finally {Pop-Location}

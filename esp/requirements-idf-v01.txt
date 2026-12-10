@@ -1,0 +1,6 @@
+# Python constraints for the ESP32-C5 v0.1 SDK snapshot d930a386.
+# Current online IDF 5.5 constraints select esptool for C5 v1.x instead.
+esptool==4.8.1
+idf-component-manager>=2.2,<=2.5.2
+esp-idf-kconfig>=2.0.2,<=2.5.4
+cryptography>=2.1.4,<45

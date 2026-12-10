@@ -2,7 +2,7 @@ dependencies:
   idf:
     source:
       type: idf
-    version: 5.5.2
+    version: 5.5.0
   joltwallet/littlefs:
     component_hash: f633efcd615b58206ec1b131591f7fc5b212716603ebc24697900aab71e9d3bd
     dependencies:
@@ -16,6 +16,6 @@ dependencies:
 direct_dependencies:
 - idf
 - joltwallet/littlefs
-manifest_hash: 9f42e46b4a624f1153dc6cb9a3169d397b6db79c6772bc5767af0f0ee302760b
+manifest_hash: fdf0b1d9c91075a439c04e1e9b5266b46be859705c32e76fb55a82b95e714949
 target: esp32c5
 version: 2.0.0

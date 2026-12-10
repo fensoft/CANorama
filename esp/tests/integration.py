@@ -29,6 +29,34 @@ class Integration(unittest.TestCase):
         f=s.makefile('rwb',buffering=0)
         f.write((json.dumps(dict(type='hello',version=1,boot=boot,after=after))+'\n').encode())
         hello=json.loads(f.readline());self.assertEqual(hello['type'],'hello');return s,f,hello
+    def test_capture_gzip_recovery_chunks_and_explicit_deletion(self):
+        name='can-'+('a'*32)+'-0000000000000001.jsonl.gz'
+        raw=b''.join((json.dumps(dict(type='can',boot='previous-boot',seq=str(n),timestamp_us=str(n*1000),bus='Confort',id=42,extended=False,dlc=8,data=os.urandom(8).hex().upper(),direction='rx',historical=True))+'\n').encode() for n in range(150))
+        zipped=gzip.compress(raw);digest=hashlib.sha256(zipped).hexdigest()
+        path=Path(self.tmp.name)/name;path.write_bytes(zipped)
+        s,f,h=self.connect();self.assertTrue(h['capture_gzip'])
+        while json.loads(f.readline())['type']!='ready':pass
+        def command(**request):
+            f.write((json.dumps(dict(rid='capture-test',**request))+'\n').encode())
+            line=f.readline();self.assertLessEqual(len(line),2049);return json.loads(line)
+        meta=command(type='capture_next');self.assertEqual(meta['name'],name);self.assertEqual(meta['sha256'],digest)
+        self.assertEqual(command(type='capture_get',name='../dbc.json',offset=0,length=768)['type'],'error')
+        self.assertEqual(command(type='capture_get',name=name,offset=0,length=769)['type'],'error')
+        recovered=b''
+        while len(recovered)<len(zipped):
+            off=len(recovered);block=command(type='capture_get',name=name,offset=off,length=768)
+            self.assertEqual(block['name'],name);self.assertEqual(block['offset'],off)
+            data=base64.b64decode(block['data']);self.assertTrue(0<len(data)<=768);recovered+=data
+            self.assertEqual(block['eof'],len(recovered)==len(zipped))
+            self.assertEqual(command(type='ping')['type'],'pong')
+        self.assertEqual(gzip.decompress(recovered),raw);self.assertTrue(path.exists())
+        f.close();s.close();self.stop();self.start() # no consumption/deletion on disconnect or reboot
+        s,f,h=self.connect()
+        while json.loads(f.readline())['type']!='ready':pass
+        self.assertEqual(command(type='capture_next')['sha256'],digest)
+        self.assertEqual(command(type='capture_delete',name=name,sha256='0'*64)['type'],'error');self.assertTrue(path.exists())
+        self.assertEqual(command(type='capture_delete',name=name,sha256=digest)['type'],'ack');self.assertFalse(path.exists())
+        self.assertTrue(command(type='capture_next')['eof']);f.close();s.close()
     def test_ring_backlog_dates_gap_and_keys(self):
         for n in range(12):
             code,_,_=self.http('POST','/api/send',dict(bus='Confort',id=54,extended=False,dlc=2,data=f'{n:02X}AB'))

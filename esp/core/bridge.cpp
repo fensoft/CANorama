@@ -154,7 +154,7 @@ void SimulatedCanBackend::poll(uint64_t now, std::vector<Frame> &out) {
   }
 }
 Bridge::Bridge(std::string dir, std::string boot)
-    : storage_(std::move(dir)), boot_(std::move(boot)) {
+    : storage_(dir), captures_(dir, boot), boot_(std::move(boot)) {
   for (unsigned char c : boot_) randomState_ = (randomState_ ^ c) * 1099511628211ULL;
   if (!randomState_) randomState_ = 1;
   try {
@@ -286,19 +286,62 @@ void Bridge::receive(Frame f) {
   if (!capacity_)
     return;
   f.seq = ++latest_;
-  f.timestamp = now_;
+  f.timestamp = f.timestamp ? std::min(f.timestamp, now_) : now_;
   at(f.seq) = f;
   if (count_ < capacity_)
     ++count_;
+  if (captureEligible())
+    captures_.append(frameJson(f, boot_, true).dump() + "\n", f.seq, now_);
+}
+void Bridge::enableAutonomousCapture() {
+  autonomousCapture_ = true;
+  try {
+    captures_.prepare();
+  } catch (const std::exception &e) {
+    captures_.error = e.what();
+  }
+}
+void Bridge::setUsbHost(bool connected) {
+  if (connected && !usbHost_)
+    captures_.seal();
+  usbHost_ = connected;
 }
 uint64_t Bridge::send(Frame f) {
   if (!capacity_)
     throw std::runtime_error("Tampon non initialisé");
-  if (!backend_->send(f))
-    throw std::runtime_error("CAN matériel désactivé");
+  if (!backendStarted_ || !backend_->writable() || !backend_->send(f)) {
+    backendRunError_ = backend_->error();
+    if (backendRunError_.empty())
+      backendRunError_ = "CAN indisponible ou emission non confirmee";
+    throw std::runtime_error(backendRunError_);
+  }
+  backendRunError_.clear();
   f.tx = true;
+  f.timestamp =
+      0; // A confirmed new TX must not inherit an old RX model's time.
   receive(f);
   return latest_;
+}
+bool Bridge::selectBackend(CanBackend &next) {
+  if (&next == backend_ && &next == &simulated_)
+    return true;
+  // Finish only the previous physical data before switching sources. Never
+  // keep an open physical segment around while simulation is selected.
+  captures_.seal();
+  // A replay configured on one source must never migrate onto another bus.
+  periodicReplays_.clear();
+  simulated_.enabled = false;
+  backend_->stop();
+  backend_ = &next;
+  backendRunError_.clear();
+  backendStarted_ = backend_->start();
+  if (!backendStarted_)
+    backendRunError_ = backend_->error();
+  return backendStarted_;
+}
+bool Bridge::setHardwareBackend(CanBackend &backend) {
+  hardware_ = &backend;
+  return selectBackend(backend);
 }
 void Bridge::setKeys(int n) {
   if (gpio_ && !gpio_(uint8_t(n)))
@@ -417,10 +460,13 @@ static uint64_t replayMask(const Json &q, const char *name, const Frame &frame) 
 }
 void Bridge::tick(uint64_t now) {
   now_ = now;
+  if (captureEligible())
+    captures_.tick(now);
   if (keysReleasePending_ || (keysPulseActive_ && now >= keysPulseUntil_))
     releaseKeys();
   std::vector<Frame> frames;
-  backend_->poll(now, frames);
+  if (backendStarted_)
+    backend_->poll(now, frames);
   for (auto f : frames)
     receive(f);
   for (auto &replay : periodicReplays_) {
@@ -460,8 +506,19 @@ void Bridge::tick(uint64_t now) {
         }
       }
     }
-    send(frame);
-    replay.frame = frame; // Paused fields keep their last emitted value.
+    try {
+      send(frame);
+      replay.frame = frame; // Paused fields keep their last emitted value.
+    } catch (const std::exception &e) {
+      backendRunError_ = e.what();
+      // Stop retries after a physical TX error/uncertain result. Explicit
+      // resume is required; ticks never crash or automatically repeat that
+      // command.
+      for (auto &group : periodicReplays_)
+        for (auto &signal : group.signals)
+          signal.paused = true;
+      break;
+    }
   }
 }
 Json Bridge::hello(const char *type) const {
@@ -476,11 +533,18 @@ Json Bridge::hello(const char *type) const {
   j.put("capacity", capacity_);
   j.put("dbc", storage_.dbc().json());
   j.put("key_pulse", true);
+  j.put("capture_gzip", true);
   return j;
 }
 Json Bridge::status() const {
   auto j = hello("status");
   j.put("backend", backend_->name());
+  j.put("backend_ready", backendStarted_);
+  j.put("backend_writable", backendStarted_ && backend_->writable());
+  j.put("backend_error",
+        backendRunError_.empty() ? backend_->error() : backendRunError_);
+  if (hardware_)
+    j.put("can_hardware", hardware_->diagnostics());
   j.put("simulation", simulated_.enabled);
   j.put("period_ms", simulated_.period_ms);
   j.put("simulation_drift", true);
@@ -513,6 +577,8 @@ Json Bridge::status() const {
   j.put("periodic_groups", activeGroups);
   j.put("replays", replays);
   j.put("storage_error", storage_.error);
+  j.put("capture_autonomous", captureEligible());
+  j.put("capture_error", captures_.error);
   return j;
 }
 std::string Bridge::command(Session &s, const std::string &line) {
@@ -603,6 +669,23 @@ std::string Bridge::command(Session &s, const std::string &line) {
       r.put("data", base64Encode(bytes));
       r.put("eof", off + bytes.size() == storage_.dbc().compressed);
       r.put("dbc", storage_.dbc().json());
+    } else if (type == "capture_next") {
+      r = captures_.next(q.text("after"));
+      r.put("type", "capture_info");
+      r.put("rid", rid);
+    } else if (type == "capture_get") {
+      bool eof = false;
+      auto off = size_t(requireInt(q, "offset", 0, MaxCaptureGzip));
+      auto bytes = captures_.read(q.text("name"), off,
+                                  size_t(requireInt(q, "length", 1, 768)), eof);
+      r.put("type", "capture_chunk");
+      r.put("name", q.text("name"));
+      r.put("offset", off);
+      r.put("data", base64Encode(bytes));
+      r.put("eof", eof);
+    } else if (type == "capture_delete") {
+      captures_.erase(q.text("name"), q.text("sha256"));
+      r.put("name", q.text("name"));
     } else
       throw std::runtime_error("Commande inconnue");
     return r.dump();
@@ -705,17 +788,26 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
     } else if (method == "POST" && path == "/api/backend") {
       Json q(body);
       if (q.text("mode") == "hardware") {
-        r.status = 409;
-        throw std::runtime_error("CAN matériel désactivé");
-      }
-      if (q.text("mode") != "simulated")
+        if (!hardware_ || !selectBackend(*hardware_)) {
+          r.status = 409;
+          throw std::runtime_error(
+              hardware_ ? hardware_->error()
+                        : "CAN physique indisponible sur cette plateforme");
+        }
+      } else if (q.text("mode") == "simulated")
+        selectBackend(simulated_);
+      else
         throw std::runtime_error("Mode inconnu");
-      backend_ = &simulated_;
       result = status();
     } else if (method == "POST" && path == "/api/simulation") {
       Json q(body);
       if (!cJSON_IsBool(q.get("enabled")))
         throw std::runtime_error("enabled booléen requis");
+      if (q.boolean("enabled") && backend_ != &simulated_) {
+        r.status = 409;
+        throw std::runtime_error(
+            "Selectionnez explicitement le simulateur avant de le demarrer");
+      }
       int period = q.has("period_ms") ? requireInt(q, "period_ms", 20, 60000)
                                       : simulated_.period_ms;
       int drift = q.has("drift_percent") ? requireInt(q, "drift_percent", 0, 100)
@@ -797,6 +889,10 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
     } else if (method == "POST" && path == "/api/replay") {
       if (body.size() > 16384) throw std::runtime_error("Variations trop volumineuses");
       Json q(body);
+      if (!restoringReplays_ && !q.boolean("stop") && !q.boolean("paused") &&
+          (!backendStarted_ || !backend_->writable()))
+        throw std::runtime_error(
+            "Emission CAN indisponible : ecoute seule ou source non prete");
       auto previousReplays = periodicReplays_;
       Frame resetFrame;
       bool emitReset = false, saved = false;

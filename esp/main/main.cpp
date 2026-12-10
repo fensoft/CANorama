@@ -15,6 +15,7 @@
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "nvs_flash.h"
+#include "physical_can.hpp"
 #include "soc/uart_pins.h"
 #include <algorithm>
 #include <atomic>
@@ -31,6 +32,19 @@ size_t initialFreeSpiram = 0, ringBytes = 0;
 const int keyPins[4] = {CONFIG_CAN_KEY_GPIO0, CONFIG_CAN_KEY_GPIO1,
                         CONFIG_CAN_KEY_GPIO2, CONFIG_CAN_KEY_GPIO3};
 bool pinsReady = false;
+const std::array<PhysicalCanBus, 2> canBuses{
+    {{CONFIG_CAN_CONFORT_TX_GPIO, CONFIG_CAN_CONFORT_RX_GPIO,
+      CONFIG_CAN_CONFORT_BITRATE},
+     {CONFIG_CAN_CD_TX_GPIO, CONFIG_CAN_CD_RX_GPIO, CONFIG_CAN_CD_BITRATE}}};
+const std::array<int, 4> configuredKeys{
+    {CONFIG_CAN_KEY_GPIO0, CONFIG_CAN_KEY_GPIO1, CONFIG_CAN_KEY_GPIO2,
+     CONFIG_CAN_KEY_GPIO3}};
+#ifdef CONFIG_CAN_LISTEN_ONLY
+constexpr bool ListenOnly = true;
+#else
+constexpr bool ListenOnly = false;
+#endif
+DRAM_ATTR EspCanBackend physical(canBuses, configuredKeys, ListenOnly);
 struct Lock {
   Lock() { xSemaphoreTake(mutex, portMAX_DELAY); }
   ~Lock() { xSemaphoreGive(mutex); }
@@ -315,12 +329,21 @@ extern "C" void app_main() {
     ESP_LOGE(Tag, "Mutex indisponible");
     return;
   }
-  setupPins();
+  // Validate all CAN/KEY collisions before either driver touches any GPIO.
+  auto pinError = physicalCanConfigError(canBuses, configuredKeys);
+  if (pinError.empty())
+    setupPins();
+  else
+    ESP_LOGE(Tag, "Configuration CAN/KEY: %s", pinError.c_str());
+  // Drivers, ISR queues and semaphores exist before ring memory is measured.
+  if (!physical.prepare())
+    ESP_LOGE(Tag, "Preparation CAN: %s", physical.error().c_str());
   char boot[24];
   std::snprintf(boot, sizeof(boot), "%08lx%08lx",
                 static_cast<unsigned long>(esp_random()),
                 static_cast<unsigned long>(esp_random()));
   engine.reset(new Bridge("/storage", boot));
+  engine->enableAutonomousCapture();
   engine->setGpio(outputKeys);
   usb_serial_jtag_driver_config_t usb{};
   usb.tx_buffer_size = 8192;
@@ -354,15 +377,21 @@ extern "C" void app_main() {
   }
   ringBytes = capacity * sizeof(Frame);
   engine->initRing(memory, capacity);
+  if (!engine->setHardwareBackend(physical))
+    ESP_LOGE(Tag, "CAN physique indisponible (sans repli simule): %s",
+             physical.error().c_str());
+  engine->setUsbHost(usb_serial_jtag_is_connected());
   engine->tick(uint64_t(esp_timer_get_time()));
   ready.store(true);
-  ESP_LOGI(Tag,
-           "CAN simule: tampon %u trames / %u octets. Web http://192.168.4.1/ "
-           "; USB JSON uniquement",
-           unsigned(capacity), unsigned(ringBytes));
+  ESP_LOGI(
+      Tag,
+      "CAN physique: tampon %u trames / %u octets. Web http://192.168.4.1/ "
+      "; USB JSON uniquement",
+      unsigned(capacity), unsigned(ringBytes));
   for (;;) {
     {
       Lock lock;
+      engine->setUsbHost(usb_serial_jtag_is_connected());
       engine->tick(uint64_t(esp_timer_get_time()));
     }
     vTaskDelay(pdMS_TO_TICKS(5));

@@ -1,7 +1,8 @@
 # Passerelle CAN ESP32-C5 / Windows
 
-Le même cœur C++ pilote deux sources : un CAN simulé fonctionnel et un adaptateur
-CAN matériel volontairement indisponible. Aucun pilote CAN réel n'est initialisé.
+Le même cœur C++ pilote deux sources : un CAN simulé et le CAN physique TWAI
+de l'ESP32-C5. **L'ESP démarre en physique**, sans repli simulé en cas d'erreur.
+Windows conserve le simulateur par défaut, sans interface matérielle locale.
 Android reçoit les trames brutes par TCP sous Windows, ou par USB Serial/JTAG sur
 l'ESP32-C5. Le navigateur compose les trames à partir de la DBC.
 
@@ -173,14 +174,88 @@ Le navigateur doit prendre en charge `DecompressionStream` (Edge/Chromium récen
 
 ## Construire pour ESP32-C5
 
+### CAN physique (mode par défaut de l'ESP)
+
+Le pilote `esp_driver_twai` utilise les deux contrôleurs du C5.
+Un transceiver externe adapté au bus est nécessaire ; le firmware configure
+les GPIO logiques TX/RX, pas directement CAN-H/CAN-L.
+
+| Voie logique | TX | RX | Débit par défaut | Au démarrage |
+|---|---:|---:|---:|---|
+| Confort | GPIO4 | GPIO5 | 125000 bit/s | Activée |
+| Chargeur CD | -1 | -1 | 125000 bit/s | Désactivée, câblage non défini |
+
+Réglages : `menuconfig` → **CAN bridge** → GPIO/débit de chaque voie et
+**Physical CAN listen-only**. Une paire `-1/-1` désactive une voie. Broches
+mémoire, USB, UART, boot, doublons et collisions CAN/KEY sont refusés avant
+toute configuration de GPIO. Les valeurs par défaut reprennent la première
+voie prévue dans la fiche de câblage du projet ; elles doivent correspondre
+au montage réel. Les deux libellés de bus ne prouvent pas deux réseaux distincts
+sur le véhicule : ne pas raccorder deux voies au même bus par défaut.
+
+Sur la carte **v0.1**, le pilote reste en **écoute seule** : réception réelle,
+sans émission ni acquittement CAN. Le dernier SDK compatible ne distingue pas
+un succès TX d'une fin de tentative/erreur dans son API publique : les émissions
+ne sont donc pas annoncées comme réussies ni activées sur cette carte. Avec une
+carte v1.x et son SDK explicite, désactiver l'écoute seule à la compilation
+autorise les commandes `send` et les rejeux explicites. Le pilote accepte CAN classique
+standard/étendu, DLC 0–8 ; les trames FD et RTR ne sont pas publiées.
+
+Les réceptions passent par une file ISR de 512 trames, vidée sans blocage dans
+le ring commun et le journal gzip autonome. Les horodatages sont pris dans
+l'interruption, avant la file. Les callbacks et leurs données restent en
+IRAM/DRAM interne pendant les écritures flash. Les ressources permanentes du
+pilote sont allouées avant le calcul des 50 % de SPIRAM disponibles pour le ring.
+
+En mode normal, une émission n'est confirmée qu'après le retour matériel,
+avec attente bornée à 20 ms et sans retry matériel automatique. Une expiration
+est explicitement indéterminée : ne pas renvoyer automatiquement la commande.
+Le buffer est conservé jusqu'à la fin matérielle ; une confirmation tardive est
+journalisée sans produire un faux accusé initial. Une erreur de rejeu le met
+en pause ; un changement de source arrête les rejeux et la simulation, et les
+anciens rejeux restaurés ne sont jamais lancés automatiquement sur le physique.
+
+`/api/status` expose `backend`, `backend_ready`, `backend_writable`,
+`backend_error` et `can_hardware` : configuration/état de chaque voie,
+`rx_dropped`, `rx_rejected`, erreurs RX/TX et état bus-off. Un bus-off reste
+visible, sans simulateur de secours. Resélectionner **CAN matériel** réinitialise
+le pilote et abandonne les anciennes transactions, sans les réémettre.
+
+La compilation ne constitue pas un test électrique. Le flash sur COM6 et le
+handshake USB ont été effectués le 2026-12-10 ; la réception sur les transceivers
+et le bus réel du montage reste à valider.
+
 Matériel interrogé : **ESP32-C5NR4 v0.1, PSRAM 4 Mo, flash 16 Mo, USB COM6**.
-ESP-IDF **5.5.2** et les outils sont présents dans `../tools/esp-idf/` et
-`../tools/espressif/`. Pour une autre installation, définir `IDF_PATH` et
-`IDF_TOOLS_PATH`, ou fournir `-SdkPath`.
+L'ancienne configuration de l'éditeur (`.vscode/settings.json`) pointait vers
+ESP-IDF 5.4.0 et le compilateur `esp-14.2.0_20241119` dans le profil utilisateur.
+Ces anciens dossiers peuvent ne plus être présents sur une nouvelle machine.
+
+**Ne pas utiliser ESP-IDF 5.5.2 pour cette carte v0.1** : cette version n'accepte
+que les puces v1.x. Le snapshot
+[`d930a386dae78cfab75f313af3df67921e748fc4`](https://github.com/espressif/esp-idf/commit/d930a386dae78cfab75f313af3df67921e748fc4)
+(5.5-dev, 2025-04-16) est le dernier SDK recommandé pour v0.1 dans le
+[suivi officiel Espressif](https://github.com/espressif/esp-idf/issues/14021).
+Il contient aussi le nouveau pilote TWAI, absent du tag 5.4 d'origine.
+
+Restaurer cet environnement isolé avec :
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File esp/setup-sdk-v01.ps1
+```
+
+Le SDK va dans `../tools/esp-idf-c5-v01/`, les outils et Python dans
+`../tools/espressif-c5-v01/`. Le script de compilation choisit ce SDK par défaut,
+avec les réglages C5 v0.1 et un dossier **`build-idf-v01/` distinct**. Les outils
+v5.5.2 existants restent intacts. Les contraintes Python locales conservent
+`esptool==4.8.1`, compatible avec cette révision. Ne pas utiliser `--force` pour
+contourner un refus de révision. `-SdkPath` reste disponible pour un autre matériel.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
 ```
+
+En présence de verrous Windows sur les fichiers `.obj.d`, ajouter
+`-KeepDependencyFiles` pour utiliser Ninja avec `-d keepdepfile`.
 
 Pour compiler uniquement le firmware applicatif, sans préparer une nouvelle image
 LittleFS, utiliser `-AppOnly`. Cela suffit pour une mise à jour d’application qui
@@ -193,9 +268,9 @@ est dans le long chemin du projet. Cela évite les erreurs d'en-têtes/librairie
 du compilateur GCC. Choisir `-ShortDrive S:` si R: est occupé ; le mapping reste
 disponible pour les commandes IDF/debug et peut être retiré avec `subst R: /D`.
 Le script ne flashe rien. Les anciens `sdkconfig` Zigbee sont laissés en référence ;
-le nouveau build utilise `sdkconfig.defaults` et son propre `build-idf/sdkconfig`.
+le nouveau build utilise `sdkconfig.defaults` et son propre `build-idf-v01/sdkconfig`.
 
-Sorties : `build-idf/RT3_CAN_bridge.bin`, `bootloader/bootloader.bin`,
+Sorties : `build-idf-v01/RT3_CAN_bridge.bin`, `bootloader/bootloader.bin`,
 `partition_table/partition-table.bin` et `storage.bin`.
 
 | Partition | Offset | Taille |
@@ -213,9 +288,9 @@ La compilation vérifie que le firmware tient dans la partition application.
 Dans un terminal ESP-IDF configuré, depuis `esp/` :
 
 ```powershell
-idf.py -B build-idf -p COM6 flash
+idf.py -B build-idf-v01 -p COM6 flash
 # Première initialisation uniquement : cette commande écrase les données LittleFS.
-idf.py -B build-idf -p COM6 storage-flash
+idf.py -B build-idf-v01 -p COM6 storage-flash
 ```
 
 L'image LittleFS est générée séparément et **n'est pas incluse** dans `idf.py flash`.
@@ -226,7 +301,7 @@ le nouveau découpage nécessite cette initialisation explicite.
 
 Le Wi-Fi ESP démarre en point d'accès **RT3-CAN**, mot de passe **rt3-can-setup**,
 web http://192.168.4.1/ . Le mode station n'est pas implémenté dans cette version.
-Les paramètres se règlent avec `idf.py -B build-idf menuconfig` → CAN bridge.
+Les paramètres se règlent avec `idf.py -B build-idf-v01 menuconfig` → CAN bridge.
 Android peut utiliser l'USB sans se connecter au Wi-Fi.
 
 ### USB, mémoire et KEY1/KEY2
@@ -245,7 +320,41 @@ Le tampon circulaire continue sans client. Une saturation écrase les plus ancie
 trames et compte les pertes ; le lecteur rattrape les séquences encore présentes.
 Les trames sont conservées jusqu'à écrasement, même après accusé, ce qui permet
 une reprise avec le dernier curseur Android. Une coupure d'alimentation perd le
-tampon. Les historiques sont décodés/journalisés sans rejouer les actions.
+tampon RAM. Les historiques sont décodés/journalisés sans rejouer les actions.
+
+### Capture autonome sur alimentation seule
+
+Sans hôte USB réel et avec la **source physique** active, l'ESP enregistre les trames dans des fichiers
+**gzip sur LittleFS**, clôturés chaque minute. La compression est en flux et les
+écritures sont regroupées par blocs. Une minute très chargée peut produire
+plusieurs fichiers, limités chacun à 1 Mio de JSON décompressé.
+
+**Dès qu'un PC ou autoradio est détecté comme hôte USB**, même sans application
+qui lit la queue, la tranche partielle est clôturée et le firmware revient au
+fonctionnement RAM/transfert normal. Une alimentation USB seule ne déclenche
+pas ce retour. Débrancher l'hôte réactive la capture autonome.
+
+Les archives terminées survivent aux coupures ; seule la tranche en cours peut
+être perdue. Au redémarrage, seuls les fichiers temporaires de capture inachevés
+sont nettoyés. Aucun formatage automatique. Quota : **10 Mio**, sans effacement
+des anciennes captures non récupérées. Si le stockage est plein ou indisponible,
+la capture flash s'arrête explicitement (`capture_error` dans `/api/status`) et
+la queue RAM continue. La DBC et les modèles ne sont pas supprimés.
+
+L'appli Android mise à jour récupère automatiquement les gzip après connexion,
+vérifie taille/SHA-256/intégrité gzip et les sauvegarde localement avant de les
+supprimer de l'ESP. Une interruption laisse les fichiers récupérables sur l'ESP.
+Dans les réglages du transport CAN, **Exporter les archives autonomes gzip (ZIP)**
+exporte les gzip originaux pour analyse. Ce sont des historiques bruts, sans
+exécution d'actions ni date civile inventée pour les démarrages antérieurs.
+Le CSV des sessions CAN habituelles reste indépendant.
+
+**Les trames simulées ne sont jamais archivées sur LittleFS** : simulation
+automatique, envois manuels et rejeux sur le backend simulé restent uniquement
+dans le tampon RAM et le flux direct. Passer du physique au simulateur clôture
+la tranche physique en cours avant le changement ; aucun fichier de capture
+simulé, même temporaire, n'est créé. Les archives physiques déjà présentes
+restent récupérables et ne sont pas effacées lors du changement de source.
 
 Android estime les dates via une ancre avant le transfert :
 `date_trame = date_réception_ancre − (horloge_source − timestamp_trame)`.
@@ -290,6 +399,7 @@ Le protocole et toutes les routes HTTP sont décrits dans [PROTOCOL.md](PROTOCOL
 Les licences sont dans [third_party/](third_party/README.md).
 
 État de validation : builds Windows et ESP effectués, suites natives/web/Android
-exécutées, APK signé. Aucun flash ESP ni installation APK automatiques. La liaison
-USB Android physique, l'allocation réelle après démarrage, le Wi-Fi et les GPIO
-restent à vérifier sur la carte avec le nouveau firmware.
+exécutées, APK signé. Firmware v0.1 flashé sur COM6, empreintes vérifiées,
+handshake USB et accès LittleFS contrôlés ; environ 60 120 trames en PSRAM.
+La liaison USB avec l'autoradio Android, le Wi-Fi, les GPIO et la réception CAN
+électrique sur le véhicule restent à vérifier. Aucune installation APK implicite.
