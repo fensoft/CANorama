@@ -18,14 +18,17 @@ UI catalogs are in `app/static/locales/`. After editing them or the shared runti
 run `python app/build_i18n.py` to regenerate the self-contained offline bundle.
 No translation service, external script or network dependency is used.
 
-**New in 0.11.8:** access multiple paired devices through the same MCP connection,
+**New in 1.0.0:** five-language interfaces, localized OAuth consent and native
+configuration, and English documentation. Existing accounts and data are preserved.
+
+**Since 0.11.8:** access multiple paired devices through the same MCP connection,
 with explicit selection and editing of existing connections. Data remains separate;
 the AI identifies the device being consulted and the recipient of each draft. The
 prompt targets only dashboard changes justified by received data, without rebuilding DBCs.
 The prompt can be copied from **Propositions IA**; draft submission is included for
 every authorized connection. Acceptance remains exclusively human in Home Assistant.
 
-**Version to install: 0.11.8**. The session account and external URL configured in
+**Version to install: 1.0.0**. The session account and external URL configured in
 HA prefill the AI screens. Technical identifiers remain unchanged.
 
 ## AI proposals and DBC coverage (0.11.0)

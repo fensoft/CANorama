@@ -1,5 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.fensoft.c4"
-    android:versionCode="2" android:versionName="0.1.1">
+    android:versionCode="3" android:versionName="1.0.0">
     <permission android:name="com.fensoft.c4.permission.INTERNAL_CAMERA" android:protectionLevel="signature"/>
     <uses-permission android:name="com.fensoft.c4.permission.INTERNAL_CAMERA"/>
     <uses-permission android:name="android.permission.INTERNET"/>

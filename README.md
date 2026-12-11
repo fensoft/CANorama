@@ -32,10 +32,10 @@ the language selected in Home Assistant.
 See [localization behavior and maintenance](LOCALIZATION.md). User-defined names,
 DBC data, saved values and protocol identifiers are not translated.
 
-The prepared Android version is **0.1.1**, with a separate release signing identity,
-configured automatic uploads, and capture/upload management. It remains experimental:
-hardware testing was excluded from this preparation. See the
-[release review](android/app/RELEASE_0.1_REVIEW.md).
+The current release is **1.0.0**, with five-language interfaces and voice commands,
+a separate Android release signing identity, and capture/upload management.
+It remains experimental: the release checks do not replace validation on the
+target vehicle. See the [release notes](android/app/RELEASE_NOTES_1.0.0.md).
 
 - [Android application](android/app/README.md) and [installation/build instructions](android/app/INSTALL.md).
 - [Privacy and uploaded data](android/app/PRIVACY.md).

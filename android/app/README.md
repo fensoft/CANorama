@@ -198,10 +198,11 @@ receiver, activity launch, switch, and choice retention without disconnecting AD
 A complete physical restart remains to be validated.
 
 Native Android dashboard and CAN signal-mapping application. Declared minimum
-Android 6; experimental version 0.1. See the [readiness review](RELEASE_0.1_REVIEW.md)
-for processed data, executed checks, and explicitly excluded hardware tests.
+Android 6. The application remains experimental; see the
+[historical readiness review](RELEASE_0.1_REVIEW.md) for the original validation
+scope and [current release notes](RELEASE_NOTES_1.0.0.md) for this version.
 
-Prepared version: **0.1.1**, internal code **2**. Consult the
+Release version: **1.0.0**, internal code **3**. Consult the
 [installation and build guide](INSTALL.md), [privacy notice](PRIVACY.md), and
 [licenses and provenance](LICENSING.md). Original code is under the
 [MIT license](../../LICENSE); third-party components retain their own licenses.

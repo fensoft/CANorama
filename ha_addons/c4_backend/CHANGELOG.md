@@ -1,3 +1,12 @@
+# 1.0.0
+
+- English, French, German, Spanish and Italian across Ingress, native integration
+  settings and add-on settings, with automatic detection and remembered choices.
+- Translated OAuth consent, AI instructions and known diagnostic presentation,
+  preserving authentication, account isolation, drafts and pending operations.
+- English documentation and refreshed Android dashboard catalogue fingerprints.
+- Existing storage, device identities, routes and MQTT topics remain compatible.
+
 # 0.11.8
 
 - One MCP connection can access multiple explicitly authorized devices.
