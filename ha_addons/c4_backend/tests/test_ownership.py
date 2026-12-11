@@ -63,70 +63,41 @@ def test_accounts_cannot_read_export_or_mutate_each_others_data(tmp_path):
         assert client.post('/api/v1/editor/dumps/' + identity + '/link', headers=other,
                            json={'project_id': project['id'], 'revision': 1, 'channel': 'can0'}).status_code == 404
         assert client.get('/api/v1/editor/dumps/' + identity, headers=browser).status_code == 200
-        assert client.get('/api/v1/captures', headers=ADMIN).json() == []
+        assert client.get('/api/v1/captures', headers=ADMIN).status_code == 401
         forged = client.post('/api/v1/trips', headers=other, json={**TRIP, 'id': 99, 'device_id': 'phone-a'})
         assert forged.status_code == 403
 
 
-def test_migration_is_atomic_idempotent_and_preserves_files_and_recovery(tmp_path):
+def test_retired_account_routes_and_global_data_scope_are_unavailable(tmp_path):
     with TestClient(create_app(tmp_path, 'test')) as client:
-        identity, emulator, browser = account(client, 'emulator')
-        _, phone, other = account(client, 'phone')
-        for headers, device in [(ADMIN, 'legacy'), (emulator, 'emulator'), (phone, 'phone')]:
-            assert client.post('/api/v1/trips', headers=headers, json={**TRIP, 'device_id': device}).status_code == 201
-        client.post('/api/v1/captures', headers=phone, json=capture('phone'))
-        client.post('/api/v1/editor/dumps/import', headers=ADMIN, json=DUMP)
-        files = {str(p.relative_to(tmp_path)): p.read_bytes() for p in (tmp_path / 'editor/dumps').iterdir()}
-        files.update({str(p.relative_to(tmp_path)): p.read_bytes() for p in (tmp_path / 'captures').iterdir()})
-        totals = client.get('/api/v1/access/ownership', headers=ADMIN).json()['totals']
-        assert totals == {'trips': 3, 'captures': 1, 'dumps': 2}
-        payload = {'account_id': identity, 'operation_id': 'a' * 32, 'expected_totals': totals}
-        assert client.post('/api/v1/access/migrate', headers=phone, json=payload).status_code == 401
-        wrong = client.post('/api/v1/access/migrate', headers=ADMIN, json={**payload, 'expected_totals': {**totals, 'trips': 999}})
-        assert wrong.status_code == 409
-        result = client.post('/api/v1/access/migrate', headers=ADMIN, json=payload)
-        assert result.status_code == 200, result.text
-        assert result.json()['totals'] == totals
-        assert len(client.get('/api/v1/trips', headers=browser).json()) == 3
-        assert client.get('/api/v1/trips', headers=other).json() == []
-        assert client.get('/api/v1/trips', headers=ADMIN).json() == []
-        assert len(client.get('/api/v1/editor/dumps', headers=browser).json()) == 2
-        assert client.get('/api/v1/editor/dumps', headers=other).json() == []
-        assert client.post('/api/v1/trips', headers=phone, json={**TRIP, 'device_id': 'phone'}).status_code == 200
-        for name, content in files.items():
-            assert (tmp_path / name).read_bytes() == content
-        assert list((tmp_path / 'ownership_backups').glob('*.sqlite3'))
-        assert client.post('/api/v1/trips', headers=phone, json={**TRIP, 'id': 8, 'device_id': 'phone'}).status_code == 201
-        assert client.post('/api/v1/access/migrate', headers=ADMIN, json=payload).json() == result.json()
-        assert len(client.get('/api/v1/trips', headers=other).json()) == 1
-    with TestClient(create_app(tmp_path, 'test')) as client:
-        login = client.post('/api/v1/access/login', headers=ADMIN, json={'account_id': identity}).json()
-        browser = {'Authorization': 'Bearer ' + login['token']}
-        assert len(client.get('/api/v1/trips', headers=browser).json()) == 3
-        assert len(client.get('/api/v1/editor/dumps', headers=browser).json()) == 2
-        with sqlite3.connect(tmp_path / 'c4.sqlite3') as db:
-            assert db.execute('SELECT COUNT(*) FROM records').fetchone()[0] == 5
+        account(client, 'phone-a')
+        for path in ['/api/v1/access/ownership', '/api/v1/access/migrate']:
+            assert client.get(path, headers=ADMIN).status_code == 404
+            assert client.post(path, headers=ADMIN, json={}).status_code == 404
+        for path in ['/api/v1/session', '/api/v1/trips', '/api/v1/captures', '/api/v1/editor/dumps', '/api/v1/export']:
+            assert client.get(path, headers=ADMIN).status_code == 401
+        assert client.post('/api/v1/trips', headers=ADMIN, json={**TRIP,'device_id':'phone-a'}).status_code == 401
 
 
-def test_partial_capture_migrated_to_emulator_can_finish_without_mixing_new_batches(tmp_path):
+def test_existing_paired_capture_continuations_and_acknowledgements_survive_restart(tmp_path):
     with TestClient(create_app(tmp_path, 'test')) as client:
         target, _, browser = account(client, 'emulator')
-        _, phone, other = account(client, 'phone')
-        first = {**capture('phone', 100), 'session_id': 9, 'upload_id': 100, 'chunk_index': 0, 'chunk_count': 2}
-        second = {**first, 'id': 101, 'chunk_index': 1}
-        assert client.post('/api/v1/captures', headers=phone, json=first).status_code == 201
-        totals = client.get('/api/v1/access/ownership', headers=ADMIN).json()['totals']
-        assert client.post('/api/v1/access/migrate', headers=ADMIN, json={
-            'account_id': target, 'operation_id': 'b' * 32, 'expected_totals': totals}).status_code == 200
-        assert client.post('/api/v1/captures', headers=phone, json=first).status_code == 200
-        assert client.post('/api/v1/captures', headers=phone, json=second).status_code == 201
-        dump = client.get('/api/v1/editor/dumps', headers=browser).json()[0]
+        producer, phone, other = account(client, 'phone')
+        first = {**capture('phone',100),'session_id':9,'upload_id':100,'chunk_index':0,'chunk_count':2}
+        second = {**first,'id':101,'chunk_index':1}
+        assert client.post('/api/v1/captures',headers=phone,json=first).status_code == 201
+        # A pre-existing assigned batch can still finish from its accepted producer.
+        with sqlite3.connect(tmp_path/'c4.sqlite3') as db:
+            db.execute('UPDATE records SET owner_id=?',(target,))
+            db.execute('UPDATE editor_dumps SET owner_id=?',(target,))
+            db.execute('INSERT INTO migrated_record_producers VALUES (?,?,?,?)',('capture','phone',100,producer))
+            db.execute('INSERT INTO migrated_capture_groups VALUES (?,?,?,?)',('phone',100,producer,target))
+        assert client.post('/api/v1/captures',headers=phone,json=first).status_code == 200
+        assert client.post('/api/v1/captures',headers=phone,json=second).status_code == 201
+        dump = client.get('/api/v1/editor/dumps',headers=browser).json()[0]
         assert dump['origin']['complete'] and dump['origin']['received_chunks'] == 2
-        assert client.get('/api/v1/editor/dumps', headers=other).json() == []
-        fresh = {**first, 'id': 200, 'upload_id': 200}
-        assert client.post('/api/v1/captures', headers=phone, json=fresh).status_code == 201
-        assert len(client.get('/api/v1/editor/dumps', headers=other).json()) == 1
-        assert client.delete('/api/v1/editor/dumps/' + dump['id'], headers=browser).status_code == 204
-        assert len(client.get('/api/v1/captures', headers=other).json()) == 1
-    with TestClient(create_app(tmp_path, 'test')) as client:
-        assert client.get('/health').status_code == 200
+        assert client.get('/api/v1/editor/dumps',headers=other).json() == []
+    with TestClient(create_app(tmp_path,'test')) as client:
+        browser={'Authorization':'Bearer '+client.post('/api/v1/access/login',headers=ADMIN,json={'account_id':target}).json()['token']}
+        assert len(client.get('/api/v1/editor/dumps',headers=browser).json()) == 1
+        assert client.post('/api/v1/captures',headers=phone,json=first).status_code == 200

@@ -1,4 +1,4 @@
-# C4 VTS Backend : instructions pour les interventions
+# CANorama (C4 VTS Backend) : instructions pour les interventions
 
 Ce dossier contient l’application locale Home Assistant OS (add-on), son interface Ingress et l’intégration personnalisée qui relaie les envois Android. Lire `README.md` et `DOCS.md` avant de modifier les contrats ou le déploiement ; vérifier le code si ces documents décrivent une ancienne version. Les demandes ultérieures de l’utilisateur priment sur ce fichier.
 
@@ -19,6 +19,16 @@ Ce dossier contient l’application locale Home Assistant OS (add-on), son inter
 
 ## Vérification
 
+### Apprentissage : préflights HTTP Home Assistant
+
+Home Assistant ajoute lui-même OPTIONS/CORS aux `HomeAssistantView` : ne pas
+déclarer de méthode `options()` dans une vue d'intégration, même si le relais
+aiohttp autonome sait traiter OPTIONS. Sinon, le doublon de route empêche le
+chargement du composant. Les tests de montage doivent utiliser le vrai routeur
+aiohttp avec ajout automatique du preflight, et un déploiement doit vérifier
+l'état **loaded** de l'entrée C4 : un GET MCP 405 peut exister après un setup
+partiel en échec et ne prouve pas à lui seul que le relais est opérationnel.
+
 Sous PowerShell, depuis ce dossier, avec Python 3.13 et `uv` :
 
 ```powershell
@@ -32,3 +42,26 @@ Lancer au minimum les tests ciblés sur les parties modifiées ; utiliser toute 
 `powershell -NoProfile -ExecutionPolicy Bypass -File ./package.ps1` produit dans `dist/` une archive contenant le dossier `c4_backend/`. Lors d’une nouvelle version, garder cohérents `config.yaml`, le nom de l’archive dans `package.ps1`, les notes de version et les instructions de déploiement. Vérifier le contenu de l’archive : ne jamais inclure les secrets, bases locales ou données de l’utilisateur.
 
 Sur HAOS, l’add-on est installé sous `/addons/c4_backend/`, puis reconstruit/redémarré depuis le magasin des applications. L’intégration est installée par l’add-on lorsque `install_integration` est activé ; une modification de ses fichiers peut nécessiter un redémarrage de Home Assistant pour charger les nouvelles routes. Suivre `DOCS.md`, préserver la configuration et les données, puis vérifier les routes et les accusés réellement déployés. Ne pas affirmer qu’un changement local est installé sur HA sans vérification sur l’instance.
+
+Un renommage conserve les slugs, domaines et routes existants. Si le titre du
+panneau Ingress reste en cache après la mise à jour, actualiser ce seul panneau
+via `ingress_panel` désactivé/réactivé en restaurant sa visibilité initiale, sans
+redémarrage HA global ; ne pas activer un panneau initialement masqué. Le titre
+de l'entrée existante se modifie par WebSocket `config_entries/update`, sans
+recréer l'entrée ni ses données.
+
+### Apprentissage : partage MCP et transfert code-server
+
+Un jeton MCP multi-appareils n'est jamais un contexte global : conserver un
+propriétaire unique par opération, avec une liste d'appareils autorisés distincte
+et une provenance explicite des preuves. Modifier la sélection par défaut ne doit
+pas élargir les connexions existantes ni leur famille de renouvellement.
+
+Une session HA peut être limitée à l'onglet : un nouvel onglet peut demander une
+connexion alors que l'onglet partagé reste authentifié ; réutiliser ce dernier
+sans toucher aux parcours d'authentification des autres tâches. Dans code-server,
+créer explicitement un nouveau terminal et vérifier son numéro avant toute saisie.
+Pour un long correctif texte, éviter une énorme commande zsh sur une ligne : un
+court récepteur Python lisant des blocs Base64 de moins de 4096 caractères jusqu'à
+un marqueur de fin évite le coût de coloration/édition du shell ; attendre son
+signal prêt et valider toutes les empreintes avant d'écrire, puis après transfert.

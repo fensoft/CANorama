@@ -16,26 +16,33 @@ async function run() {
   context.C4Session=class extends Base {constructor(...args){super(...args);session=this;}};
   vm.runInContext(fs.readFileSync(path.join(root,'editor.js'),'utf8'),context);
   const response = data => ({ok:true,status:200,json:async()=>data});
-  model.tokenInput='first'; const first=model.login();
-  assert.equal(pending[0].url,'api/v1/trips?limit=1');
+  model.currentAccount={id:'stale'};model.tokenInput='first'; const first=model.login();assert.equal(model.currentAccount,null);
+  assert.equal(pending[0].url,'api/v1/session');
   model.logout(); assert(pending[0].options.signal.aborted);
   model.tokenInput='second'; const second=model.login();
   // An old network error must not disconnect or unlock the newer login.
   pending[0].reject(new TypeError('network failed')); await first;
   assert.equal(session.token,'second'); assert.equal(model.busy,true);
-  pending[1].resolve(response([])); await new Promise(resolve=>setImmediate(resolve));
+  pending[1].resolve(response({account:{id:'b'.repeat(32),device_name:'Second'}})); await new Promise(resolve=>setImmediate(resolve));
   assert.equal(storage.get('c4_vts:api_token'),'second');
   assert.equal(pending.length,6);
   for(const request of pending.slice(2)) request.resolve(response(request.url.endsWith('editor/decoder') ? {bindings:[]} : []));
-  await second; assert.equal(model.connected,true); assert.equal(model.busy,false);
+  await second; assert.equal(model.connected,true); assert.equal(model.busy,false);assert.equal(session.account.id,'b'.repeat(32));assert.equal(model.currentAccount.id,'b'.repeat(32));assert.equal(storage.size,1);
   const generation=session.generation, stale=session.request('trips');
   model.logout(); pending.at(-1).resolve(response([{id:999}]));
   await assert.rejects(stale,{name:'AbortError'});
-  assert.equal(storage.size,0); assert.equal(model.connected,false); assert.equal(model.trips.length,0);
+  assert.equal(storage.size,0); assert.equal(model.connected,false); assert.equal(model.trips.length,0);assert.equal(session.account,null);assert.equal(model.currentAccount,null);
   assert(session.generation>generation);
   model.tokenInput='wrong'; const wrong=model.login();
   pending.at(-1).resolve({ok:false,status:401}); await wrong;
   assert.equal(storage.size,0); assert.equal(model.connected,false); assert.equal(model.busy,false);
+  model.tokenInput='invalid-context';const invalid=model.login();pending.at(-1).resolve(response({account:null}));await invalid;assert.equal(model.busy,false);assert.equal(session.account,null);assert.equal(session.token,'');assert.equal(model.currentAccount,null);
+  storage.set('c4_vts:api_token','remembered');
+  const restored=new Base();const restore=restored.login(restored.remembered());assert.equal(restored.account,null);assert.equal(pending.at(-1).url,'api/v1/session');
+  pending.at(-1).resolve(response({account:{id:'d'.repeat(32),device_name:'Restored'}}));await restore;assert.equal(restored.account.id,'d'.repeat(32));assert.equal(storage.size,1);restored.clear();assert.equal(restored.account,null);
+  const race=new Base();const oldLogin=race.login('old'),oldRequest=pending.at(-1);const newLogin=race.login('new'),newRequest=pending.at(-1);
+  newRequest.resolve(response({account:{id:'c'.repeat(32),device_name:'Current'}}));await newLogin;oldRequest.resolve(response({account:{id:'a'.repeat(32),device_name:'Stale'}}));await assert.rejects(oldLogin,{name:'AbortError'});assert.equal(race.account.id,'c'.repeat(32));assert.equal(storage.get('c4_vts:api_token'),'new');race.clear();
+  const html=fs.readFileSync(path.join(root,'index.html'),'utf8');assert.ok(html.includes('<title>CANorama</title>'));assert.equal((html.match(/:current-account="currentAccount"/g)||[]).length,2);
   console.log('Auth regression checks passed: persistence, stale login, logout abort, late response, 401.');
 }
 module.exports = run();

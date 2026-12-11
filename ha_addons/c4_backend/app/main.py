@@ -1,5 +1,7 @@
+import asyncio
 import hmac
 import json
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated
@@ -18,18 +20,25 @@ from .editor_store import EditorStore
 from .dbc_uploads import dbc_upload_router
 from .pairing import Pairing, ingress, pairing_router
 from .dashboard_backups import BASE_PATH, MAX_ENVELOPE, backup_path, dashboard_backup_router
-from .ownership import account_scope
+from .ownership import account_scope, mcp_grant_scope
+from .data_cleanup import purge_unowned_data
 from .favorite_addresses import FAVORITE_PATH, FAVORITE_SYNC_PATH, MAX_FAVORITE_OPERATION, favorite_address_router
+from .mcp_api import MCP_PATH, MAX_MCP_BODY, McpAccess, mcp_router, validate_mcp_options
+from .mcp_admin import mcp_admin_router
+from .mcp_oauth_api import OAUTH_PATHS, oauth_router
+from .mcp_research import mcp_research_router
 
 
 MAX_BODY = 2 * 1024 * 1024
+MCP_RECEIVE_TIMEOUT = 10
 
 
 class ApiBoundary:
     """Authenticate before parsing and bound even requests without Content-Length."""
-    def __init__(self, app, token, pairing):
+    def __init__(self, app, token, pairing, mcp_access):
         self.app, self.token = app, ("Bearer " + token).encode("utf-8")
         self.pairing = pairing
+        self.mcp_access = mcp_access
 
     def dashboard_device(self, principal):
         # Resolve browser identity from the accepted account, never the request.
@@ -55,12 +64,18 @@ class ApiBoundary:
             return await self.app(scope, receive, secured_send)
         credentials = [v for k, v in headers if k.lower() == b"authorization"]
         credential = credentials[0] if len(credentials) == 1 else b""
+        mcp = scope['path'] == MCP_PATH
+        oauth_public = scope['path'] in OAUTH_PATHS
+        mcp_admin = scope['path'] == '/api/v1/mcp-admin' or scope['path'].startswith('/api/v1/mcp-admin/')
+        mcp_owner = None
+        if mcp and not self.mcp_access.enabled:
+            return await JSONResponse({'detail': 'MCP disabled'}, 404)(scope, receive, secured_send)
         token = credential[7:].decode("utf-8", errors="replace") if credential.startswith(b"Bearer ") else ""
         admin = hmac.compare_digest(credential, self.token)
-        access = scope["path"] == "/api/v1/access" or scope["path"].startswith("/api/v1/access/")
+        access = mcp_admin or scope["path"] == "/api/v1/access" or scope["path"].startswith("/api/v1/access/")
         candidate = scope["method"] == "POST" and scope["path"] in ("/api/v1/pairing/requests", "/api/v1/pairing/status")
         principal = None
-        if not (admin or access or candidate) and token:
+        if not (mcp or oauth_public or admin or access or candidate) and token:
             # SQLite and the store lock must not block the ASGI event loop.
             principal = await run_in_threadpool(self.pairing.principal, token)
         upload = scope["method"] == "POST" and scope["path"] in ("/api/v1/trips", "/api/v1/captures", "/api/v1/dbcs")
@@ -70,20 +85,46 @@ class ApiBoundary:
         favorite_sync = scope['method'] == 'POST' and scope['path'] == FAVORITE_SYNC_PATH
         allowed = ((admin or ingress(scope)) if access else
                    admin or (bool(token) and candidate) or bool(principal and (principal[0] == "browser" or upload or dashboard or favorite_read or favorite_sync)))
+        shared = (scope['path'] == '/api/v1/editor/dbcs' or scope['path'].startswith('/api/v1/editor/dbcs/')
+                  or scope['path'] == '/api/v1/editor/decoder')
+        # A global service credential is not a user account. Management and shared
+        # DBCs remain available; private data always requires an accepted account.
+        if not (mcp or oauth_public or access or candidate or shared) and principal is None:
+            allowed = False
+        if mcp:
+            mcp_principal = await run_in_threadpool(self.mcp_access.principal, credential)
+            mcp_owner = mcp_principal['owner'] if mcp_principal is not None else None
+            allowed = mcp_principal is not None
+            if allowed:
+                scope['c4_mcp_scopes'] = mcp_principal['scopes']
+        elif oauth_public:
+            allowed = True  # Explicit OAuth routes validate grants, PKCE and consent themselves.
+        elif token and await run_in_threadpool(self.mcp_access.manager.recognized, token):
+            allowed = False  # Includes candidate pairing requests, not only data APIs.
         if len(credentials) > 1 or not allowed:
+            challenge = await run_in_threadpool(self.mcp_access.manager.challenge) if mcp else 'Bearer'
             return await JSONResponse({"detail": "Invalid bearer token"}, 401,
-                                      headers={"WWW-Authenticate": "Bearer"})(scope, receive, secured_send)
+                                      headers={"WWW-Authenticate": challenge})(scope, receive, secured_send)
+        if mcp_admin and scope['method'] != 'GET' and dict(headers).get(b'x-c4-mcp-management') != b'1':
+            return await JSONResponse({'detail': 'Utiliser le panneau Assistant IA de Home Assistant'}, 403)(scope, receive, secured_send)
         chunks, size = [], 0
-        maximum = (MAX_FAVORITE_OPERATION if favorite_sync else MAX_ENVELOPE if dashboard else 8192 if candidate or access else
+        large_admin = scope['path'] in ('/api/v1/mcp-admin/backups/import', '/api/v1/mcp-admin/preview')
+        maximum = (MAX_ENVELOPE if large_admin else 16384 if oauth_public else MAX_MCP_BODY if mcp else MAX_FAVORITE_OPERATION if favorite_sync else MAX_ENVELOPE if dashboard else 8192 if candidate or access else
                    16 * 1024 * 1024 if scope['path'] == '/api/v1/editor/dumps/import' else MAX_BODY)
+        bounded_network = mcp or oauth_public or mcp_admin
+        deadline = asyncio.get_running_loop().time() + MCP_RECEIVE_TIMEOUT if bounded_network else None
         while True:
-            message = await receive()
+            try:
+                message = (await asyncio.wait_for(receive(), max(0, deadline - asyncio.get_running_loop().time()))
+                           if bounded_network else await receive())
+            except TimeoutError:
+                return await JSONResponse({'detail': 'MCP request timeout'}, 408)(scope, receive, secured_send)
             if message["type"] == "http.disconnect":
                 return
             chunk = message.get("body", b"")
             size += len(chunk)
             if size > maximum:
-                return await JSONResponse({"detail": f"Request exceeds {maximum // 1048576} MiB"}, 413)(scope, receive, secured_send)
+                return await JSONResponse({"detail": f"Request exceeds {maximum} bytes"}, 413)(scope, receive, secured_send)
             chunks.append(chunk)
             if not message.get("more_body", False):
                 break
@@ -114,16 +155,25 @@ class ApiBoundary:
                 return {"type": "http.request", "body": b"".join(chunks), "more_body": False}
             return await receive()
 
-        with account_scope(principal[2] if principal else ''):
+        with account_scope(mcp_owner if mcp else principal[2] if principal else None), mcp_grant_scope(
+                mcp_principal.get('account_ids', [mcp_owner]) if mcp else ()):
             await self.app(scope, replay, secured_send)
 
 
-def create_app(data_dir, api_token, publisher=None):
+def create_app(data_dir, api_token, publisher=None, *, mcp_token='', mcp_account_id=''):
     if not isinstance(api_token, str) or api_token != api_token.strip() or (api_token != "test" and len(api_token) < 32):
         raise ValueError("Configure a private API token of at least 32 characters, or 'test' for trials")
     store = Store(data_dir)
-    editor = EditorStore(store)
     pairing = Pairing(store)
+    purge_unowned_data(store)
+    editor = EditorStore(store)
+    validate_mcp_options(mcp_token, mcp_account_id, api_token)
+    if mcp_token:
+        with store.connection() as db:
+            if not db.execute('SELECT 1 FROM paired_accounts WHERE id=?', (mcp_account_id,)).fetchone():
+                logging.getLogger(__name__).warning('Configured MCP account no longer exists; bootstrap access disabled')
+                mcp_token, mcp_account_id = '', ''
+    mcp_access = McpAccess(mcp_token, mcp_account_id, api_token, pairing)
 
     @asynccontextmanager
     async def lifespan(app):
@@ -135,11 +185,15 @@ def create_app(data_dir, api_token, publisher=None):
             if publisher:
                 publisher.stop()
 
-    app = FastAPI(title="C4 VTS backend", version="0.8.1", lifespan=lifespan,
+    app = FastAPI(title="CANorama", version="0.11.8", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
-    app.add_middleware(ApiBoundary, token=api_token, pairing=pairing)
+    app.add_middleware(ApiBoundary, token=api_token, pairing=pairing, mcp_access=mcp_access)
+    app.include_router(mcp_router(editor, mcp_access.manager))
     app.include_router(pairing_router(pairing))
     app.include_router(dashboard_backup_router(store))
+    app.include_router(mcp_admin_router(mcp_access.manager, editor))
+    app.include_router(mcp_research_router(mcp_access.manager, editor))
+    app.include_router(oauth_router(mcp_access.manager))
     app.include_router(favorite_address_router(store))
     app.mount('/static', StaticFiles(directory=Path(__file__).parent / 'static'), name='static')
 
@@ -167,7 +221,7 @@ def create_app(data_dir, api_token, publisher=None):
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.8.1"}
+        return {"status": "ok", "version": "0.11.8"}
 
     @app.get("/")
     def index():

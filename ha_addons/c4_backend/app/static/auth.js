@@ -1,16 +1,20 @@
 (function (global) {
   'use strict';
   class C4Session {
-    constructor(onLogout) { this.token = ''; this.generation = 0; this.controllers = new Set(); this.onLogout = onLogout; }
+    constructor(onLogout) { this.token = ''; this.account = null; this.generation = 0; this.controllers = new Set(); this.onLogout = onLogout; }
     remembered() { try { return localStorage.getItem('c4_vts:api_token') || ''; } catch (_) { return ''; } }
     async login(token) {
-      this.clear(false, '', true); this.token = token; const generation = this.generation;
-      await this.request('trips?limit=1'); this.assert(generation);
-      try { localStorage.setItem('c4_vts:api_token', token); } catch (_) { /* Session remains usable without storage. */ }
+      this.clear(false); this.token = token; const generation = this.generation;
+      try {
+        const context = await this.request('session'); this.assert(generation);
+        if (!context?.account || typeof context.account.id !== 'string' || !context.account.id) throw Error('Compte de session non confirmé. Reconnectez-vous.');
+        this.account = {id:context.account.id, device_name:typeof context.account.device_name === 'string' ? context.account.device_name : 'Compte courant'};
+        try { localStorage.setItem('c4_vts:api_token', token); } catch (_) { /* Session remains usable without storage. */ }
+      } catch (error) { if (generation === this.generation) { this.token = ''; this.account = null; try { localStorage.removeItem('c4_vts:api_token'); } catch (_) {} } throw error; }
     }
     assert(generation) { if (generation !== this.generation) throw new DOMException('Session terminée', 'AbortError'); }
     clear(notify = true, reason = '', preserveStorage = false) {
-      this.generation++; this.token = '';
+      this.generation++; this.token = ''; this.account = null;
       for (const controller of this.controllers) controller.abort(); this.controllers.clear();
       if (!preserveStorage) try { localStorage.removeItem('c4_vts:api_token'); } catch (_) { /* Storage may be disabled. */ }
       if (notify && this.onLogout) this.onLogout(reason);
@@ -25,7 +29,8 @@
         if (!response.ok) {
           let detail; try { detail = (await response.json()).detail; } catch (_) { /* Non-JSON proxy error. */ }
           this.assert(generation);
-          throw Error(response.status === 409 ? (conflictMessage || 'Conflit de révision : votre brouillon est conservé. Exportez-le ou ouvrez la base enregistrée avant de réessayer.') : typeof detail === 'string' ? detail : 'Erreur ' + response.status + (detail ? ' : ' + JSON.stringify(detail) : ' du backend'));
+          const error = Error(response.status === 409 ? (conflictMessage || 'Conflit de révision : votre brouillon est conservé. Exportez-le ou ouvrez la base enregistrée avant de réessayer.') : typeof detail === 'string' ? detail : 'Erreur ' + response.status + (detail ? ' : ' + JSON.stringify(detail) : ' du backend'));
+          error.status = response.status; throw error;
         }
         const result = response.status === 204 ? null : raw ? await response.blob() : await response.json();
         this.assert(generation); return result;

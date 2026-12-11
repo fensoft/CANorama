@@ -141,11 +141,13 @@ def test_broker_unavailable_does_not_prevent_ingestion(tmp_path):
     from app.main import create_app
     from app.mqtt import MqttWorker
     from fastapi.testclient import TestClient
-    from test_api import AUTH, TOKEN
+    from test_api import TOKEN
+    from paired_client import paired_session
     # Bind without listening, so no unrelated local broker can answer.
     with socket.socket() as reserved:
         reserved.bind(("127.0.0.1", 0))
         worker = MqttWorker("127.0.0.1", reserved.getsockname()[1], interval=0.1)
         with TestClient(create_app(tmp_path, TOKEN, worker)) as client:
-            assert client.post("/api/v1/trips", json=TRIP, headers=AUTH).status_code == 201
-            assert len(client.get("/api/v1/trips", headers=AUTH).json()) == 1
+            paired_session(client, "radio-123", TOKEN)
+            assert client.post("/api/v1/trips", json=TRIP, headers=client.device_headers).status_code == 201
+            assert len(client.get("/api/v1/trips", headers=client.browser_headers).json()) == 1

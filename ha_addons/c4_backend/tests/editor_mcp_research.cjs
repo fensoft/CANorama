@@ -1,0 +1,88 @@
+/* Proposal consent and evidence reports: isolated logic, no network. */
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+async function run(){
+  const context=vm.createContext({console});
+  vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static/mcp-research.js'),'utf8'),context);
+  const definition=context.C4McpResearchPanel;
+  let copied='';context.navigator={clipboard:{writeText:async text=>{copied=text;}}};
+  const copyModel={...definition.data(),...definition.methods};
+  await copyModel.copyPrompt();
+  assert.ok(copied.includes('OBJECTIF')&&copied.includes('submit_proposal')&&copied.includes('validate_dashboard'));
+  assert.equal(copyModel.promptCopyFailed,false);
+  context.navigator.clipboard.writeText=async()=>{throw Error('Permission denied');};
+  await copyModel.copyPrompt();assert.equal(copyModel.promptCopyFailed,true);
+  assert.ok(copyModel.promptCopyNotice.includes('manuellement'));
+  function model(request){const m={...definition.data(),request,accounts:[{id:'a',device_name:'Fixture A'},{id:'b',device_name:'Fixture B'}],projects:[{id:'dbc',revision:3,bus:'LS.CONF',title:'Fixture DBC'}],currentAccount:'a'};
+    for(const[k,v]of Object.entries(definition.methods))m[k]=v.bind(m);
+    for(const[k,v]of Object.entries(definition.computed||{}))Object.defineProperty(m,k,{get:()=>v.call(m)});
+    return m;}
+  const proposal={id:'p',title:'Proposal <script>',kind:'dashboard',status:'pending',rationale:'Fixture',base:{project_id:'dbc',revision:3},evidence:[{dump_id:'d',indices:[1,2]}],payload:{document:{widgets:[]}},comparison:{items:[{before:null,after:{widgets:[]}}],total:1}};
+  const calls=[];
+  const request=async(p,o)=>{calls.push([p,o]);
+    if(p.endsWith('/decision'))return {id:'p',status:'accepted',artifact:{kind:'dashboard_backup',id:'backup-copy'}};
+    if(p.includes('/proposals/p'))return proposal;
+    if(p.includes('/proposals?'))return {items:[proposal],total:1,next_offset:null};
+    if(p.endsWith('/dumps'))return {items:[{id:'d',filename:'Fixture.log',channels:['LS.CONF'],source:'synthetic',frame_count:3}]};
+    if(p.endsWith('/coverage'))return {summary:{observed_messages:2},items:[{frame_id:1,observed_count:2}],total:3,next_offset:2,warnings:['Hypothesis']};
+    throw Error('Unexpected request '+p);
+  };
+  const m=model(request);m.currentAccount='a';await m.changeAccount();assert.equal(m.proposals.length,1);assert.equal(m.dumps.length,1);
+  const defaultAccountCalls=[];const currentDefault=model(async(p)=>{defaultAccountCalls.push(p);return p.endsWith('/dumps')?{items:[],total:0,next_offset:null}:{items:[],total:0,next_offset:null};});
+  currentDefault.currentAccount={id:'b',device_name:'Session account'};definition.mounted.call(currentDefault);for(let i=0;i<12;i++)await Promise.resolve();assert.equal(currentDefault.accountId,'b');assert.ok(defaultAccountCalls.every(p=>p.includes('/accounts/b/')));
+  currentDefault.selectedDumpIds=['old-dump'];currentDefault.proposal=proposal;currentDefault.coverage={items:[{old:true}]};currentDefault.currentAccount={id:'a',device_name:'Switched'};definition.watch.currentAccount.call(currentDefault,currentDefault.currentAccount);for(let i=0;i<12;i++)await Promise.resolve();assert.equal(currentDefault.accountId,'a');assert.equal(currentDefault.selectedDumpIds.length,0);assert.equal(currentDefault.proposal,null);assert.equal(currentDefault.coverage,null);
+  const noDefault=model(request);noDefault.currentAccount=null;const beforeDefault=calls.length;definition.mounted.call(noDefault);assert.equal(noDefault.accountId,'');assert.equal(calls.length,beforeDefault);
+  assert.ok(calls.every(c=>c[0].includes('/accounts/a/')));assert.ok(calls.every(c=>c[1].headers['X-C4-MCP-Management']==='1'));
+  assert.equal(calls.some(c=>c[0].endsWith('/decision')),false);await m.openProposal('p');assert.equal(m.proposal.title,proposal.title);
+  assert.ok(m.format(m.proposal).includes('<script>'));assert.equal(calls.some(c=>c[0].endsWith('/decision')),false);
+  await m.decide('accept');assert.equal(JSON.parse(calls.find(c=>c[0].endsWith('/decision'))[1].body).decision,'accept');assert.equal(m.receipt.artifact.id,'backup-copy');
+  m.projectId='dbc';m.selectedDumpIds=['d'];await m.loadCoverage(0);assert.equal(m.coverage.summary.observed_messages,2);
+  const body=JSON.parse(calls.find(c=>c[0].endsWith('/coverage'))[1].body);assert.equal(body.channel,'LS.CONF');assert.equal(body.revision,3);assert.equal(body.dump_ids[0],'d');
+  await m.nextCoverage();assert.equal(JSON.parse(calls.at(-1)[1].body).offset,2);await m.previousCoverage();assert.equal(JSON.parse(calls.at(-1)[1].body).offset,0);
+  m.backupDraft='untouched';await m.reloadProposals();assert.equal(m.projectId,'dbc');assert.equal(m.selectedDumpIds[0],'d');
+  m.currentAccount='b';await m.changeAccount();assert.equal(m.selectedDumpIds.length,0);assert.equal(m.proposal,null);assert.ok(calls.some(c=>c[0].includes('/accounts/b/')));
+  const blocked=model(request);blocked.currentAccount='';const before=calls.length;await blocked.loadCoverage(0);assert.equal(calls.length,before);assert.ok(blocked.error);
+  let resolveDetail;const stale=model((p)=>p.includes('/proposals/p')?new Promise(r=>resolveDetail=r):Promise.resolve(p.endsWith('/dumps')?{items:[]}:{items:[],total:0,next_offset:null}));
+  stale.currentAccount='a';const pending=stale.openProposal('p');stale.currentAccount='b';await stale.changeAccount();resolveDetail(proposal);await pending;assert.equal(stale.proposal,null);
+  let resolveCoverage;const late=model(()=>new Promise(r=>resolveCoverage=r));late.currentAccount='a';late.projectId='dbc';late.selectedDumpIds=['d'];const report=late.loadCoverage(0);late.projectId='other';late.changeProject();resolveCoverage({items:[{wrong:true}],summary:{},total:1,next_offset:null});await report;assert.equal(late.coverage,null);
+  let resolveGone;const gone=model(()=>new Promise(r=>resolveGone=r));gone.currentAccount='a';const read=gone.openProposal('p');definition.beforeUnmount.call(gone);resolveGone(proposal);await read;assert.equal(gone.proposal,null);
+  const denied=model(async()=>{const e=Error('Forbidden');e.status=403;throw e;});denied.currentAccount='a';await denied.reloadProposals();assert.match(denied.error,/Home Assistant/);
+  for(const decision of ['accept','reject']){
+    let finishOld;
+    const consent=model(async(p)=>{
+      if(p.endsWith('/proposals/old'))return new Promise(r=>finishOld=r);
+      if(p.endsWith('/proposals/new'))return {...proposal,id:'new'};
+      if(p.endsWith('/decision'))return {id:'new',status:decision==='accept'?'accepted':'rejected',artifact:decision==='accept'?{id:'copy'}:null};
+      return {items:[],total:0,next_offset:null};
+    });
+    consent.currentAccount='a';const old=consent.openProposal('old');await consent.openProposal('new');await consent.decide(decision);
+    finishOld({...proposal,id:'old'});await old;assert.equal(consent.proposal.id,'new');assert.equal(consent.receipt.id,'new');assert.equal(consent.proposal.status,decision==='accept'?'accepted':'rejected');
+  }
+  let finishOldSection,finishNewSection;
+  const sectionModel=model((p,o)=>new Promise(resolve=>{if(JSON.parse(o.body).section==='messages')finishOldSection=resolve;else finishNewSection=resolve;}));
+  sectionModel.currentAccount='a';sectionModel.projectId='dbc';sectionModel.selectedDumpIds=['d'];
+  const oldSection=sectionModel.loadCoverage(50,[0]),newSection=sectionModel.changeSection('signals');
+  finishNewSection({items:[{section:'signals'}],summary:{},total:1,next_offset:null});await newSection;
+  finishOldSection({items:[{section:'messages'}],summary:{},total:100,next_offset:100});await oldSection;
+  assert.equal(sectionModel.coverage.items[0].section,'signals');assert.equal(sectionModel.coverageOffset,0);assert.equal(sectionModel.coverageHistory.length,0);
+  let snapshot='one';const snapshotModel=model(async()=>({items:[{snapshot}],summary:{},total:2,next_offset:1,snapshot_hash:snapshot}));
+  snapshotModel.currentAccount='a';snapshotModel.projectId='dbc';snapshotModel.selectedDumpIds=['d'];await snapshotModel.loadCoverage(0);snapshot='two';await snapshotModel.nextCoverage();
+  assert.equal(snapshotModel.coverage,null);assert.equal(snapshotModel.coverageOffset,0);assert.match(snapshotModel.error,/changé/);
+  const projectRefresh=model(request);projectRefresh.currentAccount='a';projectRefresh.projectId='dbc';projectRefresh.selectedDumpIds=['d'];await projectRefresh.loadCoverage(0);
+  projectRefresh.projects=[{id:'dbc',revision:4,bus:'LS.CONF',title:'New revision'}];definition.watch.selectedProjectIdentity.call(projectRefresh);assert.equal(projectRefresh.coverage,null);
+  const dumpCalls=[];
+  const paged=model(async(p)=>{dumpCalls.push(p);return p.includes('offset=2')?{items:[{id:'older',channels:['LS.CONF']}],total:3,next_offset:null}:{items:[{id:'d',channels:['LS.CONF']},{id:'second',channels:['LS.CONF']}],total:3,next_offset:2};});
+  paged.currentAccount='a';await paged.reloadDumps();paged.selectedDumpIds=['d'];await paged.loadMoreDumps();assert.equal(paged.dumps.length,3);assert.equal(paged.dumps[2].id,'older');assert.equal(paged.selectedDumpIds[0],'d');assert.equal(paged.dumpsNext,null);assert.ok(dumpCalls[1].includes('offset=2'));
+  paged.selectedDumpIds=['older'];await paged.reloadDumps();assert.equal(paged.dumps.length,2);assert.equal(paged.dumpsNext,2);assert.equal(paged.selectedDumpIds.length,0);
+  let finishAppend;
+  const staleAppend=model(async(p)=>p.includes('offset=2')?new Promise(r=>finishAppend=r):{items:[{id:'fresh',channels:[]}],total:3,next_offset:2});
+  staleAppend.currentAccount='a';await staleAppend.reloadDumps();const append=staleAppend.loadMoreDumps();await staleAppend.reloadDumps();finishAppend({items:[{id:'old',channels:[]}],total:3,next_offset:null});await append;assert.equal(staleAppend.dumps.length,1);assert.equal(staleAppend.dumps[0].id,'fresh');
+  let finishAccountAppend;
+  const accountAppend=model(async(p)=>p.includes('offset=2')?new Promise(r=>finishAccountAppend=r):p.includes('proposals?')?{items:[],total:0,next_offset:null}:{items:[{id:p.includes('/b/')?'b':'a',channels:[]}],total:3,next_offset:2});
+  accountAppend.currentAccount='a';await accountAppend.reloadDumps();const oldAppend=accountAppend.loadMoreDumps();accountAppend.currentAccount='b';await accountAppend.changeAccount();finishAccountAppend({items:[{id:'stale-a',channels:[]}],total:3,next_offset:null});await oldAppend;assert.equal(accountAppend.dumps.length,1);assert.equal(accountAppend.dumps[0].id,'b');
+  const missingReceipt=model(async()=>({}));missingReceipt.currentAccount='a';missingReceipt.proposal=proposal;await missingReceipt.decide('accept');assert.equal(missingReceipt.receipt,null);assert.ok(missingReceipt.error);
+  assert.equal(m.format(undefined),'Non disponible');assert.equal(m.format(0),'0');
+  const vue=vm.createContext({console,document:{createElement:()=>({})}});vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static/vendor/vue.global.prod.js'),'utf8'),vue);
+  assert.equal(typeof vue.Vue.compile(definition.template,{decodeEntities:value=>value}),'function');assert.ok(!definition.template.includes('v-html'));
+  console.log('PASS research panel scoped proposals/consent/coverage/paging/stale-response/template checks');
+}
+run().catch(e=>{console.error(e);process.exitCode=1;});

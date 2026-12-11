@@ -74,7 +74,7 @@ def test_sync_owner_device_isolation_and_no_other_permissions(tmp_path):
         assert c.post(SYNC, headers=other_phone, json=other_add).status_code == 200
         assert len(c.get(PATH, headers=other_browser).json()['items']) == 1
         assert len(c.get(PATH, headers=browser).json()['items']) == 1
-        assert c.get(PATH, headers=ADMIN).json()['items'] == []
+        assert c.get(PATH, headers=ADMIN).status_code == 401
         assert c.post(PATH, headers=phone, json=ROW).status_code == 401
         assert c.put(PATH+'/'+add['id'], headers=phone, json=ROW).status_code == 401
         assert c.delete(PATH+'/'+add['id'], headers=phone).status_code == 401
@@ -142,9 +142,10 @@ def test_receipts_preserve_original_payload_and_are_device_scoped(tmp_path):
         assert c.post(SYNC, headers=phone, json=sent).status_code == 200
         assert c.post(SYNC, headers=phone, json={**sent,'value':{**ROW,'name':'Garage Paris'}}).status_code == 409
         remove = operation('remove')
-        assert c.post(SYNC, headers=ADMIN, json=remove).status_code == 200
-        assert c.post(SYNC, headers=ADMIN, json={**remove, 'device_id':'phone-b','id':str(uuid.uuid4())}).status_code == 200
-        assert c.post(SYNC, headers=ADMIN, json={**remove, 'id':str(uuid.uuid4())}).status_code == 409
+        assert c.post(SYNC, headers=phone, json=remove).status_code == 200
+        _, other_phone, _ = account(c, 'phone-b')
+        assert c.post(SYNC, headers=other_phone, json={**remove, 'device_id':'phone-b','id':str(uuid.uuid4())}).status_code == 200
+        assert c.post(SYNC, headers=phone, json={**remove, 'id':str(uuid.uuid4())}).status_code == 409
 
 
 def test_sync_account_limit_uses_same_browser_transaction_rules(tmp_path):

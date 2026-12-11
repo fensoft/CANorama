@@ -1,3 +1,121 @@
+# 0.11.8
+
+- Une connexion MCP peut accéder à plusieurs appareils explicitement autorisés.
+- Ajout de list_accounts et de la sélection account_id sur les outils privés,
+  sans fusion des données ni élargissement automatique des connexions existantes.
+- Modification des appareils d’une connexion existante, y compris sa famille de
+  renouvellement OAuth ; les accès révoqués restent révoqués.
+- Un brouillon garde un destinataire unique et peut citer les preuves d’autres
+  appareils autorisés avec leur provenance explicite.
+- Prompt recentré sur les changements de dashboards justifiés par les données
+  reçues, sans reconstruction ou correction de DBC.
+
+# 0.11.7
+
+- Prompt complet ajouté à Propositions IA avec copie automatique et repli manuel.
+- Dépôt de brouillons inclus pour toutes les connexions authentifiées, existantes
+  ou nouvelles ; suppression de la case et de la permission de dépôt séparées.
+- Compatibilité conservée avec les anciens scopes OAuth. Authentification,
+  isolation des comptes et validation humaine des propositions inchangées.
+
+# 0.11.6
+
+- Propositions IA utilise uniquement le compte courant, sans sélecteur.
+- Suppression du mode de compte historique non attribué et de ses accès MCP.
+- Nettoyage ciblé des anciennes données sans propriétaire et de leurs copies
+  SQLite de migration, en conservant toutes les données attribuées et les DBC.
+- Suppression des anciennes routes de réattribution globale. Les sessions
+  appairées restent nécessaires pour consulter ou envoyer des données privées.
+
+# 0.11.5
+
+- Connexion OAuth mise en avant dans un onglet ouvert par défaut.
+- Réseau, clés manuelles et outils techniques regroupés dans Avancé.
+- Le retour à OAuth efface de l’interface toute clé nouvellement affichée.
+
+# 0.11.4
+
+- L'éditeur retrouve automatiquement la dernière DBC ouverte, par compte et
+  navigateur, et recharge sa révision serveur courante sans remplacer un brouillon.
+  Les réponses obsolètes, comptes changés et sélections manuelles restent prioritaires.
+- Première étape MCP simplifiée ; adresse HA masquée dans des réglages réseau
+  avancés fermés par défaut, reprise automatique des réglages HA conservée.
+- Parcours OAuth mis en avant ; étapes Windows explicites après création d'une
+  clé personnelle, commandes sans secret intégré et configuration par variable.
+
+# 0.11.3
+
+- Les rafraîchissements périodiques de l'onglet Assistant IA ne désactivent plus
+  brièvement les contrôles. Les actions explicites et leur actualisation finale
+  conservent leur verrou contre les doubles clics.
+- Rafraîchissements automatiques coalescés et réponses obsolètes ignorées lorsqu'une
+  action utilisateur a commencé, sans effacer les modifications de formulaire.
+
+# 0.11.2
+
+- Application et panneau renommés CANorama, identifiants techniques/routes/données
+  conservés pour ne pas créer une nouvelle installation.
+- Le partage et les propositions IA prennent par défaut le compte de la session
+  authentifiée, sans déduire le compte depuis la liste ni persister un ancien choix.
+- Adresse externe préremplie depuis le réglage `external_url` courant de HA,
+  sans prendre le Host ou l'origine de navigation comme source de confiance.
+- Aucun accès IA activé ni aucune autorisation existante réattribuée automatiquement.
+
+# 0.11.1
+
+- Correction du chargement réel dans Home Assistant : laisser HA enregistrer
+  automatiquement OPTIONS/CORS pour les vues OAuth, sans doubler leur route.
+- Test de démarrage des vues avec le vrai routeur aiohttp et ajout automatique
+  des preflights pour reproduire et prévenir ce conflit.
+- Même stockage et mêmes droits que 0.11.0 ; redémarrer HA après la mise à jour.
+
+# 0.11.0
+
+- Propositions IA persistantes privées au compte, preuves vérifiées, référence
+  DBC figée, validation/aperçu et comparaison avant/après bornée.
+- Dépôt MCP idempotent avec UUID ; consultation du statut et du reçu de décision.
+- Acceptation/refus explicites depuis HA seulement : nouvelle sauvegarde de
+  dashboard ou copie DBC, sans modifier la base de départ ni le dashboard Android.
+  Création de la copie et reçu de décision dans une même transaction.
+- Droit optionnel `canorama.proposals`, séparé de la lecture seule. Les anciennes
+  clés/consentements restent en lecture seule ; pas d'élévation par refresh OAuth.
+- Rapport de couverture DBC complet sur captures sélectionnées : messages/signaux,
+  inconnus, DLC incompatibles, candidats, multiplexage inactif et erreurs distincts.
+  Listes paginées, preuves bornées et empreintes de snapshots pour détecter les
+  changements pendant la consultation.
+- Relais MCP 0.11.0 : conserve le challenge OAuth de scope sur HTTP 403 ; redémarrer
+  HA après mise à jour pour charger ce relais.
+
+# 0.10.0
+
+- Statistiques et séries temporelles par signal décodé ou octet/bit brut,
+  comparaisons avant/après marqueur, corrélations temporelles sans croisement de
+  sessions et hypothèses étayées de compteurs, valeurs figées et valeurs atypiques.
+- Consultation complète des backups locaux de l'add-on par compte, pagination
+  exacte et checksum ; import explicite des exports JSON Android depuis Ingress.
+- Validation renforcée d'après les contrats Android (recettes, dépendances,
+  panneaux, types/rendus, bornes, conditions) et aperçu SVG représentatif borné.
+- Onglet Assistant IA : réglages, choix du compte, clés affichées une fois,
+  révocation, approbation des clients OAuth et test HTTPS public réel.
+- OAuth code + PKCE S256, découverte, DCR, consentement HA explicite, scope et
+  audience lecture seule, expiration et refresh rotatif avec détection du rejeu.
+- Clés et autorisations persistantes, empreintes des secrets seulement. Aucun
+  accès MCP en écriture ou émission CAN ; jeton manuel V1 conservé.
+- Redémarrer HA après mise à jour pour les relais OAuth de l'intégration 0.10.0.
+
+# 0.9.0
+
+- MCP Streamable HTTP stateless, réponses JSON, pour clients natifs acceptant un
+  Bearer dédié (Codex notamment). Aucun abonnement ou fournisseur d'IA imposé.
+- Consultation complète et paginée des DBC, révisions et empreintes exactes ;
+  accès isolé aux dumps consentis du compte choisi, marqueurs et annotations.
+- Décodage avec DBC/révision explicites, filtres temporels et CAN, statistiques
+  de périodes/DLC/bits variables et comparaison des signatures entre captures.
+- Catalogue exporté des sources Android et validation non persistante des
+  propositions de dashboards ; les hypothèses restent à vérifier sur véhicule.
+- Jeton distinct, désactivé par défaut, sans écriture ni émission CAN. Relais
+  HTTPS `/api/c4_vts/mcp` borné. Redémarrer HA pour charger l'intégration 0.9.0.
+
 # 0.8.1
 
 - Adresses favorites modifiables depuis Android et HA : ajout, modification,

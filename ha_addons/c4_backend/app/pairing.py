@@ -1,5 +1,6 @@
 """Volatile pairing inbox and durable device authorizations. Never store raw tokens."""
 import hashlib
+import json
 import re
 import secrets
 import threading
@@ -10,7 +11,7 @@ from datetime import datetime, timezone
 
 from fastapi import APIRouter, HTTPException, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
-from .ownership import Ownership
+from .ownership import owner_id
 
 
 def digest(token):
@@ -39,18 +40,6 @@ class AccountSelection(BaseModel):
     account_id: str = Field(min_length=1, max_length=128)
 
 
-class MigrationTotals(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    trips: int = Field(ge=0, strict=True)
-    captures: int = Field(ge=0, strict=True)
-    dumps: int = Field(ge=0, strict=True)
-
-
-class Migration(AccountSelection):
-    operation_id: str = Field(pattern=r'^[a-f0-9]{32}$')
-    expected_totals: MigrationTotals
-
-
 class Pairing:
     def __init__(self, store):
         self.store = store
@@ -58,7 +47,6 @@ class Pairing:
         self.requests = OrderedDict()
         self.sessions = OrderedDict()
         self.recent_submissions = deque()
-        self.ownership = Ownership(store)
         with store.connection() as db:
             db.execute("""CREATE TABLE IF NOT EXISTS paired_accounts (
                 id TEXT PRIMARY KEY, device_id TEXT UNIQUE NOT NULL,
@@ -182,6 +170,19 @@ class Pairing:
 def pairing_router(pairing):
     router = APIRouter(prefix="/api/v1")
 
+    @router.get('/session')
+    def session_context():
+        # ApiBoundary selects the authenticated browser's scope. Never accept a
+        # caller account/device ID or expose the pairing inventory here.
+        identity = owner_id.get()
+        if not identity:
+            raise HTTPException(401, 'Session account unavailable')
+        with pairing.store.connection() as db:
+            row = db.execute('SELECT metadata FROM paired_accounts WHERE id=?', (identity,)).fetchone()
+        if row is None:
+            raise HTTPException(401, 'Session account unavailable')
+        return {'account': {'id': identity, 'device_name': json.loads(row['metadata'])['device_name']}}
+
     def candidate(request):
         value = request.headers.get("authorization", "")[7:]
         if not re.fullmatch(r"[A-Za-z0-9_-]{32,256}", value):
@@ -201,14 +202,6 @@ def pairing_router(pairing):
     @router.get("/access")
     def listing():
         return pairing.listing()
-
-    @router.get('/access/ownership')
-    def inventory():
-        return pairing.ownership.inventory()
-
-    @router.post('/access/migrate')
-    def migrate(request: Migration):
-        return pairing.ownership.migrate(request.account_id, request.operation_id, request.expected_totals.model_dump())
 
     @router.post("/access/requests/{request_id}/accept")
     def accept(request_id: str):

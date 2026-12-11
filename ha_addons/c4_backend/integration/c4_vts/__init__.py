@@ -4,6 +4,8 @@ from homeassistant.components.http import HomeAssistantView
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from .bridge import MAX_BODY, MAX_BACKUP_BODY, MAX_FAVORITE_OPERATION, DashboardBackupBridge, FavoriteAddressesBridge, TripBridge
+from .mcp_bridge import MAX_MCP_BODY, McpBridge
+from .oauth_bridge import MAX_OAUTH_BODY, ROUTES as OAUTH_ROUTES, OAuthBridge
 
 DOMAIN = "c4_vts"
 
@@ -18,6 +20,9 @@ async def async_setup(hass, config):
     hass.http.register_view(C4DashboardBackupView(hass))
     hass.http.register_view(C4FavoriteAddressesView(hass))
     hass.http.register_view(C4FavoriteAddressesSyncView(hass))
+    hass.http.register_view(C4McpView(hass))
+    for path in OAUTH_ROUTES:
+        hass.http.register_view(C4OAuthView(hass, path))
     return True
 
 
@@ -27,6 +32,8 @@ async def async_setup_entry(hass, entry):
     hass.data[DOMAIN]["dbc_bridge"] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "dbcs")
     hass.data[DOMAIN]["dashboard_backup_bridge"] = DashboardBackupBridge(async_get_clientsession(hass), entry.data["backend_url"])
     hass.data[DOMAIN]["favorite_addresses_bridge"] = FavoriteAddressesBridge(async_get_clientsession(hass), entry.data["backend_url"])
+    hass.data[DOMAIN]['mcp_bridge'] = McpBridge(async_get_clientsession(hass), entry.data['backend_url'])
+    hass.data[DOMAIN]['oauth_bridge'] = OAuthBridge(async_get_clientsession(hass), entry.data['backend_url'])
     for collection in ("requests", "status"):
         hass.data[DOMAIN]["pairing_" + collection] = TripBridge(async_get_clientsession(hass), entry.data["backend_url"], "pairing/" + collection)
     entry.async_on_unload(entry.add_update_listener(_reload))
@@ -45,6 +52,8 @@ async def async_unload_entry(hass, entry):
     hass.data[DOMAIN]["pairing_status"] = None
     hass.data[DOMAIN]["dashboard_backup_bridge"] = None
     hass.data[DOMAIN]["favorite_addresses_bridge"] = None
+    hass.data[DOMAIN]['mcp_bridge'] = None
+    hass.data[DOMAIN]['oauth_bridge'] = None
     return True
 
 
@@ -156,3 +165,52 @@ class C4FavoriteAddressesSyncView(HomeAssistantView):
             return web.json_response({'detail': 'C4 integration unavailable'}, status=503,
                                      headers={'Cache-Control': 'no-store'})
         return await bridge.handle_sync(request)
+
+
+class C4McpView(HomeAssistantView):
+    url = '/api/c4_vts/mcp'
+    name = 'api:c4_vts:mcp'
+    # Dedicated MCP bearer authentication is performed by the backend, not HA cookies.
+    requires_auth = False
+    max_body_size = MAX_MCP_BODY
+
+    def __init__(self, hass):
+        self.hass = hass
+
+    async def post(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get('mcp_bridge')
+        if bridge is None:
+            return web.json_response({'detail': 'C4 integration unavailable'}, status=503,
+                                     headers={'Cache-Control': 'no-store'})
+        return await bridge.handle(request)
+
+    async def get(self, request):
+        return McpBridge.error('SSE is not available; use POST', 405)
+
+    async def delete(self, request):
+        return McpBridge.error('Stateless MCP has no sessions to delete', 405)
+
+
+class C4OAuthView(HomeAssistantView):
+    """Only the seven fixed discovery/protocol URLs, never management APIs."""
+    requires_auth = False
+    max_body_size = MAX_OAUTH_BODY
+
+    def __init__(self, hass, path):
+        self.hass = hass
+        self.url = path
+        self.name = 'api:c4_vts:oauth:' + OAUTH_ROUTES[path][1]
+
+    async def _handle(self, request):
+        bridge = self.hass.data.get(DOMAIN, {}).get('oauth_bridge')
+        if bridge is None:
+            return OAuthBridge.error('C4 integration unavailable', 503, self.url)
+        return await bridge.handle(request)
+
+    async def get(self, request):
+        return await self._handle(request)
+
+    async def post(self, request):
+        return await self._handle(request)
+    # Home Assistant registers OPTIONS/CORS itself for each view. Defining it
+    # here duplicates its preflight route and aborts integration setup.

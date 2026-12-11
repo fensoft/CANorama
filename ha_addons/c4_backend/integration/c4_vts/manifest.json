@@ -1,7 +1,7 @@
 {
   "domain": "c4_vts",
-  "name": "C4 VTS Backend",
-  "version": "0.8.1",
+  "name": "CANorama",
+  "version": "0.11.8",
   "config_flow": true,
   "dependencies": ["http"],
   "after_dependencies": ["hassio"],

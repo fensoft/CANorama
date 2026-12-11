@@ -1,8 +1,8 @@
 import pytest
 from fastapi.testclient import TestClient
+from paired_client import paired_session
 from test_dbc_service import DBC
 
-AUTH = {'Authorization': 'Bearer test'}
 PREFIX = '/api/v1/editor/'
 
 
@@ -10,7 +10,8 @@ PREFIX = '/api/v1/editor/'
 def client(tmp_path):
     from app.main import create_app
     with TestClient(create_app(tmp_path, 'test')) as client:
-        client.headers.update(AUTH)
+        paired_session(client, 'android-save')
+        client.headers.update(client.browser_headers)
         yield client
 
 
@@ -71,12 +72,12 @@ def test_editor_auth_consent_and_validation(client):
 
 
 def test_synchronized_capture_opens_as_dump_with_consent(client):
-    capture = {'device_id': 'android', 'id': 42, 'started': 1000, 'ended': 2000,
+    capture = {'device_id': 'android-save', 'id': 42, 'started': 1000, 'ended': 2000,
                'raw_consent': True, 'frames': [], 'source': 'simulation',
                'raw_entries': [{'time': 1000, 'bus': 'Confort', 'kind': 'frame', 'body': '0x1A0 · 4 · 01 00 00 00'},
                                {'time': 1500, 'bus': 'Confort', 'kind': 'marker', 'body': 'Contact'}]}
-    assert client.post('/api/v1/captures', json=capture).status_code == 201
-    result = client.post(PREFIX + 'dumps/from-capture', json={'device_id': 'android', 'id': 42, 'raw_consent': True})
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture).status_code == 201
+    result = client.post(PREFIX + 'dumps/from-capture', json={'device_id': 'android-save', 'id': 42, 'raw_consent': True})
     assert result.status_code == 201, result.text
     assert result.json()['frame_count'] == 1 and result.json()['marker_count'] == 1
     assert result.json()['source'] == 'simulation'
@@ -112,31 +113,31 @@ def capture_chunk(number=0, **changes):
 
 
 def test_android_save_is_listed_automatically_grouped_and_idempotent(client):
-    assert client.post('/api/v1/captures', json=capture_chunk()).status_code == 201
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk()).status_code == 201
     dumps = client.get(PREFIX + 'dumps').json()
     assert len(dumps) == 1 and dumps[0]['frame_count'] == 1
     assert not dumps[0]['origin']['complete']
     identity = dumps[0]['id']
-    assert client.post('/api/v1/captures', json=capture_chunk(1)).status_code == 201
-    assert client.post('/api/v1/captures', json=capture_chunk(1)).status_code == 200
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk(1)).status_code == 201
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk(1)).status_code == 200
     dumps = client.get(PREFIX + 'dumps').json()
     assert len(dumps) == 1 and dumps[0]['id'] == identity and dumps[0]['frame_count'] == 2
     assert dumps[0]['origin']['complete'] and dumps[0]['origin']['received_chunks'] == 2
     assert client.delete(PREFIX + 'dumps/' + identity).status_code == 204
-    assert client.post('/api/v1/captures', json=capture_chunk(1)).status_code == 200
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk(1)).status_code == 200
     assert client.get(PREFIX + 'dumps').json() == []
 
 
 def test_chunk_metadata_conflicts_never_acknowledge_or_merge(client):
-    assert client.post('/api/v1/captures', json=capture_chunk()).status_code == 201
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk()).status_code == 201
     for update in [{'chunk_count': 3}, {'session_id': 8}, {'chunk_index': 0}]:
-        assert client.post('/api/v1/captures', json=capture_chunk(1, **update)).status_code == 409
+        assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk(1, **update)).status_code == 409
     assert client.get(PREFIX + 'dumps').json()[0]['frame_count'] == 1
 
 
 def test_saved_dbc_decodes_received_dumps_and_tracks_saved_revisions(client):
     project = create(client)
-    assert client.post('/api/v1/captures', json=capture_chunk()).status_code == 201
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk()).status_code == 201
     identity = client.get(PREFIX + 'dumps').json()[0]['id']
     url = PREFIX + f'dumps/{identity}/decode'
     decoded = client.post(url, json={'channel': 'confort'})
@@ -151,7 +152,7 @@ def test_saved_dbc_decodes_received_dumps_and_tracks_saved_revisions(client):
 
 def test_decoder_requires_explicit_choice_when_bus_is_ambiguous(client):
     first, second = create(client), create(client)
-    client.post('/api/v1/captures', json=capture_chunk())
+    client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk())
     identity = client.get(PREFIX + 'dumps').json()[0]['id']
     assert client.post(PREFIX + f'dumps/{identity}/decode', json={'channel': 'confort'}).status_code == 422
     binding = client.put(PREFIX + 'decoder', json={'channel': 'confort', 'project_id': second['id']})
@@ -165,10 +166,15 @@ def test_automatic_dump_recovers_after_interrupted_index_and_deletes_sources(tmp
     from app.models import Capture
     from app.store import Store
     payload = Capture.model_validate(capture_chunk()).model_dump()
-    # Simulate the durable capture commit followed by a process interruption.
-    Store(tmp_path).put('capture', payload)
+    from app.ownership import account_scope
+    with TestClient(create_app(tmp_path, 'test')) as setup:
+        owner, _, _ = paired_session(setup, 'android-save')
+    # Simulate an attributed durable capture commit followed by process interruption.
+    with account_scope(owner):
+        Store(tmp_path).put('capture', payload)
     with TestClient(create_app(tmp_path, 'test')) as client:
-        client.headers.update(AUTH)
+        paired_session(client, 'android-save')
+        client.headers.update(client.browser_headers)
         dumps = client.get(PREFIX + 'dumps').json()
         assert len(dumps) == 1 and dumps[0]['frame_count'] == 1
         assert client.delete('/api/v1/captures/android-save/100').status_code == 204
@@ -176,9 +182,10 @@ def test_automatic_dump_recovers_after_interrupted_index_and_deletes_sources(tmp
         assert client.get('/api/v1/captures').json() == []
         assert not list((tmp_path / 'captures').glob('*.json'))
     with TestClient(create_app(tmp_path, 'test')) as client:
-        client.headers.update(AUTH)
+        paired_session(client, 'android-save')
+        client.headers.update(client.browser_headers)
         assert client.get(PREFIX + 'dumps').json() == []
-        assert client.post('/api/v1/captures', json=capture_chunk()).status_code == 200
+        assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk()).status_code == 200
         assert client.get('/api/v1/captures').json() == []
 
 
@@ -188,7 +195,7 @@ def test_saved_decoder_exposes_unknown_ids_and_dlc_errors(client):
         {'time': 1000, 'bus': 'confort', 'kind': 'frame', 'body': '0x1A0 · 1 · FF'},
         {'time': 1100, 'bus': 'confort', 'kind': 'frame', 'body': '0x1FF · 1 · FF'},
         {'time': 1200, 'bus': 'other', 'kind': 'frame', 'body': '0x1A0 · 8 · E8 03 00 00 00 00 00 00'}]
-    client.post('/api/v1/captures', json=capture_chunk(raw_entries=entries))
+    client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk(raw_entries=entries))
     identity = client.get(PREFIX + 'dumps').json()[0]['id']
     result = client.post(PREFIX + f'dumps/{identity}/decode', json={'channel': 'confort'}).json()
     assert result['total'] == 2
@@ -204,9 +211,9 @@ def test_delete_between_capture_commit_and_dump_index_prevents_replay(client, mo
     with monkeypatch.context() as patch:
         patch.setattr(EditorStore, 'receive_capture', interrupted)
         with pytest.raises(OSError):
-            client.post('/api/v1/captures', json=capture_chunk())
+            client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk())
     assert client.delete('/api/v1/captures/android-save/100').status_code == 204
-    assert client.post('/api/v1/captures', json=capture_chunk()).status_code == 200
+    assert client.post('/api/v1/captures', headers=client.device_headers, json=capture_chunk()).status_code == 200
     assert client.get('/api/v1/captures').json() == []
     assert client.get(PREFIX + 'dumps').json() == []
 
@@ -215,7 +222,8 @@ def test_persistence_restart_and_locked_dump_deletion(tmp_path, monkeypatch):
     from app.main import create_app
     from pathlib import Path
     with TestClient(create_app(tmp_path, 'test')) as client:
-        client.headers.update(AUTH)
+        paired_session(client, 'android-save')
+        client.headers.update(client.browser_headers)
         project = create(client)
         dump = client.post(PREFIX + 'dumps/import', json={'filename': 'dump.log', 'content': '(1) can0 123#FF',
             'format': 'auto', 'raw_consent': True, 'source': 'unverified'}).json()
@@ -229,7 +237,8 @@ def test_persistence_restart_and_locked_dump_deletion(tmp_path, monkeypatch):
             assert client.delete(PREFIX + 'dumps/' + dump['id']).status_code == 503
             assert client.get(PREFIX + 'dumps').json() == []
     with TestClient(create_app(tmp_path, 'test')) as client:
-        client.headers.update(AUTH)
+        paired_session(client, 'android-save')
+        client.headers.update(client.browser_headers)
         assert client.get(PREFIX + 'dbcs/' + project['id']).status_code == 200
         assert client.get(PREFIX + 'dumps/' + dump['id']).status_code == 404
     assert not list((tmp_path / 'editor' / 'dumps').glob('*'))

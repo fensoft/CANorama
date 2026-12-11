@@ -15,7 +15,7 @@ class C4Flow(ConfigFlow, domain=DOMAIN):
             return self.async_abort(reason="invalid_discovery")
         await self.async_set_unique_id(DOMAIN)
         self._abort_if_unique_id_configured(updates={"backend_url": backend_url})
-        return self.async_create_entry(title="C4 VTS Backend", data={"backend_url": backend_url})
+        return self.async_create_entry(title="CANorama", data={"backend_url": backend_url})
 
     async def async_step_hassio(self, discovery_info):
         return await self._finish(discovery_info.slug, discovery_info.config.get("host"))

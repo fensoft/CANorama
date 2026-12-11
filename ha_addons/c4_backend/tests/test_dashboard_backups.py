@@ -4,6 +4,7 @@ import uuid
 
 import pytest
 from fastapi.testclient import TestClient
+from paired_client import paired_session
 
 from app.main import create_app
 from test_pairing import ADMIN, bearer, request_pairing
@@ -21,11 +22,12 @@ def test_favorites_only_cloud_roundtrip(tmp_path):
     payload = {**backup(), 'document': document,
                'sha256': hashlib.sha256(document.encode()).hexdigest()}
     with TestClient(create_app(tmp_path, 'test')) as client:
-        created = client.post(PATH, headers=ADMIN, json=payload)
+        _, phone, browser = paired_session(client, 'phone-123')
+        created = client.post(PATH, headers=browser, json=payload)
         assert created.status_code == 201, created.text
-        items = client.get(PATH, headers=ADMIN, params={'device_id': 'phone-123'}).json()['items']
+        items = client.get(PATH, headers=browser, params={'device_id': 'phone-123'}).json()['items']
         assert items[0]['sections'] == ['favorites']
-        saved = client.get(PATH+'/'+payload['id'], headers=ADMIN, params={'device_id':'phone-123'})
+        saved = client.get(PATH+'/'+payload['id'], headers=browser, params={'device_id':'phone-123'})
         assert saved.json()['document'] == document
 
 
@@ -84,7 +86,11 @@ def test_snapshot_device_authorization_exact_replay_and_restart(tmp_path):
         assert item['size'] == len(payload['document'].encode())
         assert item['sections'] == ['pages', 'overlays']
         assert item['created_at'].endswith('Z')
-        for headers in (bearer(), ADMIN):
+        account_id = client.get('/api/v1/access', headers=ADMIN).json()['accounts'][0]['id']
+        login = client.post('/api/v1/access/login', headers=ADMIN, json={'account_id': account_id})
+        browser = {'Authorization': 'Bearer ' + login.json()['token']}
+        assert client.get(PATH, headers=ADMIN, params={'device_id':'phone-123'}).status_code == 401
+        for headers in (bearer(), browser):
             response = client.get(PATH + '/' + payload['id'], headers=headers, params={'device_id':'phone-123'})
             assert response.status_code == 200
             assert response.json()['document'] == payload['document']
@@ -98,12 +104,14 @@ def test_snapshot_device_authorization_exact_replay_and_restart(tmp_path):
 ])
 def test_invalid_snapshot(tmp_path, change):
     with TestClient(create_app(tmp_path, 'test')) as client:
+        _, phone, browser = paired_session(client, 'phone-123')
         payload = {**backup(), **change}
-        assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
+        assert client.post(PATH, headers=browser, json=payload).status_code == 422
 
 
 def test_document_validation_limits_and_listing(tmp_path, monkeypatch):
     with TestClient(create_app(tmp_path, 'test')) as client:
+        _, phone, browser = paired_session(client, 'phone-123')
         for edits in ({'sections': []}, {'sections':['pages','pages']}, {'rows':4},
                       {'widgets':{}}, {'pages':[]}, {'widgets':[{'x':8}]},
                       {'widgets':[{'id':'w'}]}, {'overlayPositions':{'ghost':None}},
@@ -113,43 +121,44 @@ def test_document_validation_limits_and_listing(tmp_path, monkeypatch):
             root = json.loads(payload['document']); root.update(edits)
             payload['document'] = json.dumps(root)
             payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
-            assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
+            assert client.post(PATH, headers=browser, json=payload).status_code == 422
         # Exercise the actual boundary branches without allocating a 64 MiB request.
         with monkeypatch.context() as limits:
             limits.setattr('app.dashboard_backups.MAX_DOCUMENT', 1024)
             limits.setattr('app.main.MAX_ENVELOPE', 4096)
             payload = backup(); payload['document'] += ' ' * 1024
             payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
-            assert client.post(PATH, headers=ADMIN, json=payload).status_code == 422
-            assert client.post(PATH, headers=ADMIN, content=b'x'*4097).status_code == 413
+            assert client.post(PATH, headers=browser, json=payload).status_code == 422
+            assert client.post(PATH, headers=browser, content=b'x'*4097).status_code == 413
         # A document above the general 2MiB JSON-envelope limit remains accepted.
         payload = backup(); root = json.loads(payload['document'])
         root['padding'] = 'x'*(3*1024*1024); payload['document'] = json.dumps(root)
         payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
         assert len(payload['document'].encode()) > 2*1024*1024
-        assert client.post(PATH, headers=ADMIN, json=payload).status_code == 201
+        assert client.post(PATH, headers=browser, json=payload).status_code == 201
         for _ in range(101):
-            assert client.post(PATH, headers=ADMIN, json=backup()).status_code == 201
-        listing = client.get(PATH, headers=ADMIN, params={'device_id':'phone-123'})
+            assert client.post(PATH, headers=browser, json=backup()).status_code == 201
+        listing = client.get(PATH, headers=browser, params={'device_id':'phone-123'})
         assert len(listing.json()['items']) == 100
         assert len(listing.content) < 256*1024
-        assert client.get(PATH, headers=ADMIN).status_code == 422
-        assert client.get(PATH+'/not-uuid', headers=ADMIN, params={'device_id':'phone-123'}).status_code == 422
-        assert client.get(PATH+'/'+str(uuid.uuid4()), headers=ADMIN, params={'device_id':'phone-123'}).status_code == 404
+        assert client.get(PATH, headers=browser).status_code == 403
+        assert client.get(PATH+'/not-uuid', headers=browser, params={'device_id':'phone-123'}).status_code == 422
+        assert client.get(PATH+'/'+str(uuid.uuid4()), headers=browser, params={'device_id':'phone-123'}).status_code == 404
 
 
 def test_legacy_and_partial_documents_keep_exact_bytes(tmp_path):
     with TestClient(create_app(tmp_path, 'test')) as client:
+        _, phone, browser = paired_session(client, 'phone-123')
         for root, sections in [
             ({'format':'CANorama.dashboard','version':1,'columns':8,'rows':5,'widgets':[], 'overlays':[]}, ['pages','overlays']),
             ({'format':'CANorama.dashboard','version':2,'columns':8,'rows':5,'widgets':[], 'overlays':[], 'sections':['overlays']}, ['overlays']),
         ]:
             payload = backup(); payload['document'] = '\ufeff' + json.dumps(root) + '\n'
             payload['sha256'] = hashlib.sha256(payload['document'].encode()).hexdigest()
-            assert client.post(PATH, headers=ADMIN, json=payload).status_code == 201
-            assert client.get(PATH+'/'+payload['id'], headers=ADMIN, params={'device_id':'other'}).status_code == 404
-            assert client.get(PATH+'/'+payload['id'], headers=ADMIN, params={'device_id':'phone-123'}).json()['document'] == payload['document']
-            assert client.get(PATH, headers=ADMIN, params={'device_id':'phone-123'}).json()['items'][0]['sections'] == sections
+            assert client.post(PATH, headers=browser, json=payload).status_code == 201
+            assert client.get(PATH+'/'+payload['id'], headers=browser, params={'device_id':'other'}).status_code == 403
+            assert client.get(PATH+'/'+payload['id'], headers=browser, params={'device_id':'phone-123'}).json()['document'] == payload['document']
+            assert client.get(PATH, headers=browser, params={'device_id':'phone-123'}).json()['items'][0]['sections'] == sections
 
 
 def test_browser_accounts_only_access_their_own_device_backups(tmp_path):
@@ -164,7 +173,7 @@ def test_browser_accounts_only_access_their_own_device_backups(tmp_path):
             assert client.get(path, headers=browser_a, params={'device_id':'phone-a'}).status_code == 200
             assert client.get(path, headers=browser_b, params={'device_id':'phone-a'}).status_code == 403
             assert client.get(path, headers=browser_a, params={'device_id':'phone-b'}).status_code == 403
-            assert client.get(path, headers=ADMIN, params={'device_id':'phone-a'}).status_code == 200
+            assert client.get(path, headers=ADMIN, params={'device_id':'phone-a'}).status_code == 401
 
 
 def test_full_64_page_capacity_and_recovered_metadata(tmp_path):
@@ -181,9 +190,10 @@ def test_full_64_page_capacity_and_recovered_metadata(tmp_path):
     document = json.dumps(root)
     payload = {**backup(), 'document': document, 'sha256': hashlib.sha256(document.encode()).hexdigest()}
     with TestClient(create_app(tmp_path, 'test')) as client:
-        response = client.post(PATH, headers=ADMIN, json=payload)
+        _, phone, browser = paired_session(client, 'phone-123')
+        response = client.post(PATH, headers=browser, json=payload)
         assert response.status_code == 201, response.text
-        saved = client.get(PATH+'/'+payload['id'], headers=ADMIN, params={'device_id':'phone-123'})
+        saved = client.get(PATH+'/'+payload['id'], headers=browser, params={'device_id':'phone-123'})
         assert saved.json()['document'] == document
     # Recovery metadata remains exportable, but cannot bypass the widget cap.
     root['pages'].extend({'id': f'page-{n}', 'title': 'Recovered'} for n in range(64, 2624))

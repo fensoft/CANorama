@@ -41,8 +41,23 @@ def test_real_server_android_replay_and_chunked_body_limit(tmp_path):
         response = connection.getresponse()
         assert b"C4 VTS" in response.read()
         assert response.status == 200
-        headers = {"Authorization": "Bearer " + token, "Content-Type": "application/json",
+        admin = {"Authorization": "Bearer " + token, "Content-Type": "application/json"}
+        device_token = secrets.token_urlsafe(32)
+        headers = {"Authorization": "Bearer " + device_token, "Content-Type": "application/json",
                    "Idempotency-Key": "radio-live-1"}
+        connection.request("POST", "/api/v1/pairing/requests",
+                           json.dumps({"device_id": "radio-live", "device_name": "Radio test"}), headers)
+        response = connection.getresponse()
+        assert response.status == 201
+        pending = json.loads(response.read())
+        connection.request("POST", "/api/v1/access/requests/" + pending["id"] + "/accept", headers=admin)
+        response = connection.getresponse()
+        assert response.status == 200
+        account = json.loads(response.read())
+        connection.request("POST", "/api/v1/access/login", json.dumps({"account_id": account["id"]}), admin)
+        response = connection.getresponse()
+        assert response.status == 200
+        browser = {"Authorization": "Bearer " + json.loads(response.read())["token"]}
         trip = {"device_id": "radio-live", "id": 1, "started": 1796166000000,
                 "ended": 1796169600000, "distance_km": 50, "fuel_litres": 3.5, "complete": True}
         for expected in (201, 200):
@@ -50,7 +65,7 @@ def test_real_server_android_replay_and_chunked_body_limit(tmp_path):
             response = connection.getresponse()
             assert response.status == expected
             response.read()
-        connection.request("GET", "/api/v1/export", headers=headers)
+        connection.request("GET", "/api/v1/export", headers=browser)
         response = connection.getresponse()
         data = json.loads(response.read())
         assert len(data["trips"]) == 1

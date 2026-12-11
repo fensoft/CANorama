@@ -1,4 +1,44 @@
-# C4 VTS Backend pour HAOS
+# CANorama pour HAOS
+
+**Nouveautés 0.11.8 :** accès à plusieurs appareils appairés
+avec une même connexion MCP, sélection explicite et modification des connexions
+existantes. Les données restent séparées ; l’IA précise l’appareil consulté et
+le destinataire de chaque brouillon. Le prompt cible uniquement les modifications
+de dashboards justifiées par les données reçues, sans refaire les DBC.
+Le prompt est disponible à copier dans **Propositions IA** ; le dépôt de brouillons
+est inclus pour toute connexion autorisée. L’acceptation reste exclusivement humaine
+dans Home Assistant.
+
+**Version à installer : 0.11.8**. Le compte de session et l'URL externe configurée
+dans HA préremplissent les écrans IA. Les identifiants techniques restent inchangés.
+
+## Propositions IA et couverture DBC (0.11.0)
+
+L'onglet **Propositions IA** conserve les brouillons de dashboards/DBC avec leur
+explication, preuves, révision de référence et comparaison avant/après. Accepter
+crée une **nouvelle sauvegarde** ou une **copie DBC distincte**, sans remplacer
+l'existant ; refuser conserve la décision. Le dépôt par IA est inclus dans toute
+connexion au compte, sans autorisation supplémentaire à cocher.
+
+Le rapport de couverture DBC détaille les messages/signaux observés ou non,
+trames inconnues, DLC incompatibles et pistes candidates, avec pagination et
+empreintes des captures. Non observé ne signifie pas absent du véhicule.
+Voir [utilisation et droits](DOCS.md#propositions-ia-et-couverture-dbc-0110).
+
+## Assistant IA via MCP (0.10.0)
+
+Serveur MCP **en lecture des données et dépôt de brouillons**, indépendant du fournisseur d'IA : DBC complètes,
+dumps, analyses de signaux et courbes, comparaisons autour de marqueurs,
+corrélations et hypothèses de compteurs/valeurs figées/anomalies. Lecture des
+backups locaux et validation Android renforcée, avec aperçu SVG représentatif.
+Aucun modèle n'est exécuté dans Home Assistant.
+
+Le MCP est désactivé par défaut. Dans **Assistant IA** via Ingress : cocher les
+appareils à partager, vérifier l'URL HTTPS issue des réglages HA, puis activer.
+Connexion OAuth code/PKCE avec approbation HA,
+ou clé personnelle révocable. Le jeton Android n'acquiert aucun droit de lecture.
+Les exports JSON locaux peuvent être explicitement importés dans le compte courant.
+Voir [activation, connexion et limites](DOCS.md#assistant-ia-mcp-0100).
 
 ## Adresses favorites (0.8.1)
 

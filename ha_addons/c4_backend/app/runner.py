@@ -7,6 +7,7 @@ from urllib.request import Request, urlopen
 import uvicorn
 
 from .main import create_app
+from .mcp_api import validate_mcp_options
 from .mqtt import MqttWorker
 from .ha_integration import InstallConflict, IntegrationDiscovery, Workers, install_bundle
 
@@ -25,6 +26,12 @@ def load_options():
     options.setdefault("install_integration", True)
     if not isinstance(options["install_integration"], bool):
         raise ValueError("install_integration must be a boolean")
+    options.setdefault('mcp_token', '')
+    options.setdefault('mcp_account_id', '')
+    if options['mcp_account_id'] == 'legacy':
+        options.update(mcp_token='', mcp_account_id='')
+        logging.warning('Retired unowned MCP configuration disabled; select a paired account in CANorama')
+    validate_mcp_options(options['mcp_token'], options['mcp_account_id'], token)
     return options
 
 
@@ -57,7 +64,8 @@ def main():
                 workers.append(IntegrationDiscovery())
         except (InstallConflict, OSError, ValueError) as error:
             logging.error("C4 integration installation stopped: %s", error)
-    app = create_app(data_dir, options["api_token"], Workers(workers))
+    app = create_app(data_dir, options["api_token"], Workers(workers),
+                     mcp_token=options['mcp_token'], mcp_account_id=options['mcp_account_id'])
     # Forwarded headers are not trusted. Public HTTPS is handled by Home Assistant.
     uvicorn.run(app, host=os.environ.get("C4_HOST", "0.0.0.0"), port=int(os.environ.get("C4_PORT", "8099")),
                 proxy_headers=False, access_log=False)

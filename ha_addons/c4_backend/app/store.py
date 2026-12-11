@@ -39,6 +39,12 @@ class Store:
                 CREATE TABLE IF NOT EXISTS devices (id TEXT PRIMARY KEY);
                 CREATE TABLE IF NOT EXISTS pending_deletions (
                     file TEXT PRIMARY KEY, device TEXT NOT NULL, local_id INTEGER NOT NULL);
+                CREATE TABLE IF NOT EXISTS migrated_record_producers (
+                    kind TEXT NOT NULL, device TEXT NOT NULL, local_id INTEGER NOT NULL,
+                    producer_owner TEXT NOT NULL, PRIMARY KEY(kind,device,local_id,producer_owner));
+                CREATE TABLE IF NOT EXISTS migrated_capture_groups (
+                    device TEXT NOT NULL, upload_id INTEGER NOT NULL, producer_owner TEXT NOT NULL,
+                    owner_id TEXT NOT NULL, PRIMARY KEY(device,upload_id,producer_owner));
             """)
             if 'owner_id' not in {r['name'] for r in db.execute('PRAGMA table_info(records)')}:
                 db.execute("ALTER TABLE records ADD COLUMN owner_id TEXT NOT NULL DEFAULT ''")
@@ -50,6 +56,7 @@ class Store:
     def connection(self):
         with self._lock:
             db = sqlite3.connect(self.root / "c4.sqlite3", timeout=15)
+            db.execute('PRAGMA secure_delete=ON')
             db.row_factory = sqlite3.Row
             try:
                 with db:

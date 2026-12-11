@@ -5,7 +5,7 @@
   const emptyFrames = () => ({ rows: [], markers: [], total: 0, marker_total: 0, has_more: false });
   const initial = () => ({
     accounts: [], pairingRequests: [], pairingOpen: false, accessAvailable: false, accessChecked: false, accessBusy: false,
-    connected: false, tokenInput: '', busy: false, pendingTasks: 0, error: '', notice: '', tab: 'editor',
+    connected: false, currentAccount: null, tokenInput: '', busy: false, pendingTasks: 0, error: '', notice: '', tab: 'editor',
     projects: [], dumps: [], trips: [], project: null, draft: null, history: [],
     messageIndex: 0, signalIndex: 0, messageFilter: '', newOpen: false,
     newProject: { title: '', bus: '', source: '' }, dbcFile: null,
@@ -19,8 +19,8 @@
   let vm, access, accessTimer;
   const session = new C4Session(reason => { access?.invalidate(); if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
   const app = createApp({
-    components: {PairingPanel: globalThis.C4PairingPanel || {}, FavoriteAddressesPanel: globalThis.C4FavoriteAddressesPanel || {}},
-    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'addresses',label:'Adresses favorites'}, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
+    components: {PairingPanel: globalThis.C4PairingPanel || {}, FavoriteAddressesPanel: globalThis.C4FavoriteAddressesPanel || {}, McpPanel: globalThis.C4McpPanel || {}, McpResearchPanel:globalThis.C4McpResearchPanel||{}},
+    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'addresses',label:'Adresses favorites'}, {id:'mcp',label:'Assistant IA'}, {id:'research',label:'Propositions IA'}, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
     computed: {
       pendingPairings() { return this.pairingRequests.filter(r => r.status === 'pending'); },
       showPairingBanner() { return !!(this.accessAvailable && this.pendingPairings.length && !(this.connected ? this.tab === 'pairing' : this.pairingOpen)); },
@@ -77,6 +77,22 @@
       draft: { deep: true, handler() { this.preview = null; this.previewOffset = 0; this.previewSequence++; } },
     },
     methods: {
+      async mcpRequest(path, options = {}) {
+        const generation = session.generation, controller = new AbortController(); session.controllers.add(controller);
+        try {
+          const response = await fetch('api/v1/' + path, {...options, cache:'no-store', signal:controller.signal,
+            headers:{...(session.token ? {Authorization:'Bearer '+session.token}:{}),
+              ...(options.body ? {'Content-Type':'application/json'}:{}),...options.headers,'X-C4-MCP-Management':'1'}});
+          session.assert(generation);
+          const data = response.status === 204 ? null : await response.json(); session.assert(generation);
+          if (!response.ok) {
+            const error = Error([401,403].includes(response.status) ? 'Ouvrez l’application depuis Home Assistant (Ingress) pour gérer les accès IA.' :
+              typeof data?.detail === 'string' ? data.detail : 'Erreur de configuration ('+response.status+')');
+            error.status = response.status; throw error;
+          }
+          return data;
+        } finally { session.controllers.delete(controller); }
+      },
       openPairing() { if (this.connected) this.tab = 'pairing'; else this.pairingOpen = true; },
       async refreshAccess() { if (access) await access.refresh(); },
       async selectAccount(id) {
@@ -109,11 +125,11 @@
       },
       async login() {
         const token = this.tokenInput.trim(); if (!token || this.busy) return;
-        this.busy = true; this.error = ''; this.tokenInput = '';
+        this.busy = true; this.error = ''; this.tokenInput = ''; this.currentAccount = null; this.connected = false;
         const operation = session.login(token), generation = session.generation;
         try {
-          await operation; session.assert(generation); this.connected = true; await this.reload();
-        } catch (error) { if (generation === session.generation && error.name !== 'AbortError') { session.token = ''; this.connected = false; this.error = error.message || String(error); } }
+          await operation; session.assert(generation); this.currentAccount = session.account; this.connected = true; await this.reload();
+        } catch (error) { if (generation === session.generation && error.name !== 'AbortError') { session.token = ''; session.account = null; this.currentAccount = null; this.connected = false; this.error = error.message || String(error); } }
         finally { if (generation === session.generation) this.busy = this.pendingTasks > 0; }
       },
       logout() { session.clear(); },
@@ -121,18 +137,25 @@
         const sequence = ++this.listsSequence;
         const result = await Promise.all([session.request('editor/dbcs'), session.request('editor/dumps'), session.request('trips'), session.request('editor/decoder')]);
         session.assert(generation);
-        if (sequence === this.listsSequence) { [this.projects, this.dumps, this.trips] = result; this.bindings = result[3].bindings; }
+        if (sequence === this.listsSequence) { [this.projects, this.dumps, this.trips] = result; this.bindings = result[3].bindings; return sequence; }
+        return null;
       },
       addressRequest(path,options) { return session.request(path,options); },
       async reload() {
         if(this.tab==='addresses'){this.addressesRefresh++;return;}
+        let selection;
         await this.task(async generation => {
-          await this.lists(generation); session.assert(generation);
+          const accountId = this.selectionAccountId(), projectSequence = this.projectSequence;
+          const listsSequence = await this.lists(generation); session.assert(generation);
           await this.refreshSelectedDump(generation); session.assert(generation);
           this.notice = this.dirty ? 'Données rechargées. Votre brouillon est conservé.' : 'Données rechargées.';
           const latest = this.projects.find(p => p.id === this.project?.id);
           if (latest && latest.revision !== this.project.revision) this.notice += ' Une nouvelle révision existe sur le serveur ; ouvrez la base pour la charger.';
+          if (listsSequence !== null) selection = {generation, accountId, projectSequence, listsSequence};
         });
+        // Background adoption must not call selectProject/task while reload (or
+        // login) is busy. Manual selection stays available and wins this race.
+        if (selection) await this.restoreProjectSelection(selection);
       },
       async refreshSelectedDump(generation) {
         if (!this.dump) return;
@@ -149,10 +172,64 @@
         await this.loadFrames();
       },
       allowDiscard() { return !this.dirty || window.confirm('Le brouillon contient des modifications non enregistrées. Les abandonner ?'); },
+      dbcSelectionKey(accountId) {
+        return typeof accountId === 'string' && accountId.length > 0 && accountId.length <= 128 ? 'canorama:dbc-selection:' + accountId : null;
+      },
+      selectionAccountId() {
+        const id = this.currentAccount?.id;
+        return this.connected && id && session.account?.id === id ? id : null;
+      },
+      forgetProjectSelection(accountId, expectedId) {
+        const key = this.dbcSelectionKey(accountId); if (!key) return;
+        try { if (expectedId === undefined || localStorage.getItem(key) === expectedId) localStorage.removeItem(key); }
+        catch (_) { /* Optional preference storage must not block editing. */ }
+      },
+      rememberedProjectSelection(accountId) {
+        const key = this.dbcSelectionKey(accountId); if (!key) return null;
+        try {
+          const id = localStorage.getItem(key);
+          if (typeof id === 'string' && /^[a-f0-9]{32}$/.test(id)) return id;
+          if (id !== null && id !== undefined) this.forgetProjectSelection(accountId, id);
+        } catch (_) { /* Disabled/denied localStorage means no automatic restore. */ }
+        return null;
+      },
+      rememberProjectSelection(id) {
+        const key = this.dbcSelectionKey(this.selectionAccountId());
+        if (!key || typeof id !== 'string' || !/^[a-f0-9]{32}$/.test(id)) return;
+        try { localStorage.setItem(key, id); } catch (_) { /* Keep the adopted project usable. */ }
+      },
+      projectRestoreCurrent(selection) {
+        return selection.generation === session.generation && selection.accountId !== null &&
+          selection.accountId === this.selectionAccountId() && selection.projectSequence === this.projectSequence &&
+          selection.listsSequence === this.listsSequence && !this.project && !this.draft && !this.newOpen;
+      },
+      async loadProject(id, generation, current) {
+        const project = await session.request('editor/dbcs/' + encodeURIComponent(id)); session.assert(generation);
+        if (!current()) return;
+        if (project?.id !== id) throw Error('La base reçue ne correspond pas à la sélection.');
+        this.adopt(project);
+      },
+      async restoreProjectSelection(selection) {
+        if (!this.projectRestoreCurrent(selection)) return;
+        const id = this.rememberedProjectSelection(selection.accountId); if (!id) return;
+        if (!this.projects.some(project => project.id === id)) {
+          this.forgetProjectSelection(selection.accountId, id); return;
+        }
+        const current = () => this.projectRestoreCurrent(selection) &&
+          this.rememberedProjectSelection(selection.accountId) === id && this.projects.some(project => project.id === id);
+        try { await this.loadProject(id, selection.generation, current); }
+        catch (error) {
+          if (error.name === 'AbortError' || !current()) return;
+          if (error.status === 404 || error.status === 410) this.forgetProjectSelection(selection.accountId, id);
+          else this.error = error.message || String(error); // Retry the same ID on the next reload.
+        }
+      },
       adopt(project) {
+        this.projectSequence++;
         this.project = project; this.draft = clone(project.definition); this.messageIndex = 0; this.signalIndex = 0;
         this.messageFilter = '';
         this.history = []; this.invalidFields = []; this.preview = null; this.previewOffset = 0;
+        this.rememberProjectSelection(project.id);
       },
       chooseMessage(index) {
         const item = this.filteredMessages.find(item => item.i === index);
@@ -167,14 +244,15 @@
         if (this.busy) return;
         if (!this.allowDiscard()) return;
         const sequence = ++this.projectSequence;
-        if (!id) { this.project = null; this.draft = null; this.preview = null; this.previewOffset = 0; return; }
+        const accountId = this.selectionAccountId();
+        if (!id) { this.project = null; this.draft = null; this.preview = null; this.previewOffset = 0; this.forgetProjectSelection(accountId); return; }
         await this.task(async generation => {
-          const project = await session.request('editor/dbcs/' + encodeURIComponent(id)); session.assert(generation);
-          if (sequence === this.projectSequence) this.adopt(project);
+          await this.loadProject(id, generation, () => sequence === this.projectSequence && accountId === this.selectionAccountId());
         });
       },
       async createProject() {
         if (!this.allowDiscard()) return;
+        this.projectSequence++;
         const fields = clone(this.newProject), file = this.dbcFile;
         await this.task(async generation => {
           if (!fields.title.trim() || !fields.bus.trim()) throw Error('Titre et réseau requis.');

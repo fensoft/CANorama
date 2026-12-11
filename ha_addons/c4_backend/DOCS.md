@@ -1,5 +1,545 @@
 # Installation sur HAOS
 
+## Connexion MCP multi-appareils (0.11.8)
+
+Une même connexion MCP peut recevoir l’accès à plusieurs appareils appairés,
+sélectionnés explicitement dans **Assistant IA → Appareils accessibles**.
+La sélection est un réglage de partage, distinct du compte courant de l’atelier.
+Elle ne déplace ni ne fusionne aucune capture, sauvegarde ou proposition.
+
+Les nouveaux accès OAuth et clés manuelles reprennent cette sélection lors de leur
+autorisation. Les connexions existantes gardent leurs appareils jusqu’à modification
+explicite de **Appareils autorisés** sur la connexion concernée. L’édition d’un accès
+OAuth concerne aussi sa famille de renouvellement, sans réactiver un accès révoqué.
+La clé de configuration historique reste mono-appareil ; utiliser OAuth ou une clé
+manuelle pour un nouveau partage multi-appareils. Aucun appareil n’est ajouté
+automatiquement lors d’un nouvel appairage, et aucun joker n’est accepté.
+
+Pour l’IA, `list_accounts` retourne uniquement les appareils autorisés à son jeton.
+Les outils de données privées acceptent `account_id` : il est obligatoire si la
+connexion couvre plusieurs appareils et reste facultatif pour une connexion
+mono-appareil. Les DBC communes et le catalogue ne nécessitent pas cette sélection.
+Les listes et documents privés identifient leur appareil ; la pagination reste
+propre à celui-ci. Une demande pour un appareil non autorisé est refusée.
+
+Un brouillon de dashboard a un seul appareil destinataire, désigné par `account_id`.
+Sa sauvegarde de référence appartient à cet appareil. Les preuves peuvent citer
+les captures d’un autre appareil également autorisé, en indiquant son `account_id`
+dans chaque élément `evidence`. Cette autorisation ne prouve pas qu’il s’agit du
+même véhicule : l’IA doit conserver la provenance et justifier toute correspondance.
+Les décisions restent exclusivement humaines dans Home Assistant et créent une copie.
+
+Le compte courant affiché dans **Propositions IA** reste celui de la session.
+L’ajout de plusieurs appareils à un jeton ne réintroduit pas de sélecteur
+« Compte à examiner » dans cette page.
+
+## Prompt pour les propositions IA
+
+La page **Propositions IA** contient un prompt complet à copier dans le client IA
+connecté au MCP. **Copier le prompt** utilise le presse-papiers ; si le navigateur
+ou l’iframe le bloque, le texte s’affiche pour une copie manuelle. Aucune analyse,
+transmission de données ou écriture de proposition n’est lancée par ce bouton.
+
+Le prompt est limité aux changements ciblés des dashboards existants, justifiés
+par les données réellement reçues. La DBC sert de dictionnaire, jamais de liste
+de signaux supposés présents. Sans capture réelle accessible ou sans dashboard
+de référence, aucun nouveau brouillon de dashboard ne doit être déposé. Les
+anomalies DBC peuvent être signalées, mais aucun correctif DBC n’est à proposer.
+
+Le dépôt de brouillons est inclus dans toute connexion authentifiée au compte,
+y compris les clés et autorisations OAuth existantes. Aucune case ni permission
+supplémentaire n’est nécessaire. L’authentification, les comptes autorisés, les
+expirations et les révocations restent contrôlés. L’acceptation ou le refus d’un
+brouillon reste réservé à l’utilisateur dans Home Assistant.
+
+OAuth conserve son scope de connexion `canorama.read` pour compatibilité. L’ancien
+scope additionnel `canorama.proposals` reste accepté par les anciens clients,
+mais il est normalisé au scope de connexion et n’est plus une condition du dépôt.
+Aucun scope supplémentaire n’est à renseigner dans la configuration Codex.
+
+Une erreur **Insufficient scope** peut provenir d’un serveur exécutant encore
+l’ancienne version : les modifications locales non déployées ne changent pas
+son comportement. Aucune proposition refusée n’est enregistrée.
+
+## Compte courant uniquement (0.11.6)
+
+**Propositions IA** utilise le compte authentifié, sans sélecteur « Compte à
+examiner ». Aucun choix historique ou accès sans compte n'est disponible.
+Le jeton global reste limité à la gestion et aux DBC communes ; les données
+privées nécessitent une session ou un appareil appairé. Les droits MCP existants
+restent attachés au compte autorisé, sans réattribution automatique.
+
+À la mise à niveau, les anciens enregistrements sans propriétaire, leurs captures,
+dumps, annotations, favoris et propositions sont supprimés. Les anciennes copies
+SQLite de migration sont aussi nettoyées sans effacer leurs lignes attribuées.
+Les archives de dashboard sans appareil appairé et les anciens droits sans compte
+sont retirés. Les DBC partagées et toutes les données attribuées sont conservées.
+Les routes de réattribution globale ont été supprimées ; les seules correspondances
+conservées permettent aux appareils déjà autorisés de terminer leurs lots attribués
+et de recevoir les accusés de réception idempotents.
+
+## Connexion OAuth et onglet Avancé (0.11.5)
+
+Assistant IA ouvre par défaut **Connexion OAuth** : activation, configuration
+OAuth et demandes d’autorisation. Le sous-onglet **Avancé** regroupe réseau, test
+public, clés personnelles et leur guide Windows, applications enregistrées et
+outils de tableau de bord. Aucun accès existant ni réglage n’est modifié par
+un changement d’onglet. Revenir à OAuth efface la nouvelle clé affichée.
+
+## Dernière DBC et connexion guidée (0.11.4)
+
+L'éditeur mémorise uniquement l'identifiant de la dernière base effectivement
+ouverte, dans ce navigateur et pour le compte authentifié. Après reconnexion ou
+actualisation, il charge sa dernière révision serveur. Aucun brouillon ou contenu
+DBC n'est mis en cache et une restauration ne remplace jamais un brouillon ouvert.
+Une base supprimée est oubliée ; une erreur réseau temporaire conserve le choix.
+Changer de compte n'ouvre pas le choix d'un autre compte et la liste n'est jamais
+utilisée pour deviner une première sélection. Le stockage navigateur bloqué ne
+doit pas empêcher l'utilisation manuelle de l'éditeur.
+
+La première section de **Assistant IA** regroupe l'activation et le compte
+courant. L'adresse HA reste reprise automatiquement mais son champ est masqué
+dans l’onglet **Avancé**, fermé par défaut ; le repli manuel reste
+disponible hors HA ou si l'URL externe n'est pas configurée.
+
+### Après création d'une clé personnelle
+
+La clé authentifie Codex auprès de CANorama ; ce n'est pas une clé API OpenAI.
+Sur le **PC Windows où Codex s'exécute**, ouvrir PowerShell :
+
+```powershell
+$env:CANORAMA_MCP_TOKEN = Read-Host 'Collez la clé CANorama'
+[Environment]::SetEnvironmentVariable('CANORAMA_MCP_TOKEN', $env:CANORAMA_MCP_TOKEN, 'User')
+```
+
+Coller la clé dans l'invite locale, pas dans la commande, une URL ou une conversation.
+Ajouter ensuite la configuration affichée par CANorama dans la configuration MCP
+de Codex ; elle contient l'adresse MCP et `bearer_token_env_var = "CANORAMA_MCP_TOKEN"`,
+jamais la clé elle-même. Fermer complètement puis relancer Codex/VS Code pour
+reprendre l'environnement, puis demander « Liste les DBC disponibles via CANorama ».
+Si Codex s'exécute sur un autre hôte, c'est l'environnement de cet hôte qu'il faut
+configurer. Les [options officielles Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli)
+décrivent la configuration HTTP et la variable Bearer.
+
+OAuth reste le parcours recommandé sans clé manuelle : ajouter l'adresse une
+fois, s'authentifier depuis Codex puis approuver la demande dans HA.
+
+## Rafraîchissement silencieux Assistant IA (0.11.3)
+
+Le rafraîchissement périodique met à jour les listes en arrière-plan sans griser
+les boutons ni les champs. Les vraies actions utilisateur gardent leur verrou
+jusqu'à leur réponse et leur mise à jour finale. Les requêtes automatiques ne se
+chevauchent pas et leurs réponses obsolètes ne remplacent pas le résultat d'une action.
+Le correctif s'installe avec `c4_backend-0.11.3.zip`, sans changement de données ou
+de droits et sans redémarrage global HA nécessaire pour ces ajustements d'interface.
+
+## CANorama et valeurs de session (0.11.2)
+
+L'app et son panneau s'appellent **CANorama**. Utiliser `c4_backend-0.11.2.zip` :
+le slug `c4_vts_backend`, le domaine `c4_vts`, les routes et les données restent
+inchangés ; ne pas désinstaller ni créer un second add-on pour ce renommage.
+
+Après connexion, **Assistant IA** et **Propositions IA** prennent le compte
+effectivement authentifié dans cette session. Il est résolu côté serveur, pas
+deviné depuis la première ligne des comptes. Une session restaurée refait cette
+résolution ; déconnexion ou changement de compte annule les anciens résultats.
+
+L'adresse publique est issue du réglage réseau **URL externe** de Home Assistant
+(`external_url`) lorsque l'atelier est ouvert dans HA. Aucun fallback automatique
+ne prend le Host, l'URL d'Ingress ou une origine arbitraire. Si ce réglage est
+absent ou que l'atelier est ouvert hors de HA, la saisie manuelle reste disponible.
+
+Ce sont des valeurs de formulaire : elles n'activent pas le MCP et ne modifient
+pas rétroactivement les comptes des clés/autorisations existantes. Enregistrer
+explicitement les réglages pour modifier la configuration de partage.
+
+## Correctif de chargement HA (0.11.1)
+
+Utiliser `c4_backend-0.11.1.zip` à la place de 0.11.0. Ce correctif supprime le
+doublon OPTIONS des vues OAuth : Home Assistant installe lui-même les routes de
+preflight/CORS. Reconstruire l'add-on puis redémarrer HA. Aucun changement de
+stockage, de compte ou de droits ; les fonctions 0.11.0 ci-dessous sont conservées.
+
+## Propositions IA et couverture DBC (0.11.0)
+
+Installer `c4_backend-0.11.0.zip`, reconstruire/redémarrer l'add-on puis redémarrer
+Home Assistant pour charger le relais MCP **0.11.0**, notamment le challenge de
+permissions sur HTTP 403. Les bases, captures, backups et autorisations existants
+sont conservés ; le dépôt de brouillons est maintenant inclus dans toute connexion
+autorisée, sans modifier les règles d’acceptation humaine.
+
+### Déposer et examiner une proposition
+
+Les outils `list_proposals`, `read_proposal` et `submit_proposal` complètent le MCP.
+Seul le dernier écrit, et uniquement un **brouillon en attente**. Il ne crée ni
+backup définitif, ni révision DBC active, ni émission CAN. Le brouillon contient
+un titre, une explication, la DBC et sa révision figée, les preuves éventuelles,
+la validation, un aperçu représentatif pour les dashboards et un résumé des écarts.
+Les preuves référencent uniquement les captures du compte, avec index vérifiés et
+empreinte des données au moment du dépôt ; une capture ultérieurement complétée
+ne devient pas rétroactivement la preuve initiale.
+
+Toute connexion MCP authentifiée peut déposer un brouillon pour son compte.
+Cela inclut les clés existantes, la clé configurée et les autorisations OAuth
+déjà émises. Aucun droit distinct n’est demandé ; les anciens noms de scopes
+restent compatibles. Le dépôt ne donne jamais accès à l’acceptation ou aux
+données d’un autre compte. Les décisions restent réservées à Home Assistant.
+
+Dans **Propositions IA**, ouvrir le brouillon du compte courant, examiner
+l'explication, les preuves, la comparaison et le contenu complet, puis :
+
+- **Accepter un dashboard** crée une nouvelle sauvegarde nommée dans le compte.
+  L'application Android garde son tableau courant ; restaurer explicitement la
+  copie via son écran habituel, avec prévisualisation et possibilité d'annulation.
+- **Accepter une DBC** crée un nouveau projet distinct, révision 1, dans l'éditeur
+  DBC commun. La base/révision d'origine n'est pas modifiée ; les signaux nouveaux
+  ou modifiés restent candidats, sans auto-validation de leur signification.
+- **Refuser** garde la proposition et sa décision sans créer de copie.
+
+La décision et sa copie sont enregistrées atomiquement. Rejouer la même décision
+renvoie le même reçu sans créer de doublon ; une décision contraire sur une
+proposition déjà traitée renvoie un conflit. Aucun outil MCP d'acceptation/refus
+n'est exposé. Ces routes HA restent réservées à Ingress/administrateur, même
+lorsque le client IA possède le droit de dépôt.
+
+Un `request_id` UUID canonique identifie le dépôt : même compte et même requête
+renvoient la même proposition ; réutiliser l'identifiant avec un contenu différent
+est refusé. Pour une DBC, `messages` contient les messages complets à ajouter ou
+remplacer par identité standard/étendue, tout le reste étant conservé depuis la
+révision de référence. Pour un dashboard, `document` contient la proposition JSON
+et `base_backup_id` peut désigner une sauvegarde du compte pour la comparaison.
+
+Limites : contenu 128 Kio, requête normalisée 192 Kio, revue stockée 256 Kio,
+32 messages DBC modifiés, 16 références de preuve et huit index par référence.
+L'analyse des preuves est limitée à 200000 enregistrements et refuse le dépassement.
+Le résumé des différences affiche au plus 100 changements en indiquant le total
+et l'abrègement ; le contenu complet de la proposition reste consultable. Ces
+limites ne permettent pas de déposer silencieusement une proposition partielle.
+
+### Rapport de couverture
+
+L'outil **`dbc_coverage`** et la rubrique **Couverture de la base DBC** comparent une
+DBC/révision explicites avec 1 à 16 captures du compte sélectionné. Choisir la base,
+les captures et une rubrique : **Messages DBC**, **Signaux DBC**, **Trames inconnues**,
+**Longueurs incompatibles**, **Pistes à examiner**. Les captures plus anciennes sont
+accessibles avec **Charger d'autres captures**. Le bus doit correspondre exactement ;
+aucune supposition ne fusionne Confort, Chargeur CD, LS.CONF ou un canal arbitraire.
+
+Le résumé porte sur toutes les trames filtrées, pas seulement la page affichée.
+Les rubriques distinguent :
+
+- Messages et signaux observés ou sans échantillon décodé.
+- Signatures CAN inconnues, identités standard/étendues séparées.
+- DLC incorrects, erreurs de décodage, valeurs indisponibles/non finies et signaux
+  multiplexés inactifs, qui ne sont pas assimilés à une définition absente.
+- Confiance candidate/inconnue déjà stockée dans les signaux ; le rapport n'invente
+  pas une signification et ne promeut pas le niveau de confiance.
+
+Chaque page répète les totaux, la DBC figée, les filtres et les empreintes des
+snapshots, ainsi que les avertissements et l'état d'envoi complet/partiel des captures.
+Les empreintes incluent aussi ces métadonnées : une finalisation sans nouvelle
+trame est donc détectée. L'interface refuse de poursuivre la pagination si les captures ont
+changé et invite à recalculer. En MCP, comparer `snapshots[].sha256` entre les
+pages et recommencer en cas de changement. Les preuves sont limitées à huit avec
+compteur total et indicateur d'abrègement, sans échantillonnage des statistiques.
+
+Bornes : 100000 enregistrements par dump, 200000 au total, deux millions
+d'évaluations de signaux, pages de 100 résultats maximum. Un dépassement refuse
+le rapport sans résultats partiels. **Non observé signifie seulement non observé
+dans les captures/filtres choisis**, pas absent du véhicule ni mal défini.
+
+## Assistant IA MCP (0.10.0)
+
+Installer `c4_backend-0.10.0.zip`, reconstruire/redémarrer l'add-on puis redémarrer
+Home Assistant pour charger les nouveaux relais de l'intégration **0.10.0**.
+Conserver les données et la configuration. Aucune installation sur HA n'est
+effectuée par les vérifications locales du dépôt.
+
+### Configuration depuis Home Assistant
+
+1. Ouvrir l'atelier depuis **Ingress Home Assistant**, sélectionner un compte,
+   puis l'onglet **Assistant IA**.
+2. Cocher les **appareils accessibles** et vérifier l'origine HTTPS publique issue
+   des réglages HA, puis activer et enregistrer. Le repli manuel se trouve dans
+   **Avancé** (par exemple `https://ma-maison.example`, sans chemin).
+3. Le panneau affiche l'adresse MCP et une configuration Codex à copier. Le bouton
+   **Tester la connexion publique** effectue réellement un ping HTTPS authentifié
+   depuis l'add-on, avec une clé temporaire expirant en 60 secondes puis révoquée.
+   Ce test ne prouve pas l'accessibilité depuis le cloud d'une autre application.
+4. Connecter l'application IA, puis vérifier son nom et son **adresse de retour**
+   dans les demandes d'autorisation avant d'approuver les appareils cochés.
+
+Le panneau de gestion n'est pas accessible avec un jeton d'appareil, une simple
+session navigateur hors Ingress, ou un jeton MCP. Les modifications exigent un
+en-tête dédié en plus des droits Ingress/administrateur. Ne pas exposer les routes
+`/api/v1/mcp-admin` dans un proxy public.
+
+Les réglages et autorisations sont stockés localement dans SQLite. Après le premier
+enregistrement dans le panneau, **ces réglages prennent la priorité** sur les options
+MCP V1 au redémarrage. Le jeton configuré V1 continue de fonctionner jusqu'à sa
+révocation explicite ; révoqué dans le panneau, il reste désactivé. Préférer une
+nouvelle clé générée dans le panneau pour son remplacement. Désactiver le MCP dans
+ce panneau bloque toutes les clés et autorisations OAuth, sans supprimer les données.
+
+Une clé personnelle est affichée **une seule fois**, en mémoire de la page, et expire
+après 90 jours. Copier sa valeur dans l'environnement du client, pas dans le dépôt.
+Les clés/token OAuth sont conservés sous forme d'empreintes uniquement. Chaque
+autorisation garde sa liste d'appareils ; changer la sélection par défaut prépare
+les **prochains** accès, sans modifier ceux déjà accordés. Utiliser **Connexions
+existantes → Appareils autorisés** pour modifier un accès précis, ou le révoquer.
+Changer l'origine HTTPS invalide les autorisations OAuth
+existantes pour ne jamais changer silencieusement leur audience.
+
+### OAuth et applications compatibles
+
+Le serveur propose OAuth code d'autorisation + **PKCE S256** pour clients publics,
+sans secret client, avec scope unique `canorama.read`. La page ouverte par le client
+attend une approbation dans **Assistant IA** ; elle ne permet pas de choisir elle-même
+un propriétaire ni de se connecter avec le token Android/HA. La demande expire en
+10 minutes et le code est à usage unique pendant 2 minutes. Les access tokens
+expirent après 1 heure ; les refresh tokens après 30 jours et sont remplacés à chaque
+utilisation. Le rejeu d'un refresh token révoque sa famille d'autorisation.
+
+Découverte publique (routes dédiées sur le même HTTPS HA) :
+
+- `/.well-known/oauth-protected-resource/api/c4_vts/mcp`
+- `/.well-known/oauth-authorization-server/api/c4_vts/oauth`
+- `/api/c4_vts/oauth/register`, `/authorize`, `/wait`, `/token`, `/revoke`
+
+Les réponses 401 du MCP annoncent la découverte dans `WWW-Authenticate`. Les clients
+s'enregistrent avec **DCR**, puis envoient la même URI `resource` et la même adresse
+de retour pendant tout l'échange. Pas de callback générique, wildcard, token dans
+l'URL, redirection implicite ou passage de cookies HA. Les inscriptions jamais
+autorisées expirent/peuvent être évincées ; elles ne bloquent pas définitivement
+les 128 places du registre. Les clients ayant reçu un consentement ne sont pas évincés.
+
+Le flux complet est testé avec le SDK MCP Python officiel (découverte, DCR,
+consentement, échange PKCE puis appel d'outil). Codex peut utiliser ce flux ou
+le Bearer manuel V1. **Pas de promesse universelle pour toutes les interfaces IA** :
+le client doit accepter Streamable HTTP et OAuth public avec DCR (ou une clé
+personnelle). Le chargement distant de documents CIMD, les clients confidentiels
+et les identifiants spécifiques à un fournisseur ne sont pas implémentés. Un
+client cloud doit pouvoir joindre l'URL HTTPS et les deux routes de découverte ;
+vérifier le proxy externe s'il filtre `/.well-known/`.
+
+La configuration OAuth Codex est simplement :
+
+```toml
+[mcp_servers.canorama]
+url = "https://<adresse-HA>/api/c4_vts/mcp"
+tool_timeout_sec = 45
+```
+
+Le mode clé personnelle reste disponible avec `bearer_token_env_var = "CANORAMA_MCP_TOKEN"`.
+Ne pas configurer un Bearer révoqué en même temps qu'OAuth. Voir les [options MCP
+officielles](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+### Analyses avancées et preuves
+
+Les nouveaux outils sont `signal_statistics`, `signal_timeseries`, `compare_marker`,
+`correlate_channels` et `detect_signal_patterns`. Fournir des sélecteurs explicites
+de signal DBC (`kind:signal`, bus, identité CAN standard/étendue, nom), ou d'octet/bit
+brut (`kind:byte|bit`, `byte_index`, `bit_index` LSB=0). Les signaux décodés exigent
+un `project_id` et une **révision figée**, avec bus exactement identique.
+
+- Statistiques complètes sur les échantillons sélectionnés, couverture/rejets,
+  min/max/moyenne/quantiles, transitions, périodes et index de preuves.
+- Série temporelle paginée, maximum 2000 points par réponse. Réduire `limit` si la
+  réponse MCP dépasse 1 Mio ; aucune donnée n'est supprimée silencieusement.
+- Avant/après un marqueur identifié par index, session et bus, dans une fenêtre
+  temporelle explicite ; aucune comparaison entre sessions par simple proximité.
+- Corrélations sur au plus 16 sélecteurs/120 paires, appariement temporel unique
+  dans la même session et tolérance explicite, sans interpolation. Trois paires
+  minimum ; les limites de couverture et l'agrégation des sessions sont signalées.
+- Compteurs +1 (bouclage seulement avec modulus explicite), séquences figées et
+  valeurs atypiques médiane/MAD : **hypothèses**, pas diagnostic ni sens d'un signal.
+
+Limites générales : 32 sélecteurs, 100000 enregistrements et 200000 observations
+sélectionnées par appel. Un dépassement refuse l'analyse plutôt que retourner des
+statistiques partielles. Les preuves sont bornées et signalées comme telles. Les
+grands entiers restent exacts dans les séries/comparaisons ; leurs agrégats float64
+sont explicitement marqués approximatifs. Les manques de timestamp, valeurs non
+finies, DLC incompatibles et branches multiplexées inactives sont comptabilisés.
+
+### Backups locaux et propositions de dashboards
+
+Le code Android confirme que **Fichier local** exporte déjà un document
+`CANorama.dashboard`, identique au format des backups conservés localement dans
+SQLite par l'add-on. Aucun fichier utilisateur local n'a été trouvé dans le dépôt
+lors de la recherche bornée ; les données privées de l'autoradio ne sont pas
+accessibles depuis ce projet et ne sont pas devinées.
+
+`list_dashboard_backups` et `read_dashboard_backup` lisent les snapshots du compte
+appairé, y compris au-delà des 100 premiers. Le téléchargement est paginé sur le
+texte exact : concaténer les blocs, conserver BOM/espaces/sauts de ligne et vérifier
+SHA-256 sur UTF-8. Ce sont des **sauvegardes**, pas la preuve du dashboard actuellement
+affiché sur Android. Seules les sauvegardes attribuables à un appareil appairé
+sont conservées et exposées.
+
+Dans **Assistant IA → Avancé → Tableau de bord local**, choisir un export JSON du PC,
+puis cliquer sur **Importer une copie dans le compte courant**. Rien n'est importé à la
+simple sélection du fichier ; le texte exact est validé, une copie immuable reçoit
+un UUID lié au compte, au contenu et au nom, puis le MCP peut la consulter. Réessayer
+le même import ne crée pas de doublon et ne remplace jamais un document. Aucun chemin
+arbitraire n'est accepté par l'API ou le MCP.
+
+La validation contrôle maintenant les champs Android, rendus, tailles, types,
+déclencheurs, sources runtime connues, entrées des panneaux, recettes de conversion
+et leurs dépendances, conditions et gardes, ainsi que l'empreinte DBC/bus explicites.
+La syntaxe des recettes est vérifiée **sans les exécuter**. Les types obsolètes sont
+refusés par prudence et les sources/champs manquants ne reçoivent pas de fausses valeurs.
+
+`preview_dashboard` (également disponible dans le panneau) produit un **schéma SVG
+représentatif** d'une page : grille et dimensions, cadrans/jauges/barres/voyants,
+sans inventer de mesures. Les fenêtres flottantes sont résumées, pas déclenchées.
+Les textes sont échappés et le SVG affiché comme image inerte. Ce n'est pas le
+moteur de rendu Android : vérifier le rendu final et les significations véhicule
+sur l'appareil avant tout remplacement. Le MCP reste sans écriture sur les DBC,
+dashboards Android, captures ou bus CAN.
+
+### Vérifications locales
+
+```powershell
+uv run --python 3.13 --with-requirements requirements-test.txt --with mcp==1.30.0 python -m pytest -q
+```
+
+Les tests UI ciblés sont `tests/editor_mcp.cjs` (Node), avec les régressions de
+navigation et d'adresses favorites existantes. Régénérer le catalogue à partir
+des sources Android après leur évolution : `uv run --python 3.13 python tests/export_dashboard_catalogue.py`.
+
+## Assistant IA MCP (0.9.0)
+
+### Installation et activation
+
+Installer `c4_backend-0.9.0.zip`, reconstruire/redémarrer l'add-on puis redémarrer
+Home Assistant pour charger l'intégration **0.9.0**. Conserver la configuration et
+le stockage existants. Aucun port hôte supplémentaire à ouvrir.
+
+Le serveur MCP est **désactivé tant que `mcp_token` est vide**. Ajouter dans la
+configuration de l'add-on, en conservant les autres options :
+
+```yaml
+mcp_token: "<jeton aléatoire dédié de 32 à 256 caractères ASCII sans espace>"
+mcp_account_id: "<id du compte C4 autorisé, 32 caractères hexadécimaux>"
+```
+
+Générer le jeton localement, par exemple `uv run --python 3.13 python -c "import
+secrets; print(secrets.token_urlsafe(32))"` (sur une seule ligne). Ne pas réutiliser
+`api_token`, un token Android, un token HA ou une session navigateur ; ne pas
+commettre le jeton dans le dépôt ni le mettre dans une URL.
+
+Pour trouver l'identifiant du compte, ouvrir l'onglet **Appairage** via Ingress :
+la réponse réseau de `GET api/v1/access`, visible dans les outils développeur du
+navigateur, contient `accounts[].id`. Choisir le compte propriétaire des dumps.
+Ce n'est **pas** `device_id`, ni l'identifiant d'un utilisateur Home Assistant.
+Aucun mode sans compte ou tous-comptes n'existe. Un compte supprimé rend son
+accès MCP invalide.
+Les DBC restent communes comme dans l'éditeur existant.
+
+Le jeton MCP ne fonctionne pas sur les APIs d'écriture. Pour révoquer l'accès,
+vider `mcp_token` puis redémarrer l'add-on ; pour le renouveler, remplacer sa valeur
+dans l'add-on et dans le client. Aucune nouvelle donnée n'est envoyée à une IA tant
+qu'un client ne se connecte et n'appelle les outils. Les résultats qu'il lit peuvent
+être transmis à son fournisseur de modèle : le traitement local des statistiques
+n'équivaut pas à une IA entièrement locale.
+
+### Connexion depuis Codex
+
+Dans la configuration MCP de Codex, déclarer :
+
+```toml
+[mcp_servers.canorama]
+url = "https://<adresse-HA>/api/c4_vts/mcp"
+bearer_token_env_var = "CANORAMA_MCP_TOKEN"
+tool_timeout_sec = 45
+```
+
+Fournir `CANORAMA_MCP_TOKEN` dans l'environnement du processus qui lance le client
+(VS Code/Codex), avec la même valeur que `mcp_token`, puis relancer ce processus
+si nécessaire. Ce guide n'installe pas automatiquement le serveur dans le client.
+Voir la [configuration officielle Codex](https://learn.chatgpt.com/docs/extend/mcp?surface=cli).
+
+Exemple de demande : « Lis la DBC et les dumps de mon compte. Compare les captures,
+sépare observations et hypothèses, puis propose un dashboard CANorama et trois
+évolutions utiles. Cite les dumps, index de trames et révisions DBC utilisés. »
+
+### Outils et pagination
+
+| Outil | Fonction |
+| --- | --- |
+| `list_dbcs` | Inventaire des DBC communes et dernière révision |
+| `read_dbc` | Messages et signaux, commentaires, unités, énumérations, confiance |
+| `read_signals` | Pagination indépendante des signaux, filtre par identité CAN |
+| `export_dbc` | Texte DBC exact par blocs de caractères et son SHA-256 |
+| `list_dumps` | Inventaire des dumps du seul compte configuré |
+| `read_dump` | Métadonnées, trames, marqueurs, annotations et décodage facultatif |
+| `analyze_dump` | Comptages, DLC, période médiane, masque de bits variables, couverture DBC |
+| `compare_dumps` | Signatures ajoutées/absentes/communes, différences de payloads/statistiques |
+| `dashboard_catalogue` | Types Android, dimensions par défaut et format des sources |
+| `validate_dashboard` | Grille, types, sources DBC, empreintes, gardes, conditions et favoris, sans sauvegarde |
+
+Les listes utilisent `offset`, `limit` et `next_offset` (null à la fin). Dans
+`read_dump`, les trames, marqueurs et annotations ont des totaux et curseurs
+indépendants : `next_offset`, `marker_next_offset`, `annotation_next_offset`.
+Les marqueurs suivent le bus/la fenêtre temporelle, mais ne sont pas filtrés par
+identité CAN ; les annotations décrivent la capture entière. Épingler la `revision`
+retournée lors de la lecture de pages DBC/export, sinon la dernière peut changer.
+En cas de réponse trop volumineuse, réduire `limit`. Pour un message DBC très
+documenté, utiliser `read_dbc(include_signals=false)` puis `read_signals(limit=1)`.
+
+L'analyse porte sur **toutes les trames filtrées**, pas seulement la page affichée.
+Les index de preuves retournés (huit premiers au maximum par signature) sont un
+échantillon explicite pour retrouver les trames avec `read_dump`, pas une capture
+tronquée. Les périodes réutilisent les règles du parseur : pas de calcul entre
+sessions distinctes, ni d'invention d'horodatages manquants. Le masque mesure les
+bits ayant varié par rapport au premier octet observé ; ce n'est pas une preuve
+de la signification d'un signal.
+
+Pour décoder, fournir `project_id`, la `revision` et un `channel` correspondant
+**exactement** au bus déclaré de la DBC. Si un dump a un autre nom de canal, créer
+explicitement une référence DBC avec le bon bus dans l'éditeur ; le MCP ne fusionne
+pas Confort/Chargeur CD/LS.CONF ni can0/can1 par supposition. Les identifiants standard
+et étendus restent distincts et les DLC incompatibles sont signalés sans décodage.
+
+### Dashboards et limites de la V1
+
+Les sources Android utilisent `<identifiant BO_ décimal>:<nom du signal>`, et non
+un identifiant hexadécimal. Pour une trame étendue, le BO_ inclut le drapeau DBC
+`0x80000000`. Le champ `dbc` d'une source est le SHA-256 du **texte exact chargé
+sur Android**. L'export canonique du backend peut différer octet pour octet de la
+DBC initialement importée : charger l'export correspondant sur Android avant
+d'utiliser son empreinte, sans remplacer silencieusement une DBC existante.
+Les valeurs décodées incluent déjà facteur et offset DBC : ne pas les réappliquer.
+
+La validation n'écrit rien, n'importe pas le dashboard et ne garantit ni le rendu,
+ni les recettes de conversion, ni les entrées complètes des panneaux, ni les sources runtime Android, ni les
+significations supposées sur véhicule. Ces limites sont aussi renvoyées dans les
+avertissements de l'outil. Privilégier les instruments génériques à sources DBC
+explicites pour une première proposition portable, puis prévisualiser sur Android.
+Le catalogue est généré depuis les sources Android ; le régénérer après modification
+via `uv run --python 3.13 python tests/export_dashboard_catalogue.py`.
+
+Transport V1 : Streamable HTTP stateless à réponses JSON, protocole `2025-11-25`
+(également `2025-06-18` et `2025-03-26`), sans SSE, session, OAuth ou outils d'écriture.
+Les clients natifs capables d'envoyer un Bearer sont visés. Les requêtes portant un
+`Origin` navigateur sont refusées. La compatibilité avec tous les connecteurs cloud
+Claude/ChatGPT n'est **pas** annoncée ; certains nécessitent OAuth ou un accès depuis
+leur cloud, à ajouter séparément si besoin.
+
+Endpoint interne : `/api/v1/mcp` ; public : `/api/c4_vts/mcp`. POST JSON-RPC exige
+`Accept: application/json, text/event-stream` ; GET/DELETE renvoient 405. Limites :
+256 Kio en entrée, 1 Mio par réponse, réception en 10 s, huit relais simultanés et
+quatre appels d'analyse simultanés, timeout réseau backend 30 s. Aucun jeton,
+cookie ou identifiant Supervisor n'est inclus dans les résultats. Le relais ne
+transmet que les en-têtes Bearer et de protocole nécessaires, jamais les cookies,
+et refuse les redirections. Les limites d'import existantes restent inchangées.
+
+Vérification optionnelle avec le client Python MCP officiel :
+
+```powershell
+uv run --python 3.13 --with-requirements requirements-test.txt --with mcp==1.30.0 python -m pytest -q tests/test_mcp_sdk.py
+```
+
 ## Adresses favorites HA ↔ autoradio (0.8.1)
 
 Installer `c4_backend-0.8.1.zip`, reconstruire/redémarrer l'add-on, puis redémarrer
@@ -17,8 +557,8 @@ Stockage SQLite indépendant, isolé par propriétaire. Le navigateur authentifi
 gère ses lignes ; les tokens d'appareils acceptés peuvent lire leur propre liste
 et envoyer des mutations sur le seul endpoint de synchronisation dédié.
 Aucun accès aux favoris d'un autre compte ni aux autres lectures
-de trajets/captures n'est ajouté. Le token administratif historique conserve son
-espace legacy distinct : choisir le bon compte pour remplir la liste de l'autoradio.
+de trajets/captures n'est ajouté. Le jeton administratif ne permet pas de lire
+ou d'écrire ces données sans session de compte.
 
 Routes internes : GET/POST `/api/v1/favorite-addresses`, PUT/DELETE
 `/api/v1/favorite-addresses/{uuid}`. POST crée l'UUID et répond 201 ; PUT répond 200 ;
@@ -74,21 +614,10 @@ acceptées/refusées de l’historique ne le maintiennent pas à l’écran.
 Les listes, fenêtres et téléchargements des captures n’affichent plus le nom
 ou l’identifiant d’appareil, conservé dans les données brutes comme provenance.
 
-Les anciennes données ne sont pas automatiquement attribuées à un compte :
-le jeton administratif historique conserve un espace legacy distinct. Une
-migration explicite utilise les routes privées `GET /api/v1/access/ownership`
-puis `POST /api/v1/access/migrate` avec `account_id`, `operation_id` hexadécimal
-de 32 caractères et `expected_totals` (trips, captures, dumps). Réserver ces
-routes à Ingress authentifié ou au jeton administratif ; elles ne sont pas relayées
-sur le HTTPS public Android. Effectuer aussi une sauvegarde Supervisor avant.
-
-La migration vérifie les nombres sous transaction et crée une sauvegarde SQLite
-dans `/data/ownership_backups/`. Elle change uniquement les propriétaires,
-pas les IDs, empreintes, fichiers ou annotations. Une opération rejouée avec le
-même identifiant renvoie son reçu, sans déplacer de nouvelles données arrivées
-entre-temps. Les prochains trajets et nouveaux Save appartiennent au compte
-émetteur ; les derniers blocs d’un Save déjà déplacé terminent ce Save dans
-son compte de destination. Les anciens envois identiques restent acquittés.
+Les données privées appartiennent à leur compte appairé. Les anciens accès sans
+compte et les routes de réattribution globale ne sont plus disponibles depuis
+0.11.6. Les correspondances de lots déjà attribués sont conservées uniquement
+pour terminer les envois en cours et acquitter leurs rejeux sans duplication.
 
 ## Sauvegardes cloud du tableau de bord (0.7.0)
 
@@ -103,8 +632,8 @@ sont `/api/v1/dashboard-backups`. Les deux GET exigent `?device_id=...`.
 Chaque requête exige `Authorization: Bearer <token>` et n’est jamais mise en cache.
 Un token d’appareil accepté ne lit/écrit que ses propres sauvegardes ; il n’acquiert
 aucune lecture générale des trajets, captures, DBC ou exports. Les droits existants
-du navigateur sont limités à l’appareil du compte sélectionné ; l’administrateur
-conserve son accès explicite aux sauvegardes par identifiant d’appareil.
+du navigateur sont limités à l’appareil du compte sélectionné. Le jeton administratif
+ne remplace pas une session appairée pour lire ou écrire ces sauvegardes privées.
 
 POST reçoit `{id,device_id,name,document,sha256}` : UUID canonique, identifiant
 appareil habituel, nom de 1 à 80 caractères, document JSON **sous forme de chaîne**
