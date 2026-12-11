@@ -1,0 +1,18 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'com.fensoft.canoramapoc'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.fensoft.canoramapoc'
+        minSdk 23
+        targetSdk 28
+        versionCode 7
+        versionName '0.7-poc'
+    }
+    compileOptions { sourceCompatibility JavaVersion.VERSION_1_8; targetCompatibility JavaVersion.VERSION_1_8 }
+    signingConfigs { debug { storeFile rootProject.file('build/debug.keystore'); storePassword 'android'; keyAlias 'poc'; keyPassword 'android' } }
+}
+dependencies {
+    implementation 'androidx.car.app:app:1.4.0'
+    implementation 'androidx.car.app:app-projected:1.4.0'
+}

@@ -65,14 +65,15 @@ final class VoiceController {
                     if(!session.accept(token))return;releaseRecognizer();clearDeadline();ArrayList<String> words=data==null?null:data.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                     if(destroyed||SimulationService.learningButton||!config.prefs.getBoolean("enabled",true)){close();return;}
                     if(words==null||words.isEmpty()){card.setStage(VoiceCard.Stage.ERROR);status.setText("Je n'ai pas compris");dismissLater(token,2500);return;}
-                    String text=words.get(0);CockpitAndroidEvents.get(context).voice("recognized",text);transcript.setText(text);VoiceCommands.Match match=VoiceCommands.resolve(text,config.grammar());
+                    VoiceCommands.Recognition recognition=VoiceCommands.recognize(words,config.grammar());
+                    String text=recognition.text;CockpitAndroidEvents.get(context).voice("recognized",text);transcript.setText(text);VoiceCommands.Match match=recognition.match;
                     if(match.ids.size()!=1){card.setStage(VoiceCard.Stage.ERROR);status.setText(match.ids.isEmpty()?"Commande non reconnue":"Plusieurs actions correspondent · précisez");dismissLater(token,3500);return;}
                     if(match.id.equals("cancel")){close();return;}
                     VoiceActions.Reply reply=actions.execute(match);card.setStage(VoiceCard.Stage.RESULT);status.setText(reply.text);
                     if(config.prefs.getBoolean("tts",true)&&(reply.information||config.prefs.getBoolean("confirm",false)))speak(token,reply.text);else dismissLater(token,2500);
                 }
             });
-            Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fr-FR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,1);
+            Intent intent=new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL,RecognizerIntent.LANGUAGE_MODEL_FREE_FORM).putExtra(RecognizerIntent.EXTRA_LANGUAGE,"fr-FR").putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS,true).putExtra(RecognizerIntent.EXTRA_MAX_RESULTS,10);
             deadline=()->{if(session.current(token)){close();Toast.makeText(context,"Écoute annulée après 30 secondes",Toast.LENGTH_SHORT).show();}};main.postDelayed(deadline,30000);recognizer.startListening(intent);
         }catch(RuntimeException e){close();Toast.makeText(context,"Impossible de démarrer le vocal",Toast.LENGTH_LONG).show();}
     }
@@ -80,7 +81,7 @@ final class VoiceController {
     private void showCard(){
         card=new VoiceCard(context,()->{if(recognizer!=null)try{recognizer.stopListening();}catch(RuntimeException ignored){close();}},this::close);
         status=card.status;transcript=card.transcript;
-        int width=Math.min(dp(500),context.getResources().getDisplayMetrics().widthPixels-dp(24));int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+        int width=Math.min(dp(500),context.getResources().getDisplayMetrics().widthPixels-dp(24));int type=AndroidCompat.overlayType();
         WindowManager.LayoutParams p=new WindowManager.LayoutParams(width,-2,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);p.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;p.y=dp(56);p.setTitle("CANorama voice card");windows.addView(card,p);
     }
     private void speak(long token,String text){
@@ -89,6 +90,7 @@ final class VoiceController {
         if(ttsReady&&tts!=null){speakReady(token,text);return;}
         try{tts=new TextToSpeech(context,result->main.post(()->{if(!session.same(token)||card==null)return;if(result!=TextToSpeech.SUCCESS){stopTts();dismissLater(token,2500);return;}ttsReady=true;speakReady(token,text);}),"com.google.android.tts");}catch(RuntimeException e){dismissLater(token,2500);}
     }
+    @SuppressWarnings("deprecation") // Legacy focus pairs with releaseFocus on API 23; onError(String) is abstract.
     private void speakReady(long token,String text){
         if(!session.same(token)||card==null)return;
         String chosen=config.prefs.getString("tts_voice","");int applied=TextToSpeech.ERROR;
@@ -105,6 +107,7 @@ final class VoiceController {
         });
         if(tts.speak(text,TextToSpeech.QUEUE_FLUSH,null,id)==TextToSpeech.ERROR){releaseFocus();dismissLater(token,2500);}
     }
+    @SuppressWarnings("deprecation") // Paired with the legacy focus request for API 23 compatibility.
     private void releaseFocus(){if(focus){audio.abandonAudioFocus(focusListener);focus=false;}focusListener=null;}
     private void clearDeadline(){if(deadline!=null){main.removeCallbacks(deadline);deadline=null;}}
     private void dismissLater(long token,long ms){clearDeadline();deadline=()->{if(session.same(token))close();};main.postDelayed(deadline,ms);}

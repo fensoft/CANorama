@@ -1,0 +1,20 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:orientation="vertical" android:padding="12dp" android:background="#182536">
+    <TextView android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="CANorama · POC" android:textSize="18sp" android:textColor="#FFFFFF" />
+    <TextView android:id="@+id/widget_value" android:layout_width="match_parent" android:layout_height="0dp"
+        android:layout_weight="1" android:gravity="center" android:text="—"
+        android:textSize="34sp" android:textColor="#53DBAD" />
+    <TextView android:id="@+id/widget_status" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:text="Données simulées · liaison absente" android:textSize="12sp" android:textColor="#FFCC66" />
+    <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="horizontal" android:paddingTop="8dp">
+        <TextView android:id="@+id/widget_pause" android:layout_width="0dp" android:layout_height="48dp"
+            android:layout_weight="1" android:gravity="center" android:background="#236D59"
+            android:text="Pause" android:textColor="#FFFFFF" android:textSize="14sp" />
+        <TextView android:id="@+id/widget_reset" android:layout_width="0dp" android:layout_height="48dp"
+            android:layout_weight="1" android:layout_marginLeft="6dp" android:gravity="center"
+            android:background="#304D77" android:text="Reset" android:textColor="#FFFFFF" android:textSize="14sp" />
+    </LinearLayout>
+</LinearLayout>

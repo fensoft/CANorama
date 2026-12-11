@@ -74,6 +74,7 @@ final class ThemeUi {
         }
         @Override public void setAlpha(int value){alpha=value;invalidateSelf();}
         @Override public void setColorFilter(ColorFilter filter){p.setColorFilter(filter);invalidateSelf();}
+        @SuppressWarnings("deprecation") // Abstract Drawable contract on the oldest supported Android versions.
         @Override public int getOpacity(){return PixelFormat.TRANSLUCENT;}
     }
     private ThemeUi(){}

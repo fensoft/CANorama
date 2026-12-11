@@ -18,6 +18,10 @@
 .gradle/
 .idea/
 .vscode/
+!/.vscode/
+/.vscode/*
+!/.vscode/tasks.json
+!/.vscode/launch.json
 local.properties
 *.log
 

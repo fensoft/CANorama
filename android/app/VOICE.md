@@ -38,6 +38,9 @@ carte que la touche CAN et utilise le même second appui pour annuler.
 - Pour chaque action, activer/désactiver et modifier les formulations (une par ligne).
   Restaurer les valeurs d'origine n'efface pas les autres actions.
 - Pour les applications, sélectionner la véritable application cible installée.
+  L'action **Ouvrir ZLink / CarPlay / Android Auto** cible ZLink par défaut ; son
+  bouton **Application cible** permet de choisir une autre application de projection.
+  Elle ouvre cette application, sans garantir la connexion effective du téléphone.
 - Pour les questions physiques (autonomie, carburant, consommation moyenne,
   température extérieure), choisir si nécessaire **le signal véhicule de cette
   réponse**. Le sélecteur DBC est celui de CANorama. La référence DBC, le bus, le
@@ -96,6 +99,10 @@ Le [catalogue](src/com/fensoft/c4/VoiceCommands.java) définit les valeurs d'ori
   « change de morceau », « reviens au morceau précédent ».
 - Applications : « ouvre Waze », « affiche le GPS », « lance Spotify »,
   « ouvre la radio », « ouvre le téléphone » (ouvre le Bluetooth, ne passe aucun appel).
+- Projection téléphone : « ouvre ZLink », « ouvrir z link », « lance CarPlay »,
+  « lancer car play », « mets Android Auto », « démarre Apple CarPlay »,
+  « passe sur Android Auto », « connecte CarPlay » ou simplement « CarPlay ».
+  Toutes ces formulations ouvrent la même application cible personnalisable.
 - Pages : « retourne à l'accueil » (tableau de bord Trajet), « affiche les trajets »
   (Historique), « affiche les données de la voiture » (tableau de bord),
   « ouvre le journal CAN », « ouvre les paramètres ».
@@ -108,10 +115,39 @@ Le [catalogue](src/com/fensoft/c4/VoiceCommands.java) définit les valeurs d'ori
   « navigue vers {destination} », « va à {destination} », « va à mon favori garage ».
 - Annulation : « annule », « laisse tomber », « ferme l'assistant ».
 
+Les valeurs d'origine comprennent aussi les infinitifs et de nombreuses variantes :
+« ouvrir Waze », « jouer de la musique », « afficher la caméra de recul »,
+« naviguer vers maison », « naviguer vers la maison », « rentrer chez moi »,
+« ramène-moi chez moi », « aller au travail », « conduis-moi au bureau »,
+« itinéraire pour Paris », « direction Lyon ». La transcription « naviger vers »
+est également acceptée. Maison et travail restent des destinations enregistrées,
+pas des recherches d'adresses portant ces noms. « S'il te plaît » et
+« s'il vous plaît » sont acceptés en début ou fin de commande.
+Les formulations personnalisées remplacent toujours les valeurs d'origine de
+l'action : utiliser **Valeurs d'origine** dans son édition pour récupérer les
+nouveaux équivalents si cette action avait déjà été personnalisée.
+
+Le catalogue accepte également les tournures courantes : « basculer sur Android
+Auto », « démarrer ZLink », « ouvre zed link », « lance la projection du téléphone »,
+« ramène-moi à mon domicile », « on rentre chez nous », « emmène-moi au boulot »,
+« je veux aller à Paris », « itinéraire jusqu'à mon travail », « montre la caméra
+arrière », « il reste combien dans le réservoir », « on a fait combien de
+kilomètres », « ça fait combien de temps qu'on roule ». Applications et affichages
+reconnaissent plusieurs verbes à l'impératif et à l'infinitif. Les actions acceptent
+jusqu'à **512 formulations** chacune. Les valeurs d'origine sont pré-normalisées
+pour que l'élargissement du catalogue ne ralentisse pas la recherche vocale.
+
 La reconnaissance est française. Les accents, la casse et la ponctuation sont
 normalisés ; pas de correspondance floue ni de LLM. Les expressions complètes sont
 prioritaires sur les destinations libres. Aucune action sur un résultat provisoire,
-une phrase inconnue ou une ambiguïté. Une réponse finale ne peut s'exécuter qu'une fois.
+une ambiguïté. Jusqu'à dix transcriptions finales sont demandées à Google (le
+nombre réellement fourni dépend du moteur). Les propositions reçues sont essayées
+dans leur ordre de classement : une transcription inconnue est ignorée au profit
+de la suivante, et la première commande reconnue est retenue. Si cette commande
+correspond à plusieurs actions, rien n'est exécuté ; les propositions suivantes
+ne servent pas à contourner cette ambiguïté. La carte affiche la transcription
+retenue. Si aucune proposition n'est comprise, aucune action n'est exécutée.
+Une réponse finale ne peut s'exécuter qu'une fois.
 
 ## Informations et limites
 

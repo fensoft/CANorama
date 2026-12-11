@@ -29,6 +29,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         super.onCreate(saved);
         LegacyDashboardMigration.initialize(this);
         AdbStartup.applyIfEnabled(this);
+        YLogSettings.applyAtStartup(this,saved!=null);
         getWindow().addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); applyFullscreen();
         android.content.Intent service = new android.content.Intent(this, SimulationService.class);
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
@@ -72,6 +73,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private View shortcutView;
     private String renderedShortcuts="";
     private boolean layoutEditing;
+    // Kept on the activity: the first click may rebuild the shortcut bar.
+    private long lastDashboardClick;
     private SettingsPanel settingsPanel;
     private final SettingsPanel.State settingsState=new SettingsPanel.State();
     private TextView trash;
@@ -212,6 +215,10 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private void renderSettingsCategory(String category,LinearLayout parent){
         live=null;
         switch(category){
+            case "plugins":{
+                LinearLayout plugins=settingsCard(parent,"Plugin","Profils exécutés par l’ESP.");
+                EspPluginsSettings.render(this,plugins);break;
+            }
             case "can":{
                 LinearLayout can=settingsCard(parent,"Liaison CAN","Connecter l’autoradio à l’ESP en USB ou au simulateur Windows par IP.");
                 if(SimulationService.canBridge!=null){SimulationService.canBridge.settings(this,can,()->showScreen());live=(TextView)can.findViewWithTag(SettingsUi.STATUS_TAG);}
@@ -251,6 +258,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             case "sync":{
                 LinearLayout connection=settingsCard(parent,"Intégration Home Assistant","Synchroniser les captures CAN, les trajets et les références DBC avec l’intégration C4 VTS de Home Assistant (HA).");
                 settingsAction(connection,"Configurer la connexion Home Assistant",()->configureSync());
+                settingsAction(connection,"Adresses favorites · Home Assistant",()->startActivity(new android.content.Intent(this,FavoriteAddressesActivity.class)));
                 live=SettingsUi.status(this,connection,"");
                 syncRetry=SettingsUi.action(this,connection,"Réessayer",()->{requestCaptureSync();syncRetry.setVisibility(View.GONE);});
                 settingsAction(connection,"Options avancées",this::showSyncAdvanced);
@@ -273,6 +281,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             case "applications":{
                 LinearLayout applications=settingsCard(parent,"Applications","Gérer les applications de l’autoradio.");
                 settingsAction(applications,"Vérifier les mises à jour de CANorama",()->updater.check(true));
+                YLogSettings.settings(this,applications);
                 settingsAction(applications,"Arrêter Zlink",()->{try{getPackageManager().getApplicationInfo("com.zjinnova.zlink",0);android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);manager.killBackgroundProcesses("com.zjinnova.zlink");Toast.makeText(this,"Pour arrêter complètement Zlink, choisissez Forcer l’arrêt.",Toast.LENGTH_LONG).show();startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.zjinnova.zlink")));}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,"Zlink introuvable",Toast.LENGTH_LONG).show();}catch(RuntimeException e){Toast.makeText(this,"Impossible d’ouvrir les réglages de Zlink",Toast.LENGTH_LONG).show();}});break;
             }
         }
@@ -355,14 +364,23 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             ImageView icon=new ImageView(this);icon.setImageDrawable(drawable);if(!internal.isEmpty())icon.setColorFilter(theme().accent);icon.setAlpha(0.9f);tile.addView(icon,new LinearLayout.LayoutParams(72,72));
             LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(96,96);params.setMargins(4,0,4,0);row.addView(tile,params);
             tile.setOnClickListener(v->{
+                if("Trajet".equals(internal)){
+                    long now=android.os.SystemClock.uptimeMillis();
+                    boolean doubleClick=lastDashboardClick>0&&now-lastDashboardClick<=android.view.ViewConfiguration.getDoubleTapTimeout();
+                    lastDashboardClick=doubleClick?0:now;
+                    if(!"Trajet".equals(page)||dashboardGrid==null){page="Trajet";showScreen();}
+                    if(doubleClick&&dashboardGrid!=null)dashboardGrid.choosePage();return;
+                }
+                lastDashboardClick=0;
                 if(!internal.isEmpty()){if(VoicePreferences.CAN_ACTION.equals(internal)){VoiceController.request(this);return;}if(internal.equals("CVBS"))startActivity(new android.content.Intent(this,CvbsActivity.class));else{page=internal;showScreen();}}
                 else try{android.content.Intent launch=item.optBoolean("application")?pm.getLaunchIntentForPackage(cn.getPackageName()):new android.content.Intent().setComponent(cn);if(launch==null)throw new android.content.ActivityNotFoundException();startActivity(launch.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK));}
                 catch(RuntimeException e){Toast.makeText(this,"Impossible de lancer ce raccourci",Toast.LENGTH_SHORT).show();}
             });
             tile.setOnLongClickListener(v->{
+                lastDashboardClick=0;
                 if(!layoutEditing){setLayoutEditing(true);return true;}
                 trash.setVisibility(View.VISIBLE);android.content.ClipData clip=android.content.ClipData.newPlainText("shortcut","");View.DragShadowBuilder shadow=new View.DragShadowBuilder(v);
-                boolean started=android.os.Build.VERSION.SDK_INT>=24?v.startDragAndDrop(clip,shadow,stored,0):v.startDrag(clip,shadow,stored,0);if(!started)trash.setVisibility(View.GONE);return started;
+                boolean started=AndroidCompat.startDrag(v,clip,shadow,stored);if(!started)trash.setVisibility(View.GONE);return started;
             });
             tile.setOnDragListener((v,event)->{
                 switch(event.getAction()){
@@ -459,7 +477,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         },"capture-delete").start();
     }
     private void exportCanCsv(){android.content.Intent export=new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("text/csv").putExtra(android.content.Intent.EXTRA_TITLE,"capture-can.csv");startActivityForResult(export,701);}
-    @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(dashboardBackup!=null&&dashboardBackup.result(request,result,data))return;if(request==702&&result==RESULT_OK&&data!=null&&data.getData()!=null){vehicleDbc.export(this,data.getData());return;}if(request==701&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Destination indisponible");vehicleStore.writeCsv(out);Toast.makeText(this,"Capture exportée",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show();}}}
+    @Override protected void onActivityResult(int request,int result,android.content.Intent data){super.onActivityResult(request,result,data);if(request==703&&result==RESULT_OK&&data!=null&&data.getData()!=null){CanBridge.exportCaptured(this,data.getData());return;}if(dashboardBackup!=null&&dashboardBackup.result(request,result,data))return;if(request==702&&result==RESULT_OK&&data!=null&&data.getData()!=null){vehicleDbc.export(this,data.getData());return;}if(request==701&&result==RESULT_OK&&data!=null&&data.getData()!=null){try(java.io.OutputStream out=getContentResolver().openOutputStream(data.getData())){if(out==null)throw new IOException("Destination indisponible");vehicleStore.writeCsv(out);Toast.makeText(this,"Capture exportée",Toast.LENGTH_SHORT).show();}catch(IOException e){Toast.makeText(this,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show();}}}
     // Display sources belong to widgets/overlays; legacy targets remain executable.
     private static final String[] ASSOCIATION_ACTIONS={"Brightness +","Brightness -","SET Luminosité","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","DARK Android","Retour Android","Accueil Android","Assistant vocal","Focus suivant","Focus précédent","Focus valider","Aucune action"};
     private static final String[] ASSOCIATION_LABELS={"Luminosité +","Luminosité −","SET Luminosité · valeur décodée (%)","Piste suivante","Piste précédente","Lecture / pause","Caméra","Quitter caméra","DARK Android","Retour Android (ESC)","Accueil Android (ESC long)","Assistant vocal","Focus suivant","Focus précédent","Focus valider","Aucune action"};

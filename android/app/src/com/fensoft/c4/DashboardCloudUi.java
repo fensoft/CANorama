@@ -40,7 +40,11 @@ final class DashboardCloudUi {
     }
     private <T> void request(String message,Work<T> work,Success<T> success,Failure failure){
         if(a.isDestroyed()||a.isFinishing())return;
-        ProgressDialog progress=new ProgressDialog(a);progress.setMessage(message);progress.setIndeterminate(true);progress.setCancelable(true);
+        ProgressBar spinner=new ProgressBar(a);spinner.setIndeterminate(true);
+        int padding=SettingsUi.dp(a,24);LinearLayout content=new LinearLayout(a);content.setGravity(android.view.Gravity.CENTER_VERTICAL);content.setPadding(padding,padding,padding,padding);
+        content.addView(spinner,new LinearLayout.LayoutParams(SettingsUi.dp(a,40),SettingsUi.dp(a,40)));
+        TextView label=SettingsUi.label(a,message,16,ThemeUi.current(a).text);label.setPadding(padding,0,0,0);content.addView(label,new LinearLayout.LayoutParams(0,-2,1));
+        AlertDialog progress=new AlertDialog.Builder(a).setView(content).setCancelable(true).create();
         AtomicBoolean ignored=new AtomicBoolean();AtomicReference<Future<?>> future=new AtomicReference<>();
         Application.ActivityLifecycleCallbacks lifecycle=new Application.ActivityLifecycleCallbacks(){
             public void onActivityDestroyed(Activity owner){if(owner==a){ignored.set(true);Future<?> pending=future.get();if(pending!=null)pending.cancel(true);progress.dismiss();}}

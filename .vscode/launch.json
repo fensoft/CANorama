@@ -1,0 +1,26 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Émulateur Android",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/android/scripts/start-dev.ps1\" -Target Emulator",
+      "cwd": "${workspaceFolder}"
+    },
+    {
+      "name": "Simulateur CAN Windows",
+      "type": "node-terminal",
+      "request": "launch",
+      "command": "powershell.exe -NoProfile -ExecutionPolicy Bypass -File \"${workspaceFolder}/android/scripts/start-dev.ps1\" -Target Simulator",
+      "cwd": "${workspaceFolder}"
+    }
+  ],
+  "compounds": [
+    {
+      "name": "Émulateur + simulateur CAN",
+      "configurations": ["Émulateur Android", "Simulateur CAN Windows"],
+      "stopAll": true
+    }
+  ]
+}

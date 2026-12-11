@@ -29,10 +29,16 @@ final class DashboardOverlays {
             }for(Slot removed:slots.values())remove(removed);slots.clear();slots.putAll(next);encoded=current;restored=revision;
         }
         if(Build.VERSION.SDK_INT>=23&&!Settings.canDrawOverlays(context)||ThemeUi.dark(context)){for(Slot s:slots.values())remove(s);return;}
-        DashboardValues values=new DashboardValues(context);long now=SystemClock.elapsedRealtime();String preview=p.getLong("preview_until",0)>now?p.getString("preview",""):"";
+        DashboardValues values=new DashboardValues(context);long now=SystemClock.elapsedRealtime();
+        long previewUntil=p.getLong("preview_until",0);
+        // elapsedRealtime restarts at boot; a persisted deadline must never become an hours-long preview.
+        boolean previewActive=previewUntil>now&&previewUntil-now<=5000;
+        String preview=previewActive?p.getString("preview",""):"";
+        if(!previewActive&&(p.contains("preview")||p.contains("preview_until")))p.edit().remove("preview").remove("preview_until").apply();
         Map<Slot,Boolean> requested=new LinkedHashMap<>();List<OverlayPolicy.Candidate> candidates=new ArrayList<>();
         for(Slot slot:slots.values()){
             DashboardLayout.Item i=slot.item;DashboardLayout.Source trigger=i.inputs.get("trigger");double value=trigger==null||trigger.key.isEmpty()?values.read(i):values.read(trigger);
+            if(i.type.equals("radar")&&i.trigger.equals("reverse"))value=values.radarActivity(i);
             if(PortablePanels.isPanel(i.type)){
                 if(trigger==null||trigger.key.isEmpty())value=values.portable(i).trigger(i.trigger);
                 else {String text=values.readText(trigger);try{value=text==null?Double.NaN:Double.parseDouble(text);}catch(NumberFormatException e){value=i.trigger.equals("change")?text.hashCode():text.isEmpty()?Double.NaN:1;}}
@@ -44,6 +50,7 @@ final class DashboardOverlays {
             });
             // A missing gate resets change baselines; reconnecting never creates a false popup.
             Map<String,String> fields=trigger!=null&&i.trigger.equals("change")?values.changeValues(trigger):Collections.emptyMap();
+            if(i.trigger.equals("change")&&PortablePanels.isPanel(i.type)&&(trigger==null||trigger.key.isEmpty()))fields=values.portable(i).changeValues();
             boolean show=!fields.isEmpty()?slot.rule.visibleChanges(i,gate?fields:Collections.emptyMap(),now)&&gate:slot.rule.visible(i,gate?value:Double.NaN,gate&&values.reverse(i),now)&&gate;
             if(i.trigger.equals("always")&&PortablePanels.isPanel(i.type))show&=values.portable(i).available();
             else if(i.trigger.equals("always")&&!i.source.key.isEmpty())show&=values.available(i);
@@ -71,7 +78,7 @@ final class DashboardOverlays {
         Point screen=new Point();windows.getDefaultDisplay().getSize(screen);float density=context.getResources().getDisplayMetrics().density;
         int width=Math.min(screen.x,Math.round((i.type.equals("radar")?220:280)*density*i.size/100));
         int height=Math.min(screen.y,Math.max(Math.round(60*density),i.type.equals("radar")?Math.round(width*1.5f):Math.round(width*i.h/(float)i.w)));
-        int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;
+        int type=AndroidCompat.overlayType();
         WindowManager.LayoutParams lp=new WindowManager.LayoutParams(width,height,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);lp.gravity=Gravity.TOP|Gravity.LEFT;
         org.json.JSONObject positions=DashboardConfig.positions(context).optJSONObject(i.id);String anchor=positions==null?"":positions.optString("anchor","");
         float fx=i.position.endsWith("left")?0:i.position.endsWith("right")?1:.5f,fy=i.position.startsWith("top")?0:i.position.startsWith("bottom")?1:.5f;

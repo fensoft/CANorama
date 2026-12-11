@@ -28,6 +28,11 @@ public final class PortablePanelsTest {
         return PortablePanels.read(i, s -> values.get(s.key));
     }
     public static void main(String[] args) {
+        for(String missing:new String[]{"—","-","", "NaN","Infinity","-Infinity"}){
+            PortablePanels.Panel absent=read(item("portableMedia"),"title",missing);
+            check(!absent.available(),"Unavailable text is not a known media field: "+missing);
+            equal(absent.trigger("nonzero"),Double.NaN,"Unavailable text never activates a trigger");
+        }
         for (String type :
             new String[] {"portableOpenings", "portableClimate", "portableValues", "portableAlerts", "portableTrip",
                 "portableMedia", "portableCall", "portableNavigation", "portableTyres", "portableConnection"}) {

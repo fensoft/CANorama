@@ -47,8 +47,7 @@ final class DarkScreen {
                 prefs(context).edit().putBoolean("dark", false).apply();
                 close();
             });
-            int type = Build.VERSION.SDK_INT >= 26 ? WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
-                                                   : WindowManager.LayoutParams.TYPE_PHONE;
+            int type = AndroidCompat.overlayType();
             try {
                 windows.addView(overlay,
                     new WindowManager.LayoutParams(

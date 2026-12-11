@@ -19,6 +19,7 @@ final class SettingsPanel extends LinearLayout {
     interface Renderer {void render(String category,LinearLayout target);}
     private static final String[][] CATEGORIES={
         {"can","Liaison CAN","lucide_radio"},
+        {"plugins","Plugin","lucide_layers"},
         {"vehicle","Véhicule et DBC","lucide_car_front"},
         {"favorites","Signaux favoris","lucide_star"},
         {"associations","Association","lucide_link"},

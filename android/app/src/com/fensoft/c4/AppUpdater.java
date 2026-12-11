@@ -107,6 +107,7 @@ final class AppUpdater {
             }
         }finally{connection.disconnect();}
     }
+    @SuppressWarnings("deprecation") // CANorama version codes remain 32-bit, including on API 23.
     static UpdatePolicy.Release parse(Context context,String json)throws Exception{
         JSONObject object=new JSONObject(json);Map<String,Object> fields=new HashMap<>();Iterator<String> keys=object.keys();while(keys.hasNext()){String k=keys.next();fields.put(k,object.get(k));}
         return UpdatePolicy.parse(fields,context.getPackageManager().getPackageInfo(context.getPackageName(),0).versionCode,Build.VERSION.SDK_INT);
@@ -127,6 +128,8 @@ final class AppUpdater {
         throw new IOException("Trop de redirections");
     }
     private static long contentLength(HttpURLConnection c)throws IOException{String length=c.getHeaderField("Content-Length");if(length==null)return -1;try{long n=Long.parseLong(length);UpdatePolicy.require(n>=0,"Taille HTTP invalide");return n;}catch(NumberFormatException e){throw new IOException("Taille HTTP invalide",e);}}
+    // Keep identical exact-signer verification on every supported Android version.
+    @SuppressWarnings("deprecation") // Legacy PackageInfo signing/version fields support API 23.
     static void verifyArchive(Context context,File file,UpdatePolicy.Release release)throws IOException{
         PackageManager pm=context.getPackageManager();
         PackageInfo archive=pm.getPackageArchiveInfo(file.getAbsolutePath(),PackageManager.GET_SIGNATURES);

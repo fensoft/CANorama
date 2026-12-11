@@ -170,6 +170,12 @@ final class PortablePanels {
             return Double.NaN;
         }
     }
+    static boolean knownText(String text) {
+        if(text==null)return false;
+        String value=text.trim();
+        return !value.isEmpty()&&!value.equals("-")&&!value.equals(UNKNOWN)
+            &&!value.equalsIgnoreCase("NaN")&&!value.equalsIgnoreCase("Infinity")&&!value.equalsIgnoreCase("-Infinity");
+    }
     static Panel read(DashboardLayout.Item item, Reader reader) {
         Map<String, String> values = new LinkedHashMap<>();
         Map<String, Integer> precisions = new LinkedHashMap<>();
@@ -178,12 +184,7 @@ final class PortablePanels {
                 continue;
             DashboardLayout.Source source = item.inputs.get(key);
             String raw = source == null || source.key == null || source.key.isEmpty() ? null : reader.read(source);
-            if (raw != null) {
-                String trimmed = raw.trim();
-                if (trimmed.isEmpty() || trimmed.equals(UNKNOWN) || trimmed.equals("NaN") || trimmed.equals("Infinity")
-                    || trimmed.equals("-Infinity"))
-                    raw = null;
-            }
+            if (!knownText(raw))raw = null;
             if (raw != null && !textual(item.type, key)
                 && !(source != null && !source.recipe.isEmpty() && !DashboardLayout.finite(number(raw)))) {
                 double value = number(raw);
@@ -213,6 +214,7 @@ final class PortablePanels {
                     return true;
             return false;
         }
+        Map<String,String> changeValues() { return new LinkedHashMap<>(values); }
         double value(String key) {
             return number(values.get(key));
         }

@@ -10,7 +10,7 @@ final class OverlayRule {
         previousFields.keySet().retainAll(fields.keySet());
         for(java.util.Map.Entry<String,String> field:fields.entrySet()){
             String value=field.getValue();
-            if(value==null){previousFields.remove(field.getKey());continue;}
+            if(!PortablePanels.knownText(value)){previousFields.remove(field.getKey());continue;}
             known=true;String before=previousFields.put(field.getKey(),value);
             if(before!=null&&!before.equals(value))until=now+Math.max(1,i.seconds)*1000L;
         }
@@ -19,7 +19,13 @@ final class OverlayRule {
     }
     boolean visible(DashboardLayout.Item i,double value,boolean reverse,long now){
         if(!i.enabled){previous=Double.NaN;until=0;active=false;return false;}
-        if("reverse".equals(i.trigger))return reverse;
+        if("reverse".equals(i.trigger)){
+            if(reverse)return true;
+            DashboardLayout.Source reverseSource=i.inputs.get("reverse"),visibilitySource=i.inputs.get("parkingVisible");
+            boolean noControls=(reverseSource==null||reverseSource.key.isEmpty())&&(visibilitySource==null||visibilitySource.key.isEmpty());
+            // Radar levels are non-negative; -1 is the unavailable sentinel, not activity.
+            return "radar".equals(i.type)&&noControls&&DashboardLayout.finite(value)&&value>0;
+        }
         if("always".equals(i.trigger))return true;
         if(!DashboardLayout.finite(value)){previous=Double.NaN;until=0;active=false;return false;}
         if("change".equals(i.trigger)){

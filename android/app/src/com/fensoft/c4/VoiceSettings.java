@@ -12,9 +12,6 @@ final class VoiceSettings {
     static void render(Activity a,LinearLayout parent,Runnable refresh){
         VoicePreferences config=new VoicePreferences(a);
         SettingsUi.status(a,parent,"Aucune carte ni écoute au repos. Associez une touche CAN à « Assistant vocal » : un appui pour parler, un deuxième pour annuler. Google peut traiter la voix en ligne.");
-        toggle(a,parent,"Activer les commandes vocales",config,"enabled",true);
-        SettingsUi.action(a,parent,"Essayer l'assistant maintenant",()->VoiceController.request(a));
-        if(a instanceof MainActivity){MainActivity main=(MainActivity)a;SettingsUi.action(a,parent,main.hasVoiceShortcut()?"Retirer le micro de la barre du bas":"Ajouter le micro dans la barre du bas",main::toggleVoiceShortcut);}
         toggle(a,parent,"Lire les réponses aux questions",config,"tts",true);
         toggle(a,parent,"Lire aussi les confirmations d'action",config,"confirm",false);
         String selectedVoice=config.prefs.getString("tts_voice","");SettingsUi.action(a,parent,"Voix Google · "+(selectedVoice.isEmpty()?"Français par défaut":selectedVoice),()->voices(a,config,refresh));
@@ -25,7 +22,6 @@ final class VoiceSettings {
             SettingsUi.action(a,parent,"Destination maison",()->value(a,config,"home","Adresse de la maison",refresh));
             SettingsUi.action(a,parent,"Destination travail",()->value(a,config,"work","Adresse du travail",refresh));
         }
-        SettingsUi.action(a,parent,"Adresses favorites · Home Assistant",()->a.startActivity(new Intent(a,FavoriteAddressesActivity.class)));
         SettingsUi.status(a,parent,"Expressions : une formulation par ligne. Pour la destination libre, utiliser {destination}. Aucune correspondance ou plusieurs actions possibles : rien n'est exécuté. Les informations véhicule dépendent des signaux réellement disponibles.");
         for(VoiceCommands.Action command:VoiceCommands.catalog()){
             android.view.View row=SettingsUi.action(a,parent,(config.prefs.getBoolean("enabled."+command.id,true)?"✓ ":"— ")+command.group+" · "+command.label,()->edit(a,config,command,refresh));

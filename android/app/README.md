@@ -1,5 +1,81 @@
 # CANorama Android
 
+## Collection de plugins ESP
+
+**Réglages → Plugin** affiche les plugins fournis par Android, dont **CDCEmu**
+en première entrée. Chaque plugin propose seulement **Lancer** (qui devient
+**Arrêter** lorsqu’il est actif) et **Voir le log**, sans ligne de statut séparée.
+Aucun ajout, édition JSON, import, suppression ou synchronisation
+manuelle dans l’interface. Les définitions sont répertoriées dans
+[assets/plugins/index.json](assets/plugins/index.json) ; le profil CDC est dans
+[assets/plugins/CDCEmu.jsonc](assets/plugins/CDCEmu.jsonc).
+
+À chaque connexion compatible et avant lancement, le catalogue Android fait foi :
+les ID distants hors catalogue sont retirés, les JSON différents sont remplacés
+par les définitions de l’application via SHA-256 et transfert par blocs. Les
+anciennes préférences éditables restent conservées mais ne sont plus utilisées.
+Une mise à jour validée est sauvegardée sur LittleFS et reste arrêtée jusqu’au
+lancement demandé. Un contenu
+identique conserve l’état d’exécution. Plusieurs plugins peuvent fonctionner sans
+Android. Une panne TX
+indéterminée suspend toutefois tous les plugins du même backend avant nouvel essai.
+La collection est limitée à 16 plugins, 32 Kio de JSON par entrée et 128 Kio au total.
+Le log est limité aux événements du plugin : chargement, synchronisation,
+lancement/arrêt, changements de conditions, trames réellement émises et erreurs.
+Il est lu en direct tant que la fenêtre reste ouverte. Les redémarrages et pertes
+de lignes sont signalés ; les temps sont ceux de l’ESP, pas des dates inventées.
+Journal volatil : 64 entrées par plugin sur l’ESP, 200 lignes dans la visionneuse,
+sans écriture flash à chaque événement.
+
+Le moteur ne connaît pas le CDC : il répète des octets sous conditions RX
+masquées/fraîches. Il ne simule ni changement de piste ni temps de lecture.
+Les bus (0 Confort, 1 Chargeur CD) et les délais du profil fourni sont à vérifier
+sur la voiture. La carte ESP32-C5 v0.1 actuelle reste en écoute seule et sa voie
+CDC est désactivée tant que son câblage n’est pas défini : le démarrage TX est
+refusé explicitement, même si stockage et synchronisation sont disponibles.
+
+Contrat : [protocole ESP](../../esp/PROTOCOL.md). Vérifications :
+`tests/run-esp-plugin-tests.ps1`, `tests/run-can-bridge-tests.ps1`, test Android isolé
+`tests/run-esp-plugins-device-tests.ps1 -Device <cible>`, compilation
+`build.ps1 -BuildOnly`, tests natifs et TCP de la passerelle. Aucun flash,
+formatage LittleFS ou déploiement sur l’autoradio réel n’est implicite.
+
+## Changement rapide de page
+
+Un double appui sur l’icône voiture de la barre de menu ouvre les pages du
+dashboard sur trois colonnes. La page active est surlignée ; toucher une page
+l’active et ferme le sélecteur. Le clic simple ouvre toujours le dashboard et
+l’appui long conserve le mode Disposition.
+
+Les widgets des pages déjà visitées conservent leur historique et leurs extrema
+lors des changements de page. Une modification de configuration recharge les
+widgets pour appliquer les nouvelles sources et dimensions.
+
+## Radar de recul : affichage sans commande dédiée
+
+Pour un overlay **Radar de recul** déclenché par **Marche arrière**, si aucune
+source **Marche arrière** ni **Affichage radar** n'est configurée, un niveau
+connu non nul sur n'importe lequel des six capteurs peut déclencher l'affichage.
+Les sources et conversions propres à chaque capteur sont prises en compte.
+Les niveaux inconnus, invalides ou indisponibles (`-1`) ne déclenchent rien.
+
+Le filtre **Si valeur non nulle**, sans source de déclencheur dédiée, surveille
+lui aussi l'ensemble des six capteurs, pas la source principale du widget.
+L'overlay reste visible tant qu'au moins un capteur valide est non nul : la durée
+« Sur changement » ne limite pas cet affichage. Une source de déclencheur dédiée,
+si elle est choisie, conserve son rôle habituel.
+
+Une source de commande configurée garde la priorité, même si sa valeur est
+inactive ou indisponible : ce repli ne la remplace pas. Les conditions de
+l'overlay, son activation, la liaison CAN, les commandes explicites de masquage
+et le délai existant lorsque tous les niveaux sont nuls restent applicables.
+
+Vérifications : `tests/run-dashboard-tests.ps1` et
+`tests/run-portable-runtime-tests.ps1` sur l'émulateur avec l'APK mis à jour.
+Le diagnostic optionnel `adb -s emulator-5554 shell am instrument -w -e liveRadar true com.fensoft.c4.portableruntime/.PortableRuntimeInstrumentation`
+observe pendant sept secondes la liaison, les niveaux et la présence réelle de
+l'overlay, sans modifier les réglages. Il nécessite le paquet de tests installé.
+
 ## Commandes vocales à la demande
 
 La touche associée à **Assistant vocal** ouvre une petite carte temporaire, sans
@@ -268,6 +344,24 @@ Construction sans installation :
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly`.
 Test JVM indépendant du matériel :
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-bridge-tests.ps1`.
+
+### Archives autonomes de l'ESP
+
+Sur alimentation seule, le firmware mis à jour enregistre les trames en gzip
+sur LittleFS par minute. La détection d'un hôte USB (PC/autoradio), même sans
+lecteur actif, le ramène immédiatement au mode RAM/transfert normal.
+
+Après connexion, l'appli récupère automatiquement les archives en arrière-plan,
+vérifie taille/SHA-256/intégrité gzip et rend leur copie locale durable avant
+d'autoriser leur suppression sur l'ESP. Une interruption conserve les archives
+distantes ; une reconnexion réutilise les copies locales déjà vérifiées.
+Le panneau du transport propose **Exporter les archives autonomes gzip (ZIP)**.
+Ce ZIP conserve les gzip JSONL originaux : boot, séquences et timestamps source.
+Il est distinct du CSV des sessions CAN ; aucune action n'est rejouée et les
+dates civiles des démarrages antérieurs ne sont pas inventées.
+
+Test sans appareil :
+`powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-capture-tests.ps1`.
 Tests TCP isolés et démarrage sans activité, sans publication sur le vrai ESP :
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-dbc-sync-tests.ps1`.
 La compilation ne valide pas le câblage USB réel ni les GPIO de la carte.

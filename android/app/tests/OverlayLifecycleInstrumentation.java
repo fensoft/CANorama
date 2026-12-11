@@ -74,6 +74,14 @@ public final class OverlayLifecycleInstrumentation extends Instrumentation {
                     .commit();
                 call(manager, "update");
                 check(field(slot, "view") != null, "Explicit preview reopens dismissed overlay");
+                p.edit().putString("overlays",
+                    "[{\"id\":\"unknown-preview\",\"type\":\"digital\",\"trigger\":\"nonzero\",\"source\":{\"key\":\"dbc\",\"dbc\":\"missing\",\"signal\":\"missing\"}}]")
+                    .putString("preview","unknown-preview")
+                    .putLong("preview_until",SystemClock.elapsedRealtime()+3600000).commit();
+                call(manager,"update");
+                Object unknownSlot=((Map<?,?>)field(manager,"slots")).get("unknown-preview");
+                check(field(unknownSlot,"view")==null,"Stale preview from a previous boot cannot force an unknown overlay visible");
+                check(!p.contains("preview_until")&&!p.contains("preview"),"Invalid preview is cleared permanently");
             } catch (Throwable e) {
                 failure.set(e);
             } finally {

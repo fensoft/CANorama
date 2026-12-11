@@ -33,7 +33,7 @@ final class KeyTestOverlay {
         maskLabel=label("",12,t.muted);maskLabel.setPadding(0,dp(4),0,dp(8));panel.addView(maskLabel);
         test=button("",true);test.setContentDescription("Lancer le test KEY");test.setTextSize(18);test.setOnClickListener(v->{if(run!=null)cancel("Test annulé");else start();});panel.addView(test,new LinearLayout.LayoutParams(-1,dp(52)));
         release=button("Libérer les KEY",false);release.setContentDescription("Libérer les KEY");LinearLayout.LayoutParams releaseParams=new LinearLayout.LayoutParams(-1,dp(40));releaseParams.setMargins(0,dp(8),0,0);panel.addView(release,releaseParams);release.setOnClickListener(v->release());
-        int type=Build.VERSION.SDK_INT>=26?WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:WindowManager.LayoutParams.TYPE_PHONE;Point screen=new Point();windows.getDefaultDisplay().getSize(screen);
+        int type=AndroidCompat.overlayType();Point screen=new Point();windows.getDefaultDisplay().getSize(screen);
         params=new WindowManager.LayoutParams(Math.min(dp(328),screen.x-dp(16)),WindowManager.LayoutParams.WRAP_CONTENT,type,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL,PixelFormat.TRANSLUCENT);params.gravity=Gravity.TOP|Gravity.LEFT;params.x=Math.max(0,screen.x-params.width-dp(12));params.y=dp(56);
         try{windows.addView(panel,params);ready();}catch(RuntimeException e){panel=null;params=null;Toast.makeText(host,"Overlay KEY indisponible : "+e.getMessage(),Toast.LENGTH_LONG).show();}
     }

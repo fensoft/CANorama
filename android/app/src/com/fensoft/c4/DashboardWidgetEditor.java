@@ -170,6 +170,7 @@ final class DashboardWidgetEditor {
         for(int n=0;n<swatches.size();n++){View swatch=swatches.get(n);boolean selected=draft.color==colors[n];GradientDrawable bg=surface(colors[n]==0?theme.accent:colors[n],18);bg.setStroke(dp(selected?3:1),selected?theme.text:ThemeUi.alpha(theme.muted,90));swatch.setBackground(bg);swatch.setSelected(selected);}
         for(TextView preset:sizePresets){int[] shape=(int[])preset.getTag();boolean selected=draft.w==shape[0]&&draft.h==shape[1];preset.setSelected(selected);preset.setTextColor(selected?theme.text:theme.muted);GradientDrawable bg=surface(theme.raised,8);bg.setStroke(dp(selected?2:1),selected?theme.accent:ThemeUi.alpha(theme.muted,40));preset.setBackground(bg);}
         if(overlay){((View)hysteresis.getParent()).setVisibility(draft.trigger.equals("above")||draft.trigger.equals("below")?View.VISIBLE:View.GONE);durationGroup.setVisibility(draft.trigger.equals("change")?View.VISIBLE:View.GONE);triggerSourceGroup.setVisibility(draft.trigger.equals("always")||draft.trigger.equals("reverse")?View.GONE:View.VISIBLE);scaleCaption.setText("Taille de l’overlay · "+draft.size+" %");for(int n=0;n<anchors.size();n++){TextView anchor=anchors.get(n);boolean selected=DashboardEditor.POSITIONS[n].equals(draft.position);anchor.setSelected(selected);anchor.setTextColor(selected?theme.text:theme.muted);GradientDrawable bg=surface(theme.raised,7);bg.setStroke(dp(selected?2:1),selected?theme.accent:ThemeUi.alpha(theme.muted,45));anchor.setBackground(bg);}}
+        for(SourceFields source:sourceFields)source.refreshValue(values);
         preview.refresh();if(map!=null)map.invalidate();
     }
     private void commit(){
@@ -206,6 +207,29 @@ final class DashboardWidgetEditor {
             TextWatcher changed=new TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){if(writing)return;read(false);selected.set(value);}public void afterTextChanged(Editable s){}};
             for(EditText field:new EditText[]{factor,offset,lower,upper})field.addTextChangedListener(changed);
             if(alias!=null)alias.addTextChangedListener(changed);if(fieldUnit!=null)fieldUnit.addTextChangedListener(changed);
+        }
+        void refreshValue(DashboardValues values){
+            String shown="—",unit="";
+            if(!value.key.isEmpty()){
+                if(PortablePanels.isPanel(draft.type)&&!key.equals("trigger")){
+                    PortablePanels.Panel panel=values.portable(draft);shown=panel.display(key);unit=panel.unit(key);
+                }else{
+                    boolean state=key.isEmpty()&&(draft.renderer.equals("led")||draft.renderer.equals("condition"));
+                    double number=key.isEmpty()?(state?values.read(draft):values.displayValue(draft)):values.read(value);
+                    if(DashboardLayout.finite(number)){
+                        int precision=key.isEmpty()?values.precision(draft):draft.autoPrecision?values.precision(value,draft.decimals):draft.decimals;
+                        shown=DashboardLayout.format(number,precision);
+                        unit=key.isEmpty()?values.unit(draft):C4Widgets.isPanel(draft.type)&&!key.equals("trigger")?C4Widgets.unit(draft.type,key):values.catalogue!=null&&value.key.equals("dbc")&&value.dbc.equals(values.fingerprint)?values.catalogue.signalUnit(value.signal):"";
+                        if(state){shown=(draft.renderer.equals("led")?number!=0:number>draft.threshold)?draft.onText:draft.offText;unit="";}
+                    }else{
+                        String text=values.readText(value);if(text!=null)shown=text;
+                    }
+                }
+            }
+            String suffix="\nValeur finale : "+shown+(unit.isEmpty()?"":" "+unit);
+            String sourceLabel=heading+" : "+DashboardEditor.sourceName(value);
+            choose.setContentDescription(sourceLabel);choose.setText(sourceLabel+suffix);
+            settings.setText((key.isEmpty()?"Conversion du signal":heading+" · Conversion")+suffix);
         }
         void read(boolean strict){
             if(alias!=null)value.label=alias.getText().toString().trim();if(fieldUnit!=null)value.unit=fieldUnit.getText().toString().trim();

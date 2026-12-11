@@ -64,6 +64,26 @@ public final class DashboardUiInstrumentation extends Instrumentation {
         AccessibilityNodeInfo input=editable(getUiAutomation().getRootInActiveWindow(),"Titre du widget");check(input!=null&&input.isVisibleToUser(),"Compact editor keeps form visible");check(node("Enregistrer").isVisibleToUser(),"Compact editor keeps Save visible");
         click("Onglet Apparence");check(node("Présentation").isVisibleToUser(),"Compact appearance tab usable");click("Onglet Disposition");node("Largeur (cases)").performAction(AccessibilityNodeInfo.AccessibilityAction.ACTION_SHOW_ON_SCREEN.getId());SystemClock.sleep(120);check(node("Largeur (cases)").isVisibleToUser(),"Compact layout tab scrolls past presets to manual size");editorScreenshot("editor-"+editorLayout);click("Annuler");
     }
+    View view(View root,String description){if(description.equals(String.valueOf(root.getContentDescription())))return root;if(root instanceof ViewGroup){ViewGroup group=(ViewGroup)root;for(int n=0;n<group.getChildCount();n++){View found=view(group.getChildAt(n),description);if(found!=null)return found;}}return null;}
+    void pagePicker(SharedPreferences prefs)throws Exception{
+        main(()->{try{call(activity,"setLayoutEditing",new Class<?>[]{boolean.class},false);}catch(Exception e){throw new AssertionError(e);}});
+        prefs.edit().putString("widgets","[]").putString("pages","[{\"id\":\"home\",\"title\":\"Accueil\"},{\"id\":\"engine\",\"title\":\"Moteur\"},{\"id\":\"trip\",\"title\":\"Voyage\"},{\"id\":\"extra\",\"title\":\"Autres\"}]").putString("selected_page","home").commit();
+        page("CAN logger");
+        main(()->view(activity.getWindow().getDecorView(),"Trajet").performClick());
+        check("Trajet".equals(field(activity,"page")),"Single click still opens dashboard immediately");
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout()+80);
+        main(()->{view(activity.getWindow().getDecorView(),"Trajet").performClick();view(activity.getWindow().getDecorView(),"Trajet").performClick();});
+        check(node("Choisir une page")!=null,"Double click opens page picker");
+        android.graphics.Rect[] bounds=new android.graphics.Rect[4];String[] names={"Accueil","Moteur","Voyage","Autres"};
+        for(int n=0;n<4;n++){AccessibilityNodeInfo cell=node("Choisir la page "+names[n]);check(cell!=null,"Picker contains "+names[n]);bounds[n]=new android.graphics.Rect();cell.getBoundsInScreen(bounds[n]);if(n==0)check(cell.isSelected(),"Current page highlighted");}
+        check(bounds[0].top==bounds[1].top&&bounds[1].top==bounds[2].top&&bounds[0].left<bounds[1].left&&bounds[1].left<bounds[2].left,"First row has three columns");
+        check(bounds[3].top>=bounds[0].bottom&&bounds[3].left==bounds[0].left,"Fourth page starts next row");
+        click("Choisir la page Moteur");check("engine".equals(prefs.getString("selected_page","")),"Picker switches and persists selected page");check(find(getUiAutomation().getRootInActiveWindow(),"Choisir une page")==null,"Selection closes picker");
+        SystemClock.sleep(ViewConfiguration.getDoubleTapTimeout()+80);
+        page("CAN logger");main(()->{view(activity.getWindow().getDecorView(),"Trajet").performClick();view(activity.getWindow().getDecorView(),"Trajet").performClick();});
+        check(node("Choisir la page Moteur").isSelected(),"Double click also works from another screen");click("Fermer");check("engine".equals(prefs.getString("selected_page","")),"Closing does not change selection");
+        main(()->view(activity.getWindow().getDecorView(),"Trajet").performLongClick());check((Boolean)field(activity,"layoutEditing"),"Car long press still enables layout mode");
+    }
     void menuMode()throws Exception{
         View grid=(View)field(activity,"dashboardGrid");check(grid.getTop()==0,"Home grid must start at top without header");
         check(description(getUiAutomation().getRootInActiveWindow(),"Ajouter un élément")==null,"Plus hidden outside layout mode");
@@ -143,8 +163,14 @@ public final class DashboardUiInstrumentation extends Instrumentation {
         click("Configurer Principal");click("Supprimer");click("Confirmer la suppression");click("Page Instruments");click("Configurer Pression");click("Onglet Disposition");click("Page du widget");click("Accueil");click("Enregistrer");check(items(p,"widgets").getJSONObject(0).getString("page").equals("home"),"Editor moves widget to free destination");check(p.getString("selected_page","").equals("home"),"Editor follows moved widget");
         editorScreenshot("dashboard-pages");click("Gérer les pages");click("Supprimer cette page");click("Annuler");check(items(p,"widgets").length()==1,"Cancelling page deletion preserves widgets");click("Gérer les pages");click("Supprimer cette page");click("Supprimer");check(new JSONArray(p.getString("pages","[]")).length()==1&&items(p,"widgets").length()==0,"Confirmed delete removes only that page and its widgets");check(overlays.equals(p.getString("overlays","[]")),"Page operations never touch global overlays");
         String remaining=p.getString("pages","");click("Gérer les pages");click("Supprimer cette page");check(remaining.equals(p.getString("pages","")),"Final page cannot be deleted");
-        JSONArray catalog=new JSONArray(),full=new JSONArray();for(int n=0;n<16;n++){String id="capacity-"+n;catalog.put(new JSONObject().put("id",id).put("title","Page "+n));for(int cell=0;cell<40;cell++)full.put(new JSONObject().put("id",id+"-"+cell).put("type","digital").put("page",id).put("x",cell%8).put("y",cell/8).put("w",1).put("h",1));}catalog.put(new JSONObject().put("id","recovered").put("title","Récupération"));p.edit().putString("pages",catalog.toString()).putString("selected_page","recovered").putString("widgets",full.toString()).commit();page("Trajet");
-        check(((ViewGroup)field(activity,"dashboardGrid")).getChildCount()==0,"Recovered page can be empty at total widget capacity");addWidget();check(description(getUiAutomation().getRootInActiveWindow(),"Catalogue de widgets")==null,"Creation stops at backup capacity even on recovered empty pages");check(items(p,"widgets").length()==640,"Capacity guard preserves every existing widget");
+        Class<?> layout=activity.getClassLoader().loadClass("com.fensoft.c4.DashboardLayout");Field maximum=layout.getDeclaredField("MAX_WIDGETS");maximum.setAccessible(true);int capacity=maximum.getInt(null);
+        JSONArray catalog=new JSONArray(),full=new JSONArray();
+        for(int n=0;full.length()<capacity;n++){
+            String id="capacity-"+n;catalog.put(new JSONObject().put("id",id).put("title","Page "+n));
+            for(int cell=0;cell<40&&full.length()<capacity;cell++)full.put(new JSONObject().put("id",id+"-"+cell).put("type","digital").put("page",id).put("x",cell%8).put("y",cell/8).put("w",1).put("h",1));
+        }
+        catalog.put(new JSONObject().put("id","recovered").put("title","Récupération"));p.edit().putString("pages",catalog.toString()).putString("selected_page","recovered").putString("widgets",full.toString()).commit();page("Trajet");
+        check(((ViewGroup)field(activity,"dashboardGrid")).getChildCount()==0,"Recovered page can be empty at total widget capacity");addWidget();check(description(getUiAutomation().getRootInActiveWindow(),"Catalogue de widgets")==null,"Creation stops at backup capacity even on recovered empty pages");check(items(p,"widgets").length()==capacity,"Capacity guard preserves every existing widget");
     }
     void c4Panels(SharedPreferences prefs)throws Exception{
         main(()->{try{call(activity,"setLayoutEditing",new Class<?>[]{boolean.class},true);}catch(Exception e){throw new AssertionError(e);}});page("Trajet");addWidget();click("Voiture et ouvrants");
@@ -170,6 +196,7 @@ public final class DashboardUiInstrumentation extends Instrumentation {
             p.edit().putString("pages","[{\"id\":\"home\",\"title\":\"Accueil\"}]").putString("selected_page","home").putString("widgets","[]").putString("overlays","[]").putString("migrated_dbc",(String)field(catalogue,"fingerprint")).commit();page("Trajet");
             if(editorLayout.equals("c4")){c4Panels(p);result.putString("stream","PASS editor responsive c4 panels\n");outcome=Activity.RESULT_OK;return;}
             if(editorLayout.equals("catalogue")){renderCatalogue(p);result.putString("stream","PASS editor responsive catalogue\n");outcome=Activity.RESULT_OK;return;}
+            if(editorLayout.equals("page-picker")){pagePicker(p);result.putString("stream","PASS editor responsive page-picker\n");outcome=Activity.RESULT_OK;return;}
             if(editorLayout.equals("pages")){multiPages(p);result.putString("stream","PASS editor responsive pages\n");outcome=Activity.RESULT_OK;return;}
             if(!editorLayout.isEmpty()){compactEditor();result.putString("stream","PASS editor responsive "+editorLayout+"\n");outcome=Activity.RESULT_OK;return;}
             menuMode();addWidget();click("Valeur numérique");widgetEditor();
@@ -180,7 +207,7 @@ public final class DashboardUiInstrumentation extends Instrumentation {
             JSONObject storedSource=items(p,"widgets").getJSONObject(0).getJSONObject("source");check(storedSource.getString("key").equals("dbc")&&storedSource.getDouble("factor")==2&&storedSource.getDouble("offset")==3,"DBC source and conversion saved in widget");
             check(items(p,"widgets").getJSONObject(0).getString("unit").equals("auto"),"Automatic unit mode persists with DBC source");
             Class<?> liveValues=activity.getClassLoader().loadClass("com.fensoft.c4.DashboardValues");Constructor<?> constructor=liveValues.getDeclaredConstructor(Context.class);constructor.setAccessible(true);Object snapshot=constructor.newInstance(activity),widget=((List<?>)field(field(activity,"dashboardGrid"),"items")).get(0);check(call(snapshot,"unit",new Class<?>[]{widget.getClass()},widget).equals(field(signal,"unit")),"Rendered unit comes from actual selected DBC signal metadata");
-            ((Map<String,Object>)field(snapshot,"state")).put("volume",12.34);Class<?> layout=activity.getClassLoader().loadClass("com.fensoft.c4.DashboardLayout");Method create=layout.getDeclaredMethod("create",String.class);create.setAccessible(true);Object volume=create.invoke(null,"volume");check(((Number)call(snapshot,"displayValue",new Class<?>[]{volume.getClass()},volume)).doubleValue()==12.34,"Display precision retains fractional volume");check(((Number)call(snapshot,"read",new Class<?>[]{volume.getClass()},volume)).doubleValue()==12,"Volume trigger rounding remains unchanged");
+            Map.class.getMethod("put",Object.class,Object.class).invoke(field(snapshot,"state"),"volume",12.34);Class<?> layout=activity.getClassLoader().loadClass("com.fensoft.c4.DashboardLayout");Method create=layout.getDeclaredMethod("create",String.class);create.setAccessible(true);Object volume=create.invoke(null,"volume");check(((Number)call(snapshot,"displayValue",new Class<?>[]{volume.getClass()},volume)).doubleValue()==12.34,"Display precision retains fractional volume");check(((Number)call(snapshot,"read",new Class<?>[]{volume.getClass()},volume)).doubleValue()==12,"Volume trigger rounding remains unchanged");
             lockedWidgets(p);
             addWidget();click("Cadran à aiguille");click("Enregistrer");
             Object runtime=((Map<?,?>)field(field(activity,"dashboardGrid"),"tiles")).get(items(p,"widgets").getJSONObject(1).getString("id"));check(field(field(runtime,"values"),"example")==null&&Double.isNaN(((Number)field(runtime,"value")).doubleValue()),"Saved unbound widgets never use demonstration telemetry");
@@ -200,9 +227,9 @@ public final class DashboardUiInstrumentation extends Instrumentation {
             String savedOverlays=p.getString("overlays","");click("Configurer l’overlay Volume");edit("Titre de l’overlay","Brouillon à annuler");click("Onglet Apparence");click("Couleur : Rouge");click("Annuler");check(savedOverlays.equals(p.getString("overlays","")),"Cancelling overlay changes preserves all saved fields");
             click("Configurer l’overlay Volume");click("Supprimer");click("Confirmer la suppression");check(items(p,"overlays").length()==1,"Overlay deleted");
             page("Trajet");click("Configurer Vitesse perso");click("Supprimer");click("Confirmer la suppression");check(items(p,"widgets").length()==1,"Widget deleted");
-            editorOwnerDestroyed(p);migration();overlayLifecycle(p);renderCatalogue(p);multiPages(p);
+            editorOwnerDestroyed(p);migration();overlayLifecycle(p);renderCatalogue(p);multiPages(p);pagePicker(p);
             result.putString("stream","PASS dashboard add, configure, cancel, placement, recreation, overlays and deletion; migration, actual overlay windows and all catalogue renderers\n");outcome=Activity.RESULT_OK;
         }catch(Throwable e){try{editorScreenshot("editor-failure");}catch(Exception ignored){}result.putString("stream","FAIL "+e+"\n");outcome=Activity.RESULT_CANCELED;}
-        finally{SharedPreferences.Editor e=p.edit().clear();for(Map.Entry<String,?> saved:previous.entrySet()){Object v=saved.getValue();String k=saved.getKey();if(v instanceof String)e.putString(k,(String)v);else if(v instanceof Integer)e.putInt(k,(Integer)v);else if(v instanceof Long)e.putLong(k,(Long)v);else if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);else if(v instanceof Float)e.putFloat(k,(Float)v);else if(v instanceof Set)e.putStringSet(k,(Set<String>)v);}check(e.commit(),"Restore original dashboard before finishing test");if(activity!=null)page("Trajet");finish(outcome,result);}
+        finally{SharedPreferences.Editor e=p.edit().clear();for(Map.Entry<String,?> saved:previous.entrySet()){Object v=saved.getValue();String k=saved.getKey();if(v instanceof String)e.putString(k,(String)v);else if(v instanceof Integer)e.putInt(k,(Integer)v);else if(v instanceof Long)e.putLong(k,(Long)v);else if(v instanceof Boolean)e.putBoolean(k,(Boolean)v);else if(v instanceof Float)e.putFloat(k,(Float)v);else if(v instanceof Set){Set<String> strings=new HashSet<>();for(Object value:(Set<?>)v)strings.add((String)value);e.putStringSet(k,strings);}}check(e.commit(),"Restore original dashboard before finishing test");if(activity!=null)page("Trajet");finish(outcome,result);}
     }
 }

@@ -1,0 +1,70 @@
+{
+  // Profil d'émission CDC, pas une émulation complète du lecteur.
+  // Bus 0 = Confort, bus 1 = Chargeur CD ; affectations à vérifier.
+  "version": 1,
+  "op": "replace",
+  "name": "CDCEmu",
+  "policy": {
+    "missing_rx": "false",
+    "expired_rx": "false",
+    "short_rx": "false",
+    "resume": "next_period",
+    "catch_up": false
+  },
+  "inputs": {
+    "vehicle": {
+      "bus": 0,
+      "id": 54, // 0x036, état BSI
+      "extended": false,
+      "max_age_ms": 2000 // Hypothèse : ajuster à la cadence réelle.
+    },
+    "radio": {
+      "bus": 1,
+      "id": 305, // 0x131, commandes radio
+      "extended": false,
+      "max_age_ms": 2000 // Nécessite des réceptions régulières.
+    }
+  },
+  "conditions": {
+    "awake": {
+      "all": [
+        { "input": "vehicle", "byte": 4, "mask": 1, "eq": 1 }, // Modes 1 ou 3.
+        { "input": "vehicle", "byte": 2, "mask": 128, "eq": 0 } // Hors économie.
+      ]
+    },
+    "radio_enabled": { "input": "radio", "byte": 0, "mask": 128, "eq": 128 }
+  },
+  "when": { "ref": "awake" }, // Faux => toutes les émissions suspendues.
+  "transmit": [
+    {
+      "key": "cdc-status", "bus": 1, "id": 354, "extended": false,
+      "data": "A0020601000600", // 0x162, disque 1, lecture inactive.
+      "period_ms": 100
+    },
+    {
+      "key": "cdc-track-count", "bus": 1, "id": 418, "extended": false,
+      "data": "6358000000", // 0x1A2, 99 pistes.
+      "period_ms": 500, "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "cdc-current-track", "bus": 1, "id": 482, "extended": false,
+      "data": "01050000000000", // 0x1E2, piste 1, temps fixe 00:00.
+      "period_ms": 500, "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "cdc-mode", "bus": 1, "id": 416, "extended": false,
+      "data": "9200", // 0x1A0
+      "period_ms": 500, "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "cdc-presence", "bus": 1, "id": 1329, "extended": false,
+      "data": "0900000000000000", // 0x531
+      "period_ms": 1000, "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "cdc-disc-status", "bus": 1, "id": 226, "extended": false,
+      "data": "0000001000033333", // 0x0E2, disque 1.
+      "period_ms": 1000, "when": { "ref": "radio_enabled" }
+    }
+  ]
+}

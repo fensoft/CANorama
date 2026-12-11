@@ -31,6 +31,9 @@ final class DashboardValues {
         if(!DashboardLayout.finite(value))return Double.NaN;
         value=VehicleModelSources.number(s.recipe,value,signals,s.bus);return DashboardLayout.finite(value)?value*s.factor+s.offset:Double.NaN;}
     String readText(DashboardLayout.Source s){
+        String text=readSourceText(s);return PortablePanels.knownText(text)?text:null;
+    }
+    private String readSourceText(DashboardLayout.Source s){
         if(s==null||s.key.isEmpty())return null;
         if(s.key.startsWith("android.")){Object raw=state.get(s.key);return raw==null?null:raw.toString();}
         if(s.key.startsWith("local.")){
@@ -70,7 +73,7 @@ final class DashboardValues {
         DbcCatalogue.SignalInfo info=catalogue==null?null:catalogue.signalInfo(i.source.signal);
         return DashboardLayout.levelValue(i,value,fingerprint,info==null?Double.NaN:info.min,info==null?Double.NaN:info.max);
     }
-    double read(DashboardLayout.Item i){double value=displayValue(i);return DashboardLayout.level(i)&&DashboardLayout.finite(value)?Math.round(value):value;}
+    double read(DashboardLayout.Item i){if(i.type.equals("radar")&&i.trigger.equals("nonzero"))return radarActivity(i);double value=displayValue(i);return DashboardLayout.level(i)&&DashboardLayout.finite(value)?Math.round(value):value;}
     C4Widgets.Panel panel(DashboardLayout.Item item){return C4Widgets.read(item,this::read);}
     boolean available(DashboardLayout.Item item){
         if(PortablePanels.isPanel(item.type))return portable(item).available();
@@ -81,4 +84,12 @@ final class DashboardValues {
         return DashboardLayout.finite(displayValue(item))||!item.source.recipe.isEmpty()&&readText(item.source)!=null;
     }
     boolean reverse(DashboardLayout.Item i){DashboardLayout.Source custom=i.inputs.get("reverse");return custom==null?Boolean.TRUE.equals(state.get("reverse")):read(custom)!=0&&DashboardLayout.finite(read(custom));}
+    double radarActivity(DashboardLayout.Item item){
+        double activity=Double.NaN;
+        for(String key:DashboardExamples.SENSORS){
+            DashboardLayout.Source source=item.inputs.get(key);double value=read(source==null?new DashboardLayout.Source(key):source);
+            if(DashboardLayout.finite(value)&&value>=0){if(value!=0)return value;activity=0;}
+        }
+        return activity;
+    }
 }

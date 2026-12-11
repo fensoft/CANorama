@@ -7,7 +7,7 @@ $build=Join-Path $project 'build/update-tests'
 New-Item -ItemType Directory -Force $build | Out-Null
 $policy=Join-Path $project 'src/com/fensoft/c4/UpdatePolicy.java'
 if(!(Test-Path $policy)){throw 'RED: Updater policy is missing'}
-& "$jdk/bin/javac.exe" -encoding UTF-8 -source 8 -target 8 -d $build $policy "$PSScriptRoot/com/fensoft/c4/UpdatePolicyTest.java"
+& "$jdk/bin/javac.exe" -encoding UTF-8 --release 8 -d $build $policy "$PSScriptRoot/com/fensoft/c4/UpdatePolicyTest.java"
 if($LASTEXITCODE -ne 0){throw 'Update policy test compilation failed'}
 & "$jdk/bin/java.exe" -cp $build com.fensoft.c4.UpdatePolicyTest
 if($LASTEXITCODE -ne 0){throw 'Update policy tests failed'}

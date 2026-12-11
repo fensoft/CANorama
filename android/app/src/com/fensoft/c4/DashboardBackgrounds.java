@@ -70,6 +70,7 @@ final class DashboardBackgrounds {
 
         @Override public void setAlpha(int alpha) { paint.setAlpha(alpha); invalidateSelf(); }
         @Override public void setColorFilter(ColorFilter filter) { paint.setColorFilter(filter); invalidateSelf(); }
+        @SuppressWarnings("deprecation") // Abstract Drawable contract on the oldest supported Android versions.
         @Override public int getOpacity() { return PixelFormat.OPAQUE; }
     }
 }
