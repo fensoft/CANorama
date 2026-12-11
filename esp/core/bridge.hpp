@@ -1,19 +1,12 @@
 #pragma once
 #include "capture.hpp"
+#include "plugin.hpp"
 #include "storage.hpp"
 #include <array>
 #include <functional>
 #include <map>
 #include <vector>
 namespace canbridge {
-struct Frame {
-  uint64_t seq = 0, timestamp = 0;
-  uint32_t id = 0;
-  uint8_t data[8]{};
-  uint8_t dlc = 0, bus = 0;
-  bool extended = false, tx = false;
-};
-static_assert(sizeof(Frame) <= 40, "Keep raw ring records compact");
 inline bool keyPinsAllowed(const std::array<int, 4> &pins) {
   // ESP32-C5 board policy: reserve MSPI15..22, USB13/14, boot27/28, CAN4/5.
   for (size_t i = 0; i < pins.size(); i++) {
@@ -95,6 +88,7 @@ struct HttpResponse {
 };
 class Bridge {
   Storage storage_;
+  EspPlugins plugin_;
   CaptureJournal captures_;
   bool autonomousCapture_ = false, usbHost_ = false;
   std::string boot_;
@@ -141,7 +135,7 @@ class Bridge {
   Json hello(const char *type = "hello") const;
   Frame &at(uint64_t seq) { return ring_[(seq - 1) % capacity_]; }
   const Frame &at(uint64_t seq) const { return ring_[(seq - 1) % capacity_]; }
-  uint64_t send(Frame);
+  uint64_t send(Frame, bool simulatedVehicle = false);
   void setKeys(int);
   void releaseKeys();
 

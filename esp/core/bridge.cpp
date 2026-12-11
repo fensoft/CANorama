@@ -154,7 +154,7 @@ void SimulatedCanBackend::poll(uint64_t now, std::vector<Frame> &out) {
   }
 }
 Bridge::Bridge(std::string dir, std::string boot)
-    : storage_(dir), captures_(dir, boot), boot_(std::move(boot)) {
+    : storage_(dir), plugin_(storage_), captures_(dir, boot), boot_(std::move(boot)) {
   for (unsigned char c : boot_) randomState_ = (randomState_ ^ c) * 1099511628211ULL;
   if (!randomState_) randomState_ = 1;
   try {
@@ -287,6 +287,7 @@ void Bridge::receive(Frame f) {
     return;
   f.seq = ++latest_;
   f.timestamp = f.timestamp ? std::min(f.timestamp, now_) : now_;
+  plugin_.receive(f, now_);
   at(f.seq) = f;
   if (count_ < capacity_)
     ++count_;
@@ -306,19 +307,20 @@ void Bridge::setUsbHost(bool connected) {
     captures_.seal();
   usbHost_ = connected;
 }
-uint64_t Bridge::send(Frame f) {
+uint64_t Bridge::send(Frame f, bool simulatedVehicle) {
   if (!capacity_)
     throw std::runtime_error("Tampon non initialisé");
-  if (!backendStarted_ || !backend_->writable() || !backend_->send(f)) {
+  const bool incoming = simulatedVehicle && backend_ == &simulated_;
+  if (!backendStarted_ || (!incoming && (!backend_->writable() || !backend_->send(f)))) {
     backendRunError_ = backend_->error();
     if (backendRunError_.empty())
       backendRunError_ = "CAN indisponible ou emission non confirmee";
     throw std::runtime_error(backendRunError_);
   }
   backendRunError_.clear();
-  f.tx = true;
+  f.tx = !incoming;
   f.timestamp =
-      0; // A confirmed new TX must not inherit an old RX model's time.
+      0; // A new TX or injected RX must not inherit an old model's time.
   receive(f);
   return latest_;
 }
@@ -331,6 +333,7 @@ bool Bridge::selectBackend(CanBackend &next) {
   // A replay configured on one source must never migrate onto another bus.
   periodicReplays_.clear();
   simulated_.enabled = false;
+  plugin_.backendChanged(next.name());
   backend_->stop();
   backend_ = &next;
   backendRunError_.clear();
@@ -469,6 +472,8 @@ void Bridge::tick(uint64_t now) {
     backend_->poll(now, frames);
   for (auto f : frames)
     receive(f);
+  plugin_.tick(now, backend_->name(), backendStarted_ && backend_->writable(),
+               [&](const Frame &f) { send(f); });
   for (auto &replay : periodicReplays_) {
     if (now < replay.next || std::none_of(replay.signals.begin(), replay.signals.end(),
         [](const ReplaySignal &s) { return !s.paused; })) continue;
@@ -507,7 +512,7 @@ void Bridge::tick(uint64_t now) {
       }
     }
     try {
-      send(frame);
+      send(frame, true);
       replay.frame = frame; // Paused fields keep their last emitted value.
     } catch (const std::exception &e) {
       backendRunError_ = e.what();
@@ -534,6 +539,13 @@ Json Bridge::hello(const char *type) const {
   j.put("dbc", storage_.dbc().json());
   j.put("key_pulse", true);
   j.put("capture_gzip", true);
+  j.put("esp_plugins", true);
+  j.put("esp_plugins_version", 2);
+  j.put("plugin_logs", true);
+  j.put("vehicle_simulation_rx", true);
+  j.put("plugin_count", plugin_.size());
+  j.put("plugin_collection_error", plugin_.error());
+  j.put("plugin", plugin_.info());
   return j;
 }
 Json Bridge::status() const {
@@ -622,7 +634,7 @@ std::string Bridge::command(Session &s, const std::string &line) {
       r.put("type", "pong");
       r.put("clock_us", std::to_string(now_));
     } else if (type == "send")
-      r.put("seq", std::to_string(send(parseFrame(q))));
+      r.put("seq", std::to_string(send(parseFrame(q), true)));
     else if (type == "keys") {
       setKeys(requireInt(q, "value", 0, 15));
       r.put("value", keys_);
@@ -645,6 +657,12 @@ std::string Bridge::command(Session &s, const std::string &line) {
       keysPulseUntil_ = now_ + interval;
       r.put("value", value);
       r.put("duration_ms", duration);
+    } else if (type.rfind("plugin_", 0) == 0) {
+      Json request(q);
+      if(type=="plugin_log"&&q.text("boot")!=boot_)request.put("after","0");
+      r = plugin_.command(type, request, backend_->name(), backendStarted_ && backend_->writable());
+      if(type=="plugin_log")r.put("boot",boot_);
+      r.put("rid", rid);
     } else if (type == "dbc_info") {
       r.put("type", "dbc_info");
       r.put("dbc", storage_.dbc().json());
@@ -721,6 +739,7 @@ std::vector<std::string> Bridge::poll(Session &s, size_t limit) {
 void Bridge::disconnect(Session &s) {
   s = Session{};
   storage_.abort();
+  plugin_.abortUpload();
   releaseKeys();
 }
 static void validatePresets(const Json &j) {
@@ -780,7 +799,7 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
       cJSON_AddItemToObject(result.raw(), "frames", arr);
     } else if (method == "POST" && path == "/api/send") {
       Json q(body);
-      result.put("seq", std::to_string(send(parseFrame(q))));
+      result.put("seq", std::to_string(send(parseFrame(q), true)));
     } else if (method == "POST" && path == "/api/keys") {
       Json q(body);
       setKeys(requireInt(q, "value", 0, 15));
@@ -1046,7 +1065,7 @@ HttpResponse Bridge::http(const std::string &method, const std::string &url,
         }
         saved = true;
       }
-      if (emitReset) send(resetFrame);
+      if (emitReset) send(resetFrame, true);
       } catch (...) {
         periodicReplays_ = std::move(previousReplays);
         if (saved) saveLibraryState(Json(presets_), periodicReplays_);

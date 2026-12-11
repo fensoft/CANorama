@@ -1,7 +1,7 @@
 set(CORE ../core)
 set(VENDOR ../third_party)
 idf_component_register(
-    SRCS main.cpp physical_can.cpp ${CORE}/bridge.cpp ${CORE}/storage.cpp ${CORE}/sha256.cpp ${CORE}/capture.cpp
+    SRCS main.cpp physical_can.cpp ${CORE}/bridge.cpp ${CORE}/storage.cpp ${CORE}/sha256.cpp ${CORE}/capture.cpp ${CORE}/plugin.cpp
          ${VENDOR}/cjson/cJSON.c ${VENDOR}/miniz/miniz.c ${VENDOR}/miniz/miniz_tinfl.c ${VENDOR}/miniz/miniz_tdef.c
     INCLUDE_DIRS ${CORE} ${VENDOR}/cjson ${VENDOR}/miniz
     REQUIRES nvs_flash esp_wifi esp_netif esp_http_server esp_driver_usb_serial_jtag

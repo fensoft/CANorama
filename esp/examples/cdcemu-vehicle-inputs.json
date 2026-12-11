@@ -1,0 +1,34 @@
+[
+  {
+    "name": "Contact ON (0x036)",
+    "bus": "Confort",
+    "id": 54,
+    "extended": false,
+    "dlc": 8,
+    "data": "0000000001000000"
+  },
+  {
+    "name": "Radio ON (0x131)",
+    "bus": "Chargeur CD",
+    "id": 305,
+    "extended": false,
+    "dlc": 6,
+    "data": "800001000100"
+  },
+  {
+    "name": "Contact OFF (0x036)",
+    "bus": "Confort",
+    "id": 54,
+    "extended": false,
+    "dlc": 8,
+    "data": "0000000000000000"
+  },
+  {
+    "name": "Radio OFF (0x131)",
+    "bus": "Chargeur CD",
+    "id": 305,
+    "extended": false,
+    "dlc": 6,
+    "data": "000001000100"
+  }
+]

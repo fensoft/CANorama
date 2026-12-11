@@ -6,6 +6,15 @@ Windows conserve le simulateur par défaut, sans interface matérielle locale.
 Android reçoit les trames brutes par TCP sous Windows, ou par USB Serial/JTAG sur
 l'ESP32-C5. Le navigateur compose les trames à partir de la DBC.
 
+Le sens RX/TX est celui de l’autoradio : en simulation, les modèles de la
+bibliothèque et le générateur produisent des **RX** (voiture simulée), tandis que
+les plugins répondent en **TX**. Les envois réels sur CAN matériel restent TX.
+Les quatre modèles [Contact ON/OFF et Radio ON/OFF](examples/cdcemu-vehicle-inputs.json)
+permettent de tester CDCEmu : lectures fixes, variation 0 %, période 500 ms pour
+les états ON, sans lancement automatique.
+La commande `0x131` du modèle utilise 6 octets (`80 00 01 00 01 00`), conformément
+à la DBC active `AUDIO_SOURCE_COMMAND`, sans ajouter deux octets de remplissage.
+
 ## Démarrer sous Windows
 
 Depuis la racine du projet :

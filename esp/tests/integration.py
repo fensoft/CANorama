@@ -5,6 +5,102 @@ ESP=Path(__file__).resolve().parents[1]
 DBC=b'VERSION "test"\nBO_ 54 BUTTON: 2 BSI\n SG_ VALUE : 0|8@1+ (1,0) [0|255] "" XXX\n'
 
 class Integration(unittest.TestCase):
+    def test_multiple_plugins_are_independent_and_survive_restart(self):
+        s,f,h=self.connect();self.assertEqual(h['esp_plugins_version'],2)
+        while json.loads(f.readline())['type']!='ready':pass
+        def command(type,plugin_id='default',**fields):
+            f.write((json.dumps(dict(type=type,rid='multi',plugin_id=plugin_id,**fields))+'\n').encode())
+            while True:
+                line=f.readline();self.assertLessEqual(len(line),2049);r=json.loads(line)
+                if r.get('rid')=='multi':return r
+        def upload(plugin_id,name):
+            raw=json.dumps(dict(version=1,op='replace',name=name,transmit=[])).encode()
+            digest=hashlib.sha256(raw).hexdigest()
+            self.assertEqual(command('plugin_begin',plugin_id,hash=digest,size=len(raw))['offset'],0)
+            self.assertEqual(command('plugin_chunk',plugin_id,offset=0,data=base64.b64encode(raw).decode())['offset'],len(raw))
+            self.assertEqual(command('plugin_commit',plugin_id)['plugin']['hash'],digest)
+            return digest
+        first=upload('default','CDCEmu');second=upload('another','Another')
+        self.assertEqual(command('plugin_info')['hash'],first)
+        self.assertEqual(command('plugin_info','another')['hash'],second)
+        self.assertTrue(command('plugin_run',enabled=True)['plugin']['enabled'])
+        self.assertTrue(command('plugin_run','another',enabled=True)['plugin']['enabled'])
+        second=upload('another','Renamed')
+        self.assertTrue(command('plugin_info')['enabled'])
+        self.assertFalse(command('plugin_info','another')['enabled'])
+        page=command('plugin_list',offset=0,limit=1)
+        self.assertEqual([x['plugin_id'] for x in page['plugins']],['default']);self.assertFalse(page['eof'])
+        page=command('plugin_list',offset=1,limit=1)
+        self.assertEqual(page['plugins'][0]['name'],'Renamed');self.assertTrue(page['eof'])
+        self.assertEqual(command('plugin_delete')['type'],'ack')
+        self.assertEqual(command('plugin_info','another')['hash'],second)
+        f.close();s.close();self.stop();self.start();s,f,h=self.connect()
+        while json.loads(f.readline())['type']!='ready':pass
+        self.assertEqual(h['plugin_count'],1)
+        self.assertEqual(command('plugin_info')['size'],0)
+        self.assertEqual(command('plugin_info','another')['hash'],second)
+        self.assertEqual(command('plugin_delete','another')['type'],'ack')
+        self.assertEqual(command('plugin_list')['total'],0)
+        f.close();s.close()
+    def test_esp_plugin_json_chunks_execution_and_restart(self):
+        # Stable ESP-owned protocol scenario; no Android checkout is required.
+        profile=json.loads((ESP/'tests/fixtures/cdc-plugin.json').read_text(encoding='utf-8'))
+        raw=json.dumps(profile,separators=(',',':'),ensure_ascii=False).encode()
+        digest=hashlib.sha256(raw).hexdigest()
+        s,f,h=self.connect();self.assertTrue(h['esp_plugins'])
+        while json.loads(f.readline())['type']!='ready':pass
+        def command(**request):
+            f.write((json.dumps(dict(rid='plugin-test',**request))+'\n').encode())
+            while True:
+                line=f.readline();self.assertLessEqual(len(line),2049)
+                result=json.loads(line)
+                if result.get('rid')=='plugin-test':return result
+        self.assertEqual(command(type='plugin_begin',hash=digest,size=len(raw))['offset'],0)
+        for off in range(0,len(raw),768):
+            block=raw[off:off+768]
+            self.assertEqual(command(type='plugin_chunk',offset=off,data=base64.b64encode(block).decode())['offset'],off+len(block))
+        info=command(type='plugin_commit')['plugin']
+        self.assertEqual(info['hash'],digest);self.assertEqual(info['emissions'],6)
+        self.assertFalse(info['enabled'])
+        recovered=b''
+        while len(recovered)<len(raw):
+            part=command(type='plugin_get',hash=digest,offset=len(recovered),length=768)
+            recovered+=base64.b64decode(part['data'])
+            self.assertEqual(part['eof'],len(recovered)==len(raw))
+        self.assertEqual(recovered,raw)
+        # Library playback simulates vehicle RX; plugin replies must remain TX.
+        models=json.loads((ESP/'examples/cdcemu-vehicle-inputs.json').read_text(encoding='utf-8'))
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        for index in range(2):self.assertEqual(self.http('POST','/api/replay',dict(index=index,period_ms=500))[0],200)
+        self.assertTrue(command(type='plugin_run',enabled=True)['plugin']['enabled'])
+        path=Path(self.tmp.name)/'esp-plugin.json';saved=path.read_bytes()
+        time.sleep(1.2)
+        self.assertGreaterEqual(int(command(type='plugin_info')['sent']),15)
+        cursor='0';saw_tx=False
+        for _ in range(16):
+            page=command(type='plugin_log',boot=h['boot'],after=cursor,limit=4)
+            self.assertEqual(page['type'],'plugin_log');self.assertEqual(page['plugin_id'],'default')
+            saw_tx=saw_tx or any(x['event']=='tx' for x in page['events'])
+            cursor=page['next']
+            if saw_tx or cursor==page['latest']:break
+        self.assertTrue(saw_tx,'plugin-specific TX journal is readable within the wire limit')
+        monitor=self.getjson('/api/frames?after=0&limit=200')['frames']
+        self.assertTrue(any(x['id'] in (54,305) and x['direction']=='rx' for x in monitor))
+        self.assertTrue(any(x['id'] in (354,418,482,416,1329,226) and x['direction']=='tx' for x in monitor))
+        self.assertEqual(path.read_bytes(),saved,'ticks never write plugin storage')
+        models[0]['data']='0000000000000000'
+        self.assertEqual(self.http('POST','/api/presets',models)[0],200)
+        self.assertEqual(self.http('POST','/api/replay',dict(index=0,period_ms=500))[0],200)
+        time.sleep(.1);count=command(type='plugin_info')['sent'];time.sleep(.2)
+        self.assertEqual(command(type='plugin_info')['sent'],count,'sleep stops every CDC emission')
+        self.assertEqual(self.http('POST','/api/replay',dict(stop=True))[0],200)
+        f.close();s.close();self.stop();self.start()
+        s,f,h=self.connect()
+        while json.loads(f.readline())['type']!='ready':pass
+        self.assertEqual(h['plugin']['hash'],digest);self.assertTrue(h['plugin']['enabled'])
+        time.sleep(.15);self.assertEqual(command(type='plugin_info')['sent'],'0','no cached RX after reboot')
+        self.assertFalse(command(type='plugin_run',enabled=False)['plugin']['enabled'])
+        f.close();s.close()
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(prefix='can-bridge-')
         self.start()

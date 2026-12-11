@@ -3,7 +3,7 @@ option(CAN_NATIVE "Build portable CAN bridge for Windows" OFF)
 if(CAN_NATIVE)
     project(can_bridge LANGUAGES C CXX)
     set(CMAKE_CXX_STANDARD 17)
-    add_library(can_core core/bridge.cpp core/storage.cpp core/sha256.cpp core/capture.cpp
+    add_library(can_core core/bridge.cpp core/storage.cpp core/sha256.cpp core/capture.cpp core/plugin.cpp
         third_party/cjson/cJSON.c third_party/miniz/miniz.c third_party/miniz/miniz_tinfl.c third_party/miniz/miniz_tdef.c)
     target_include_directories(can_core PUBLIC core third_party/cjson third_party/miniz)
     target_compile_definitions(can_core PRIVATE MINIZ_NO_ARCHIVE_APIS MINIZ_NO_ZLIB_COMPATIBLE_NAMES MINIZ_NO_STDIO)

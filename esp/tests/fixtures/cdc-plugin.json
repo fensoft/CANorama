@@ -1,0 +1,69 @@
+{
+  "version": 1,
+  "op": "replace",
+  "name": "CDC integration fixture",
+  "policy": {
+    "missing_rx": "false",
+    "expired_rx": "false",
+    "short_rx": "false",
+    "resume": "next_period",
+    "catch_up": false
+  },
+  "inputs": {
+    "vehicle": {
+      "bus": 0,
+      "id": 54,
+      "extended": false,
+      "max_age_ms": 2000
+    },
+    "radio": {
+      "bus": 1,
+      "id": 305,
+      "extended": false,
+      "max_age_ms": 2000
+    }
+  },
+  "conditions": {
+    "awake": {
+      "all": [
+        { "input": "vehicle", "byte": 4, "mask": 1, "eq": 1 },
+        { "input": "vehicle", "byte": 2, "mask": 128, "eq": 0 }
+      ]
+    },
+    "radio_enabled": {
+      "input": "radio", "byte": 0, "mask": 128, "eq": 128
+    }
+  },
+  "when": { "ref": "awake" },
+  "transmit": [
+    {
+      "key": "status", "bus": 1, "id": 354, "extended": false,
+      "data": "A0020601000600", "period_ms": 100
+    },
+    {
+      "key": "track-count", "bus": 1, "id": 418, "extended": false,
+      "data": "6358000000", "period_ms": 500,
+      "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "current-track", "bus": 1, "id": 482, "extended": false,
+      "data": "01050000000000", "period_ms": 500,
+      "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "mode", "bus": 1, "id": 416, "extended": false,
+      "data": "9200", "period_ms": 500,
+      "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "presence", "bus": 1, "id": 1329, "extended": false,
+      "data": "0900000000000000", "period_ms": 1000,
+      "when": { "ref": "radio_enabled" }
+    },
+    {
+      "key": "disc-status", "bus": 1, "id": 226, "extended": false,
+      "data": "0000001000033333", "period_ms": 1000,
+      "when": { "ref": "radio_enabled" }
+    }
+  ]
+}

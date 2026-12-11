@@ -20,6 +20,68 @@ fichiers générés pour corriger un problème de source.
 
 ## Architecture à préserver
 
+- Sens RX/TX demandé : point de vue autoradio. En backend simulé, générateur et
+  bibliothèque (envoi unique, lecture, reset) injectent de vraies RX dans le cœur
+  et donc dans les conditions des plugins ; les plugins émettent des TX. Sur le
+  matériel, les émissions manuelles/bibliothèque/plugins restent des TX confirmés.
+  Ne pas inverser seulement les libellés, ni permettre de forcer RX physique par
+  un champ client. `Bridge::send(frame,true)` désigne le véhicule simulé, tandis
+  que le callback plugin utilise le chemin TX par défaut. Exemples CDC bruts dans
+  [examples/cdcemu-vehicle-inputs.json](examples/cdcemu-vehicle-inputs.json).
+  Les deux modèles ont été ajoutés aux indices12/13 de la bibliothèque Windows
+  existante et laissés en lecture fixe500 ms ; anciens modèles/pauses conservés.
+  Moniteur réel vérifié : 0x036/0x131 RX et six réponses CDC TX. Pas de flash ESP
+  pour ce correctif de simulation ; compilation du cœur ESP validée.
+  Le modèle Radio active `0x131` utilise **DLC6, `800001000100`**, conforme à la
+  DBC active `AUDIO_SOURCE_COMMAND: 6` ; ne pas recopier le DLC8 du sous-ensemble
+  historique CDCEmu. Régression web : décoder le modèle d’exemple avec la DBC de
+  référence indépendante, sans assouplir la validation du décodeur. Bibliothèque
+  réelle corrigée en place et lecture500 ms conservée ; nouveaux RX à6 octets et
+  décodage des11 signaux vérifiés, anciennes trames historiques non réécrites.
+  Dernière clarification : Contact actif et Radio ON sont **uniquement des
+  modèles indépendants de la bibliothèque du simulateur**, sans préfixe CDCEmu et
+  sans lancement automatique avec le plugin. Ils doivent rester arrêtés tant que
+  l’utilisateur ne lance pas leur lecture. Le profil ESP déclare ces ID comme
+  entrées RX pour ses conditions, jamais comme sorties TX. L’ancien état de
+  démonstration « deux lectures actives500 ms » n’est plus l’état voulu.
+  La bibliothèque contient désormais quatre modèles fixes indépendants : Contact
+  ON/OFF (0x036, DLC8) et Radio ON/OFF (0x131, DLC6), indices12 à15 au moment de
+  l’ajout. Aucun n’est lancé automatiquement. Les deux états ne diffèrent que du
+  bit de contact ou d’activation radio ; le plugin et son JSON restent inchangés.
+
+- Décision utilisateur la plus récente : **Android reste la source de vérité**.
+  Catalogue embarqué `android/app/assets/plugins/index.json`, plusieurs plugins
+  possibles, CDCEmu en premier. UI limitée à Lancer/Arrêter et Voir le log : ne pas
+  réintroduire ajout/édition/import/suppression/synchronisation manuelle. Anciennes
+  préférences éditables conservées mais ignorées ; Android réconcilie la copie ESP,
+  supprime les ID non répertoriés et applique les diminutions avant augmentations.
+  `plugin_log` fournit un journal RAM distinct par plugin (64 entrées/pages4,
+  curseur boot+seq, contrôle des lignes2048), sans écriture flash. Viewer Android
+  limité à200 lignes ; arrêter son polling à la fermeture et ne pas réécrire les
+  libellés inchangés à chaque requête. Bloquer les doubles appuis pendant commande.
+  Simplification déployée sur emulator-5554 et sur les moteurs Windows/ESP : UI
+  lancement/arrêt/log vérifiée en réel, définition CDCEmu inchangée, journal lu sur
+  l’ESP après reset. Pour remplacer un serveur Windows, utiliser
+  `$ErrorActionPreference='Stop'`, vérifier son chemin/PID, attendre `WaitForExit`
+  après arrêt puis copier/lancer ; ne pas continuer après un arrêt refusé, sous
+  peine de lancer deux anciennes instances sur les mêmes ports réutilisables.
+
+- Plugins ESP : [core/plugin.cpp](core/plugin.cpp), JSON générique à bus numériques
+  0/1 (ne pas modifier les libellés du protocole existant). Validation bornée avant
+  parsing récursif, transfert 768 octets et hash, sauvegarde atomique LittleFS
+  collection `esp-plugins.json` + `esp-plugin-<id>.json` (ancien `default` conserve
+  `esp-plugin.json`), cache RX seul, conditions fraîches et reprise après période
+  complète sans rattrapage. Une erreur TX ou changement de backend arrête et
+  sauvegarde l’arrêt de tous les plugins ; aucun contournement du mode écoute seule. Ne pas réarmer
+  automatiquement une panne. Lire la section plugin du [protocole](PROTOCOL.md).
+  Tests dans [tests/plugin_tests.hpp](tests/plugin_tests.hpp), inclus au natif,
+  et test TCP dans [tests/integration.py](tests/integration.py).
+  Le test TCP est autonome dans ESP : scénario stable dans
+  [tests/fixtures/cdc-plugin.json](tests/fixtures/cdc-plugin.json), aucune lecture
+  des assets Android. Ce n’est pas une configuration de production ; Android
+  reste maître du vrai catalogue. Suite15 tests vérifiée dans un dossier jetable
+  ne contenant que les entrées ESP nécessaires et le binaire Windows compilé.
+
 | Partie | Sources de référence |
 |---|---|
 | Trames brutes, tampon, sources CAN, commandes, API HTTP | [core/bridge.hpp](core/bridge.hpp), [core/bridge.cpp](core/bridge.cpp) |
@@ -171,6 +233,39 @@ fichiers générés pour corriger un problème de source.
   couple `ID · Message > Signal` de la liste de composition.
 
 ## Carte, partitions et sorties KEY
+
+État de déploiement du 2026-12-11 : application Android installée sur le K706
+(`10.68.69.204:9876` au dernier contrôle, découverte mDNS à refaire), signature debug historique
+conservée et écran Plugin/esp/CDCEmu contrôlé. ESP COM6, MAC
+`60:55:f9:ff:fe:fc:74:58` : **nouveau firmware déployé et démarrage vérifié**,
+`esp_plugins:true`, hello/ping réussis. CDCEmu synchronisé sur LittleFS :
+1251 octets, 6 émissions, SHA-256
+`3cf7f7352e7bd2ad2c1e11dc4f678d73ec6fce3368db58aa3d7c0cf10b28fbbb` ; relecture
+identique et conservation après redémarrage USB confirmées. Profil arrêté,
+backend matériel toujours en écoute seule. Sauvegardes antérieures dans
+`build-idf-v01/deploy-backup/` ; seule l’application à `0x10000` a été flashée,
+sans effacement de LittleFS, NVS ou bootloader.
+
+Correctif collection déployé ensuite : `esp_plugins_version:2`, 16 plugins maximum,
+identifiants stables, index atomique et fichiers séparés. Migration réelle de
+CDCEmu vers l’entrée `default` sans changer son hash ; ajout puis suppression d’un
+second plugin temporaire et redémarrage validés, seul CDCEmu reste installé.
+Android affiche Ajouter un plugin et une liste dont CDCEmu est la première entrée,
+pas un écran réservé. Préférences anciennes migrées ; la suppression de toutes les
+entrées ne réinstalle pas CDCEmu. Tests : 986 contrôles natifs, 15 TCP, 22+8 JVM,
+7 contrôles Android isolés sur le K706 ; écran de collection installé vérifié.
+
+### Apprentissage : redémarrage après flash du C5 v0.1
+
+Un flash avec stub suivi de reset a été suivi de boucles `TG0_WDT_HPSYS`, PC
+`0x400360fe`, également présentes après restauration de l’ancien binaire ; une
+coupure complète a rétabli l’ancien démarrage (cause précise non établie).
+Le nouveau déploiement a réussi avec esptool 4.8.1 `--no-stub --after soft_reset
+write_flash --no-compress ... 0x10000 RT3_CAN_bridge.bin`, puis ouverture pySerial
+avec DTR/RTS initialement faux et `esptool.reset.HardReset(port, True)()` : le
+soft_reset seul ne suffisait pas à lancer l’application. Ne pas répéter des
+flashs/effacements face à ces symptômes : vérifier hello après reset et conserver
+les données ; cette procédure a aussi permis le second redémarrage de contrôle.
 
 Carte interrogée le 2026-12-03 : **ESP32-C5NR4 v0.1, PSRAM 4 Mo, flash 16 Mo**,
 USB Serial/JTAG `303A:1001`, alors sur **COM6**. Réénumérer avant utilisation.

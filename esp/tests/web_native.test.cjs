@@ -33,7 +33,7 @@ async function stop(){if(child&&child.exitCode===null){const exited=new Promise(
  const status=await (await fetch(base+'/api/status')).json();assert.equal(status.dbc.size,dbc.length);
  await page.locator('#mode-dbc').click();await page.locator('#search').fill('VEHICLE_ALERT_LOG_2 > FAULT_LOG_NPCI_2');await page.locator('#signal').selectOption({label:'0x0 · VEHICLE_ALERT_LOG_2 > FAULT_LOG_NPCI_2'});await page.locator('#physical').fill('4660');
  assert.equal(await page.locator('#preview').textContent(),'12 34 22 33 44 55 66 77');await page.locator('#send').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Trame envoyée.');
- const captured=await(await fetch(base+'/api/frames?after=0&limit=200')).json();assert.ok(captured.frames.some(f=>f.id===0&&f.data==='1234223344556677'&&f.direction==='tx'));
+ const captured=await(await fetch(base+'/api/frames?after=0&limit=200')).json();assert.ok(captured.frames.some(f=>f.id===0&&f.data==='1234223344556677'&&f.direction==='rx'));
  await page.locator('#preset-name').fill('Merge A');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelectorAll('.preset-card').length===2);
  await page.locator('#search').fill('VEHICLE_ALERT_LOG_2 > FAULT_LOG_BYTE_1');await page.locator('#signal').selectOption({label:'0x0 · VEHICLE_ALERT_LOG_2 > FAULT_LOG_BYTE_1'});await page.locator('#physical').fill('199');
  await page.locator('#preset-name').fill('Merge B');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelectorAll('.preset-card').length===3);
@@ -59,11 +59,11 @@ async function stop(){if(child&&child.exitCode===null){const exited=new Promise(
  // Poll HTTP here: waitForFunction treats an async predicate's Promise as truthy.
  for(let attempt=0;attempt<100;attempt++){
   const r=await(await fetch(base+'/api/frames?after='+mergedStatus.latest+'&limit=200')).json();
-  if(r.frames.filter(f=>f.direction==='tx'&&f.id===0).length>=3)break;
+  if(r.frames.filter(f=>f.direction==='rx'&&f.id===0).length>=3)break;
   await new Promise(resolve=>setTimeout(resolve,20));
  }
  await page.locator('#stop').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent.includes('sont arrêtés'));
- const merged=await(await fetch(base+'/api/frames?after='+mergedStatus.latest+'&limit=200')).json();const mergedTx=merged.frames.filter(f=>f.direction==='tx'&&f.id===0);
+ const merged=await(await fetch(base+'/api/frames?after='+mergedStatus.latest+'&limit=200')).json();const mergedTx=merged.frames.filter(f=>f.direction==='rx'&&f.id===0);
  assert.ok(mergedTx.length>=3,JSON.stringify({after:mergedStatus.latest,merged}));assert.ok(mergedTx.every(f=>f.data==='1234C73344556677'),'two UI selections merge into one complete source frame: '+JSON.stringify(mergedTx));
  // Start two signals on ID 0 plus a raw model on ID 43, then pause them individually.
  await plays.nth(1).click();await page.waitForFunction(()=>document.querySelector('[data-replay-index="1"]').getAttribute('aria-pressed')==='true');
@@ -98,5 +98,5 @@ async function stop(){if(child&&child.exitCode===null){const exited=new Promise(
  assert.deepEqual(errors,[]);await browser.close();browser=null;await stop();
  const again=await start(),saved=await(await fetch(`http://127.0.0.1:${again.http}/api/presets`)).json();assert.equal(saved[0].name,'Native persistant');
  const restarted=await(await fetch(`http://127.0.0.1:${again.http}/api/status`)).json();assert.equal(restarted.keys,0);assert.equal(restarted.dbc.hash,status.dbc.hash);
- console.log('PASS native Windows + Edge: raw TX, real DBC, merged signals, multiple simultaneous IDs, per-model play/pause, source state after reload, global stop, persistence, keys, responsive UI, no JS errors');
+ console.log('PASS native Windows + Edge: vehicle RX, real DBC, merged signals, multiple simultaneous IDs, per-model play/pause, source state after reload, global stop, persistence, keys, responsive UI, no JS errors');
 })().catch(error=>{console.error(error);process.exitCode=1;}).finally(async()=>{if(browser)await browser.close();await stop();console.log('Native test data retained:',data);});

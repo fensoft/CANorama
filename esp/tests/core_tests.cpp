@@ -14,6 +14,8 @@ static void check(bool ok, const char *why) {
   if (!ok)
     throw std::runtime_error(why);
 }
+#include "plugin_tests.hpp"
+#include "vehicle_rx_tests.hpp"
 struct CapturePhysicalBackend final : CanBackend {
   bool start() override { return true; }
   void stop() override {}
@@ -49,7 +51,7 @@ static void checkSimulatedCaptureExcluded() {
            "POST", "/api/send",
            R"({"bus":"Confort","id":42,"extended":false,"dlc":1,"data":"DE"})")
               .status == 200,
-      "manual simulated TX remains available");
+      "manual simulated vehicle RX remains available");
   b.http(
       "POST", "/api/presets",
       R"([{"name":"simulation","bus":"Confort","id":42,"extended":false,"dlc":1,"data":"DE"}])");
@@ -826,6 +828,10 @@ int main() {
     auto before = b.status().text("latest");
     b.tick(2000000);
     check(b.status().text("latest") != before, "autonomous simulated traffic");
+    checkPlugins();
+    checkPluginCollection();
+    checkPluginLogs();
+    checkSimulatedLibraryRx();
     checkPhysicalBackend();
     checkSimulatedCaptureExcluded();
     checkAutonomousCapture();

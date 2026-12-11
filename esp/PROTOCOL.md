@@ -8,6 +8,14 @@ Bus is exactly `Confort` or `Chargeur CD`. Classic CAN only, DLC 0–8. Data is
 uppercase contiguous hexadecimal with exactly 2*DLC characters. IDs are numbers,
 0–2047 standard, 0–536870911 extended; `extended` is mandatory boolean.
 
+Direction is relative to the radio/application. In the **simulated backend**,
+vehicle generation, manual library sends, periodic library playback and resets
+are incoming **RX** and feed plugin conditions. Plugin responses are outgoing
+**TX**. Capability `vehicle_simulation_rx:true` identifies this behavior.
+On the **hardware backend**, real receives remain RX and confirmed manual,
+library or plugin emissions remain TX. A client cannot spoof physical RX using
+a `direction` field. Existing historical records are not relabeled.
+
 ## Connection and replay
 
 Client first sends `{"type":"hello","version":1,"boot":"","after":"0"}`.
@@ -92,8 +100,114 @@ enables autonomous recording by default.
 
 ## Commands
 
+### Generic ESP plugin (version 1)
+
+`esp_plugins:true` in hello/status/ready advertises support; `plugin` contains
+metadata `{type:"plugin_info",hash,size,enabled,suspended,backend,error,sent,emissions}`.
+`hash` is SHA-256 of the exact strict JSON UTF-8 bytes; `sent` is a decimal string.
+An absent plugin has empty hash and size 0. Collection firmware advertises
+`esp_plugins_version:2`, `plugin_count` and `plugin_collection_error`.
+
+Every per-plugin command accepts `plugin_id` (`[a-z0-9_-]{1,48}`), echoed in
+its reply. Omission selects legacy identity `default`, not the first remaining
+entry. Names are editable document metadata, never file paths or identities.
+At most 16 plugins and 128 KiB total JSON (32 KiB per document) are accepted.
+
+- `plugin_list`: optional numeric `offset` (0..16), `limit` (1..2, default 2)
+  → `plugin_list` with `plugins`, `offset`, `total`, `eof`, `error`. Each item
+  adds `plugin_id`, `plugin_type:"esp"` and document `name` to metadata.
+- `plugin_delete`: `plugin_id` → ack after successful atomic removal from the
+  collection index, then stops only this plugin and cleans up its file. Missing
+  IDs are idempotent success. Other plugins retain their state. A failed index
+  save preserves the existing collection. Deleting a staged upload aborts it.
+
+Commands use the usual `type` and connection-local `rid`, after hello:
+
+- `plugin_info` → `plugin_info` metadata.
+- `plugin_begin`: `hash`, `size` (1..32768) → ack `offset:0`.
+- `plugin_chunk`: `offset`, base64 `data` (1..768 decoded bytes) → ack next `offset`.
+  Strict sequential transfer; one active upload across all IDs. A new begin or
+  disconnect discards unfinished data; an ID mismatch is rejected.
+- `plugin_commit` → ack `plugin` metadata only after complete SHA validation,
+  schema compilation and successful atomic persistence. Changed profiles start
+  stopped; failure preserves the previous document and execution state.
+- `plugin_get`: `hash`, `offset`, `length` (1..768) → `plugin_chunk` with `hash`,
+  `offset`, base64 `data`, boolean `eof`. Rejects a changed/absent hash.
+- `plugin_run`: boolean `enabled` → ack `plugin` metadata after persisting the
+  state. Start requires a writable backend; stop does not. No automatic CAN-mode
+  changes, pin setup or listen-only override.
+- `plugin_log`: `plugin_id`, `boot`, decimal-string `after`, optional `limit`
+  (1..4, default 4) → `plugin_log` with `plugin_id`, `boot`, decimal-string
+  `oldest`, `latest`, `next`, boolean `gap`, and `events` entries containing
+  decimal-string `seq`, `timestamp_us`, string `event` and `message`.
+  Advertised by `plugin_logs:true`. A different boot resets the cursor to 0.
+  Each plugin owns its RAM-only 64-entry journal; overwrites report `gap:true`.
+  Messages are capped at 160 UTF-8 bytes with controls sanitized, so replies fit
+  the 2048-byte transport line bound. No journal events are written to LittleFS.
+  Events: loaded/synced/started/stopped/condition_on/condition_off/tx/error.
+  TX events follow confirmed sends only; other plugins' activity is excluded.
+
+Packaged Android definitions may contain comments, removed before transfer. Plugin
+schema uses **numeric bus 0=Confort, 1=Chargeur CD only inside this document**;
+existing wire CAN/HTTP fields remain string labels.
+
+Document: `{version:1,op:"replace",name,policy?,inputs?,conditions?,when?,transmit}`.
+A self-contained protocol example used only by ESP tests is
+[`tests/fixtures/cdc-plugin.json`](tests/fixtures/cdc-plugin.json); production
+definitions remain owned by Android.
+
+- Input: named `{bus,id,extended,max_age_ms}`; freshness is 1..60000 ms.
+- Condition: `{input,byte,mask,eq}`, `{all:[conditions]}`, `{any:[conditions]}` or
+  `{ref:"named-condition"}`. Byte indices 0..7, mask/eq 0..255, `(byte & mask)==eq`.
+  Named references are local, acyclic, and validated even when unused.
+- Global `when` AND emission `when`; absent condition means true. Missing,
+  expired (`age >= max_age_ms`) or short RX is false. TX never updates the cache.
+- Emission: `{key,bus,id,extended,data,period_ms,when?}`. DLC inferred from even
+  hex string length (0..8 bytes), classic CAN limits, period 20..60000 ms.
+  Unique keys and bus/ID/type identities within the document.
+- Policy supports only `missing_rx/expired_rx/short_rx:"false"`,
+  `resume:"next_period"`, `catch_up:false`; omitted fields use these defaults.
+- Limits: 64 inputs, 64 named conditions, 64 emissions, JSON nesting 32,
+  condition nesting 12 and 4096 expanded validation nodes. Unknown/duplicate
+  schema fields, invalid types and unsupported policies are rejected.
+
+Execution waits one full period after activation/condition recovery and does
+not catch up missed periods. RX history is never restored or replayed as live.
+Only configured RX identities are cached, with original source timestamps.
+An enabled document resumes after reboot on its saved backend, with fresh RX
+required again for its conditions. Disconnect does not stop committed execution.
+Backend changes or TX errors stop execution and persist a stopped/error state;
+an uncertain TX stops every enabled plugin, including those visited earlier in
+the tick, so another plugin cannot retry on the same faulty physical backend.
+explicit start is required again. If persisting that emergency stop fails,
+the error explicitly reports `arret non persiste` (reboot cannot guarantee the
+stop then). No periodic flash writes: save on commit/run/fault transition only.
+
+Storage uses atomic index `esp-plugins.json` and one versioned envelope per ID,
+`esp-plugin-<id>.json`, containing exact JSON string, hash, execution state,
+backend and error. Legacy `default` retains `esp-plugin.json` unchanged. With no
+index, an existing legacy file migrates as the first entry; an explicit empty
+index never reseeds it. New files are published only after index save; failed
+publication leaves the prior collection unchanged. No filesystem formatting.
+Plugins and the legacy replay library are independent schedulers; avoid enabling
+overlapping transmissions in both.
+
+Android's packaged catalogue (`assets/plugins/index.json`) is authoritative and
+syncs after ready and before launch. The UI offers only run/stop and log, not JSON
+editing, creation, deletion, manual sync or remote import. CDCEmu is the first
+packaged entry, not a special engine case. Old editable preferences are archived
+in place but ignored. Remote IDs absent from Android are deleted automatically;
+changed definitions are replaced, applying shrinking updates before growing ones
+to respect the aggregate quota even when its final total is unchanged.
+Identical hash/size means no rewrite or state change for that entry.
+Transfers and control commands are bound to one connection; old operations never
+migrate to a reconnect. Android never adopts the ESP copy as configuration.
+Sync itself never enables a changed plugin. The log viewer polls scoped pages
+while open, keeps at most 200 lines, deduplicates boot/cursor and reports gaps.
+
 - `ping` → `pong` with `rid`, `clock_us`.
 - `send`: `rid`, `bus`, `id`, `extended`, `dlc`, `data` → ack with `seq`.
+  In simulated mode injects a vehicle RX; on hardware performs a confirmed TX.
 - `keys`: `rid`, `value` integer 0..15 → ack with `value`. Bit n maps output n.
   Reset to zero on disconnect/start. Pins configurable on ESP; unconfigured fails.
 - `keys_pulse`: `rid`, `value` integer 1..15, `duration_ms` integer 1..5000 → ack
@@ -190,6 +304,11 @@ definitions to preserve its values too. Stop with only `{"enabled":false}`;
 its counter remains readable. Configuration is validated atomically and remains
 volatile. A new source starts stopped with an explicit raw demonstration catalogue.
 GET/POST `/api/presets`: JSON array of max 128 `{name,bus,id,extended,dlc,data}`.
+In simulated mode their sends/replays/reset values are vehicle RX, not plugin TX.
+The four fixed CDC input examples (Contact ON/OFF and Radio ON/OFF) are in
+[`examples/cdcemu-vehicle-inputs.json`](examples/cdcemu-vehicle-inputs.json).
+Play the ON states at 500 ms with no variations to keep the 2-second conditions
+fresh; ON and OFF for the same identifier replace one another during playback.
 Web-created DBC models additionally persist `signal` (selected signal name) and
 `dbc_hash` (64-character content SHA-256). Raw/legacy models omit both fields.
 The WebUI only generates variation bits for that saved signal and requires the

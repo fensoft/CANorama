@@ -8,6 +8,14 @@ const file=path.join(__dirname,'../web/app.js');
 assert.ok(fs.existsSync(file),'web application helpers must exist');
 vm.runInThisContext(fs.readFileSync(file,'utf8'));
 (async()=>{
+ const cdcExamples=JSON.parse(fs.readFileSync(path.join(__dirname,'../examples/cdcemu-vehicle-inputs.json'),'utf8'));
+ const cdcCommand=cdcExamples.find(f=>f.id===0x131);
+ const activeDbcLines=fs.readFileSync(path.join(__dirname,'../../spec/C4_Confort_AEE2004_full_candidate.dbc'),'utf8').split(/\r?\n/);
+ const commandStart=activeDbcLines.findIndex(line=>line.startsWith('BO_ 305 '));
+ let commandEnd=commandStart+1;while(commandEnd<activeDbcLines.length&&!activeDbcLines[commandEnd].startsWith('BO_ '))commandEnd++;
+ assert.ok(commandStart>=0,'reference DBC contains CDC command');
+ const commandDbc=DBC.parse(activeDbcLines.slice(commandStart,commandEnd).join('\n'));
+ assert.doesNotThrow(()=>DBC.decodeFrame(commandDbc,cdcCommand),'bundled CDC command model must match the independent DBC DLC');
  const paired=DBC.parse('BO_ 42 Pair: 2 ECU\n SG_ Wanted : 0|8@1+ (1,0) [0|200] "" ECU\n SG_ Untouched : 8|8@1+ (1,0) [0|200] "" ECU\n');paired.hash='a'.repeat(64);
  const targeted={name:'Wanted only',bus:'Confort',id:42,extended:false,dlc:2,data:'6464',signal:'Wanted',dbc_hash:paired.hash};
  const confirmed={...targeted,direction:'rx',timestamp_us:'1000'};
