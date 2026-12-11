@@ -36,14 +36,14 @@ public final class AutoService extends CarAppService {
             render(); main.postDelayed(this,100);
         } } };
         RemoteScreen(CarContext context) {
-            super(context); getLifecycle().addObserver(this);
+            super(context); SecondaryI18n.init(context); getLifecycle().addObserver(this);
             context.getCarService(AppManager.class).setSurfaceCallback(this);
         }
         @Override public Template onGetTemplate() {
             if(recovering) {
                 // Changing template tears down the host's stale SurfaceView after an APK update.
                 main.postDelayed(()->{recovering=false;invalidate();},1800);
-                return new MessageTemplate.Builder("Renouvellement de la surface graphique…").setTitle("CANorama POC").build();
+                return new MessageTemplate.Builder(SecondaryI18n.t("Renouvellement de la surface graphique…")).setTitle("CANorama POC").build();
             }
             ActionStrip.Builder strip=new ActionStrip.Builder().addAction(Action.APP_ICON);
             Engine e=Engine.INSTANCE;

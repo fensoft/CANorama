@@ -20,7 +20,7 @@ final class DashboardGrid extends ViewGroup {
     private DashboardTile touchTile;private int touchPointer=-1;private boolean touchMoving;
     private float downX,downY,startLeft,startTop;
     private ValueAnimator pageAnimator;private Bitmap pageSnapshot;private float pageProgress=1;private int pageDirection=1;
-    DashboardGrid(Activity a,Navigate navigate){super(a);activity=a;this.navigate=navigate;pageBar=new HorizontalScrollView(a);pageBar.setHorizontalScrollBarEnabled(false);pageBar.setContentDescription("Pages du dashboard");setWillNotDraw(false);setTag("dashboard-grid");setContentDescription("Grille de widgets, 8 colonnes et 5 lignes");reload();
+    DashboardGrid(Activity a,Navigate navigate){super(a);activity=a;this.navigate=navigate;pageBar=new HorizontalScrollView(a);pageBar.setHorizontalScrollBarEnabled(false);pageBar.setContentDescription(I18n.t("Pages du dashboard"));setWillNotDraw(false);setTag("dashboard-grid");setContentDescription(I18n.t("Grille de widgets, 8 colonnes et 5 lignes"));reload();
         setOnDragListener((v,e)->{
             if(!editing&&e.getAction()!=DragEvent.ACTION_DRAG_ENDED)return false;
             if(!(e.getLocalState() instanceof DashboardLayout.Item))return false;
@@ -28,7 +28,7 @@ final class DashboardGrid extends ViewGroup {
             switch(e.getAction()){
                 case DragEvent.ACTION_DRAG_STARTED:cancelTouchDrag();moving=i;return true;
                 case DragEvent.ACTION_DRAG_LOCATION:targetX=cellX(e.getX());targetY=cellY(e.getY());invalidate();return true;
-                case DragEvent.ACTION_DROP:{int x=cellX(e.getX()),y=cellY(e.getY());if(!DashboardLayout.fits(items,i.id,x,y,i.w,i.h)){Toast.makeText(a,"Emplacement occupé ou hors de la grille",Toast.LENGTH_SHORT).show();return false;}i.x=x;i.y=y;DashboardConfig.save(a,false,items);requestLayout();return true;}
+                case DragEvent.ACTION_DROP:{int x=cellX(e.getX()),y=cellY(e.getY());if(!DashboardLayout.fits(items,i.id,x,y,i.w,i.h)){Toast.makeText(a,I18n.t("Emplacement occupé ou hors de la grille"),Toast.LENGTH_SHORT).show();return false;}i.x=x;i.y=y;DashboardConfig.save(a,false,items);requestLayout();return true;}
                 case DragEvent.ACTION_DRAG_ENDED:moving=null;targetX=targetY=-1;invalidate();return true;
                 default:return true;
             }
@@ -36,7 +36,7 @@ final class DashboardGrid extends ViewGroup {
     }
     private void updateInteraction(DashboardTile tile){
         tile.editing(editing);boolean shortcut=tile.item.renderer.equals("shortcut");
-        tile.setContentDescription(editing?"Configurer "+tile.item.title:shortcut?"Ouvrir "+tile.item.title:tile.item.title);
+        tile.setContentDescription(editing?I18n.t("Configurer ")+tile.item.title:shortcut?I18n.t("Ouvrir ")+tile.item.title:tile.item.title);
         tile.setClickable(editing||shortcut);tile.setLongClickable(editing);
     }
     void editing(boolean enabled){finishPageAnimation();if(!enabled)cancelTouchDrag();editing=enabled;renderPages();for(DashboardTile tile:tiles.values())updateInteraction(tile);invalidate();}
@@ -50,10 +50,10 @@ final class DashboardGrid extends ViewGroup {
         ScrollView scroll=new ScrollView(activity);
         GridLayout grid=new GridLayout(activity);
         grid.setColumnCount(columns);
-        grid.setContentDescription("Choix des pages, 3 colonnes");
+        grid.setContentDescription(I18n.t("Choix des pages, 3 colonnes"));
         grid.setPadding(gap,gap,gap,gap);
         scroll.addView(grid,new ScrollView.LayoutParams(-1,-2));
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Choisir une page").setView(scroll).setNegativeButton("Fermer",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(I18n.t("Choisir une page")).setView(scroll).setNegativeButton(I18n.t("Fermer"),null).create();
         for(int n=0;n<pages.length();n++){
             String id=DashboardPages.id(pages,n),name=DashboardPages.title(pages,n);
             boolean active=id.equals(currentPage);
@@ -69,7 +69,7 @@ final class DashboardGrid extends ViewGroup {
             background.setCornerRadius(SettingsUi.dp(activity,8));
             if(active)background.setStroke(SettingsUi.dp(activity,2),theme.accent);
             cell.setBackground(background);
-            cell.setContentDescription("Choisir la page "+name);
+            cell.setContentDescription(I18n.t("Choisir la page ")+name);
             cell.setSelected(active);
             cell.setFocusable(true);
             cell.setOnClickListener(v->{selectPage(id);dialog.dismiss();});
@@ -107,33 +107,33 @@ final class DashboardGrid extends ViewGroup {
             tab.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);
             if(active){GradientDrawable pill=new GradientDrawable();pill.setColor(ThemeUi.alpha(theme.accent,42));pill.setCornerRadius(SettingsUi.dp(activity,16));pill.setStroke(SettingsUi.dp(activity,1),ThemeUi.alpha(theme.accent,150));tab.setBackground(new InsetDrawable(pill,SettingsUi.dp(activity,2),SettingsUi.dp(activity,4),SettingsUi.dp(activity,2),SettingsUi.dp(activity,4)));}
             tab.setPadding(SettingsUi.dp(activity,16),0,SettingsUi.dp(activity,16),0);
-            tab.setContentDescription("Page "+name);tab.setSelected(active);tab.setFocusable(true);tab.setOnClickListener(v->selectPage(id));
+            tab.setContentDescription(I18n.t("Page ")+name);tab.setSelected(active);tab.setFocusable(true);tab.setOnClickListener(v->selectPage(id));
             row.addView(tab,new LinearLayout.LayoutParams(-2,SettingsUi.dp(activity,40)));
             if(active)tab.post(()->{if(tab.getParent()==row)pageBar.smoothScrollTo(Math.max(0,tab.getLeft()-pageBar.getWidth()/3),0);});
         }
-        if(editing){TextView manage=SettingsUi.label(activity,"•••",18,theme.accent);manage.setGravity(Gravity.CENTER);manage.setContentDescription("Gérer les pages");manage.setFocusable(true);manage.setOnClickListener(v->managePages());row.addView(manage,new LinearLayout.LayoutParams(SettingsUi.dp(activity,52),SettingsUi.dp(activity,40)));}
+        if(editing){TextView manage=SettingsUi.label(activity,"•••",18,theme.accent);manage.setGravity(Gravity.CENTER);manage.setContentDescription(I18n.t("Gérer les pages"));manage.setFocusable(true);manage.setOnClickListener(v->managePages());row.addView(manage,new LinearLayout.LayoutParams(SettingsUi.dp(activity,52),SettingsUi.dp(activity,40)));}
     }
     void addPage(){
-        if(!editing)return;JSONArray pages=DashboardPages.load(activity);if(pages.length()>=DashboardLayout.MAX_PAGES){Toast.makeText(activity,"64 pages maximum",Toast.LENGTH_SHORT).show();return;}namePage(null,"Page "+(pages.length()+1));
+        if(!editing)return;JSONArray pages=DashboardPages.load(activity);if(pages.length()>=DashboardLayout.MAX_PAGES){Toast.makeText(activity,I18n.t("64 pages maximum"),Toast.LENGTH_SHORT).show();return;}namePage(null,"Page "+(pages.length()+1));
     }
     void managePages(){
         if(!editing)return;JSONArray pages=DashboardPages.load(activity);int index=DashboardPages.index(pages,currentPage);
-        new AlertDialog.Builder(activity).setTitle("Page · "+DashboardPages.title(pages,index)).setItems(new String[]{"Ajouter une page","Renommer cette page","Déplacer à gauche","Déplacer à droite","Supprimer cette page"},(d,which)->{
+        new AlertDialog.Builder(activity).setTitle(I18n.t("Page · ")+DashboardPages.title(pages,index)).setItems(new String[]{I18n.t("Ajouter une page"),I18n.t("Renommer cette page"),I18n.t("Déplacer à gauche"),I18n.t("Déplacer à droite"),I18n.t("Supprimer cette page")},(d,which)->{
             if(!editing)return;
             if(which==0)addPage();else if(which==1)namePage(currentPage,DashboardPages.title(pages,index));
             else if(which==4)deletePage();else{int destination=index+(which==2?-1:1);if(destination<0||destination>=pages.length())return;JSONArray reordered=new JSONArray();for(int n=0;n<pages.length();n++)reordered.put(pages.optJSONObject(n==index?destination:n==destination?index:n));DashboardConfig.prefs(activity).edit().putString("pages",reordered.toString()).apply();renderPages();}
-        }).setNegativeButton("Fermer",null).show();
+        }).setNegativeButton(I18n.t("Fermer"),null).show();
     }
     private void namePage(String id,String initial){
-        EditText name=new EditText(activity);name.setSingleLine(true);name.setText(initial);name.setSelectAllOnFocus(true);name.setContentDescription("Nom de la page");name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
-        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(id==null?"Ajouter une page":"Renommer la page").setView(name).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",null).create();dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
+        EditText name=new EditText(activity);name.setSingleLine(true);name.setText(initial);name.setSelectAllOnFocus(true);name.setContentDescription(I18n.t("Nom de la page"));name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
+        AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(id==null?I18n.t("Ajouter une page"):I18n.t("Renommer la page")).setView(name).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Enregistrer"),null).create();dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
             if(!editing){dialog.dismiss();return;}String title=name.getText().toString().trim();if(title.isEmpty()){name.setError("Donnez un nom à la page");return;}JSONArray pages=DashboardPages.load(activity);String selected=id==null?UUID.randomUUID().toString():id;if(id==null){if(pages.length()>=DashboardLayout.MAX_PAGES)return;pages.put(DashboardPages.page(selected,title));}else{int index=DashboardPages.index(pages,id);if(index<0)return;try{pages.put(index,DashboardPages.page(id,title));}catch(JSONException e){throw new IllegalArgumentException(e);}}DashboardConfig.prefs(activity).edit().putString("pages",pages.toString()).putString("selected_page",selected).apply();dialog.dismiss();reload();
         }));dialog.show();
     }
     private void deletePage(){
-        JSONArray pages=DashboardPages.load(activity);if(pages.length()==1){Toast.makeText(activity,"Conservez au moins une page",Toast.LENGTH_SHORT).show();return;}
+        JSONArray pages=DashboardPages.load(activity);if(pages.length()==1){Toast.makeText(activity,I18n.t("Conservez au moins une page"),Toast.LENGTH_SHORT).show();return;}
         String deleting=currentPage;int count=0;for(DashboardLayout.Item i:items)if(i.page.equals(deleting))count++;
-        new AlertDialog.Builder(activity).setTitle("Supprimer cette page ?").setMessage(count+" widget(s) seront supprimés avec cette page. Les autres pages et les overlays sont conservés.").setNegativeButton("Annuler",null).setPositiveButton("Supprimer",(d,w)->{if(!editing)return;JSONArray current=DashboardPages.load(activity),kept=new JSONArray();for(int n=0;n<current.length();n++)if(!DashboardPages.id(current,n).equals(deleting))kept.put(current.optJSONObject(n));if(kept.length()==0)return;List<DashboardLayout.Item> widgets=DashboardConfig.load(activity,false);for(Iterator<DashboardLayout.Item> it=widgets.iterator();it.hasNext();)if(it.next().page.equals(deleting))it.remove();DashboardConfig.prefs(activity).edit().putString("pages",kept.toString()).putString("selected_page",DashboardPages.id(kept,0)).putString(DashboardConfig.WIDGETS,DashboardConfig.encode(widgets)).apply();reload();}).show();
+        new AlertDialog.Builder(activity).setTitle(I18n.t("Supprimer cette page ?")).setMessage(count+I18n.t(" widget(s) seront supprimés avec cette page. Les autres pages et les overlays sont conservés.")).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Supprimer"),(d,w)->{if(!editing)return;JSONArray current=DashboardPages.load(activity),kept=new JSONArray();for(int n=0;n<current.length();n++)if(!DashboardPages.id(current,n).equals(deleting))kept.put(current.optJSONObject(n));if(kept.length()==0)return;List<DashboardLayout.Item> widgets=DashboardConfig.load(activity,false);for(Iterator<DashboardLayout.Item> it=widgets.iterator();it.hasNext();)if(it.next().page.equals(deleting))it.remove();DashboardConfig.prefs(activity).edit().putString("pages",kept.toString()).putString("selected_page",DashboardPages.id(kept,0)).putString(DashboardConfig.WIDGETS,DashboardConfig.encode(widgets)).apply();reload();}).show();
     }
     /** Intercept only deliberate horizontal swipes; edit-mode gestures remain widget drags. */
     @Override public boolean onInterceptTouchEvent(MotionEvent event){
@@ -152,11 +152,11 @@ final class DashboardGrid extends ViewGroup {
         if(event.getActionMasked()==MotionEvent.ACTION_UP){float dx=event.getX()-swipeX;if(swipeValid&&Math.abs(dx)>SettingsUi.dp(activity,48)&&Math.abs(dx)>Math.abs(event.getY()-swipeY)*1.5f){JSONArray pages=DashboardPages.load(activity);int next=DashboardPages.index(pages,currentPage)+(dx<0?1:-1);if(next>=0&&next<pages.length())selectPage(DashboardPages.id(pages,next));}else if(!swiping)performClick();swiping=false;swipeValid=false;}return true;
     }
     @Override public boolean performClick(){super.performClick();return true;}
-    void add(){if(!editing)return;if(items.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"2560 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return;}DashboardEditor.catalogue(activity,false,item->{item.page=currentPage;if(!DashboardLayout.place(items,item)){Toast.makeText(activity,"Pas de place pour ce modèle : réduisez ou retirez un widget",Toast.LENGTH_LONG).show();return;}configure(item,true);});}
+    void add(){if(!editing)return;if(items.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,I18n.t("2560 widgets maximum dans le tableau de bord"),Toast.LENGTH_LONG).show();return;}DashboardEditor.catalogue(activity,false,item->{item.page=currentPage;if(!DashboardLayout.place(items,item)){Toast.makeText(activity,I18n.t("Pas de place pour ce modèle : réduisez ou retirez un widget"),Toast.LENGTH_LONG).show();return;}configure(item,true);});}
     private void configure(DashboardLayout.Item i,boolean fresh){if(!editing)return;DashboardEditor.configure(activity,i,false,fresh,saved->{
         if(!editing)return false;
-        List<DashboardLayout.Item> current=DashboardConfig.load(activity,false);if(DashboardPages.index(DashboardPages.load(activity),saved.page)<0)return false;if(!DashboardLayout.fits(current,saved.id,saved.page,saved.x,saved.y,saved.w,saved.h)){Toast.makeText(activity,"Taille ou position impossible : cases occupées ou hors de la grille",Toast.LENGTH_LONG).show();return false;}
-        if(fresh){if(current.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,"2560 widgets maximum dans le tableau de bord",Toast.LENGTH_LONG).show();return false;}current.add(saved);}else DashboardEditor.replace(current,saved);DashboardConfig.save(activity,false,current);DashboardConfig.prefs(activity).edit().putString("selected_page",saved.page).apply();reload();return true;
+        List<DashboardLayout.Item> current=DashboardConfig.load(activity,false);if(DashboardPages.index(DashboardPages.load(activity),saved.page)<0)return false;if(!DashboardLayout.fits(current,saved.id,saved.page,saved.x,saved.y,saved.w,saved.h)){Toast.makeText(activity,I18n.t("Taille ou position impossible : cases occupées ou hors de la grille"),Toast.LENGTH_LONG).show();return false;}
+        if(fresh){if(current.size()>=DashboardLayout.MAX_WIDGETS){Toast.makeText(activity,I18n.t("2560 widgets maximum dans le tableau de bord"),Toast.LENGTH_LONG).show();return false;}current.add(saved);}else DashboardEditor.replace(current,saved);DashboardConfig.save(activity,false,current);DashboardConfig.prefs(activity).edit().putString("selected_page",saved.page).apply();reload();return true;
     },()->{if(!editing)return;List<DashboardLayout.Item> current=DashboardConfig.load(activity,false);DashboardEditor.remove(current,i.id);DashboardConfig.save(activity,false,current);reload();});}
     void reload(){
         finishPageAnimation();cancelTouchDrag();
@@ -201,7 +201,7 @@ final class DashboardGrid extends ViewGroup {
                 int x=targetX,y=targetY;DashboardLayout.Item item=tile.item;boolean fits=DashboardLayout.fits(items,item.id,x,y,item.w,item.h);
                 cancelTouchDrag();
                 if(fits){if(item.x!=x||item.y!=y){item.x=x;item.y=y;DashboardConfig.save(activity,false,items);}requestLayout();}
-                else Toast.makeText(activity,"Emplacement occupé : le widget reste à sa place",Toast.LENGTH_SHORT).show();
+                else Toast.makeText(activity,I18n.t("Emplacement occupé : le widget reste à sa place"),Toast.LENGTH_SHORT).show();
                 return true;
             }
             case MotionEvent.ACTION_CANCEL:

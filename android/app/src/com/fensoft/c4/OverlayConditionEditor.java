@@ -24,11 +24,11 @@ final class OverlayConditionEditor {
             };
             redraw[0].run();
             AlertDialog dialog = new AlertDialog.Builder(a)
-                                     .setTitle("Conditions d’affichage")
+                                     .setTitle(I18n.t("Conditions d’affichage"))
                                      .setView(scroll)
-                                     .setNegativeButton("Annuler", null)
-                                     .setNeutralButton("Sans condition", (d, w) -> saved.save(""))
-                                     .setPositiveButton("Enregistrer", null)
+                                     .setNegativeButton(I18n.t("Annuler"), null)
+                                     .setNeutralButton(I18n.t("Sans condition"), (d, w) -> saved.save(""))
+                                     .setPositiveButton(I18n.t("Enregistrer"), null)
                                      .create();
             dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
                 try {
@@ -43,7 +43,7 @@ final class OverlayConditionEditor {
             dialog.show();
             UiNavigation.track(dialog);
         } catch (JSONException e) {
-            Toast.makeText(a, "Condition illisible", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, I18n.t("Condition illisible"), Toast.LENGTH_LONG).show();
         }
     }
     private static void put(JSONObject node, String key, Object value) {
@@ -64,7 +64,7 @@ final class OverlayConditionEditor {
             JSONArray children = node.optJSONArray(key);
             Button mode = new Button(a);
             mode.setAllCaps(false);
-            mode.setText(key.equals("all") ? "Toutes les conditions (ET)" : "Au moins une condition (OU)");
+            mode.setText(key.equals("all") ? I18n.t("Toutes les conditions (ET)") : I18n.t("Au moins une condition (OU)"));
             box.addView(mode);
             mode.setOnClickListener(v -> {
                 node.remove(key);
@@ -84,7 +84,7 @@ final class OverlayConditionEditor {
             if (depth < 6) {
                 Button add = new Button(a);
                 add.setAllCaps(false);
-                add.setText("Ajouter une condition");
+                add.setText(I18n.t("Ajouter une condition"));
                 box.addView(add);
                 add.setOnClickListener(v -> {
                     JSONObject leaf = new JSONObject();
@@ -100,7 +100,7 @@ final class OverlayConditionEditor {
                 });
                 Button group = new Button(a);
                 group.setAllCaps(false);
-                group.setText("Ajouter un groupe ET / OU");
+                group.setText(I18n.t("Ajouter un groupe ET / OU"));
                 box.addView(group);
                 group.setOnClickListener(v -> {
                     put(newChild(children), "all", new JSONArray());
@@ -112,7 +112,7 @@ final class OverlayConditionEditor {
                 node.optJSONObject("source") == null ? new JSONObject() : node.optJSONObject("source"));
             Button choose = new Button(a);
             choose.setAllCaps(false);
-            choose.setText("Signal : " + DashboardEditor.sourceName(source));
+            choose.setText(I18n.t("Signal : ") + DashboardEditor.sourceName(source));
             box.addView(choose);
             choose.setOnClickListener(v -> DashboardEditor.choosePortableSource(a, source, picked -> {
                 try {
@@ -145,8 +145,8 @@ final class OverlayConditionEditor {
                     text.append(existing.opt(n));
                 }
             values.setText(text);
-            values.setHint("Valeur(s), séparées par ;");
-            values.setContentDescription("Valeurs de comparaison");
+            values.setHint(I18n.t("Valeur(s), séparées par ;"));
+            values.setContentDescription(I18n.t("Valeurs de comparaison"));
             box.addView(values);
             values.addTextChangedListener(new android.text.TextWatcher() {
                 public void beforeTextChanged(CharSequence s, int st, int c, int af) {}
@@ -167,7 +167,7 @@ final class OverlayConditionEditor {
         }
         if (remove != null) {
             Button delete = new Button(a);
-            delete.setText("Retirer");
+            delete.setText(I18n.t("Retirer"));
             delete.setAllCaps(false);
             box.addView(delete);
             delete.setOnClickListener(v -> remove.run());

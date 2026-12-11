@@ -75,7 +75,7 @@ final class DashboardVehicleRenderer {
         int save=c.save();
         c.clipRect(pad,top,w-pad,bottom);
         c.translate((w-1000*scale)/2,top+(bottom-top-600*scale)/2);c.scale(scale,scale);
-        if(data==null||!data.available())text("Données indisponibles",500,320,58,940,theme.muted);
+        if(data==null||!data.available())text(I18n.t("Données indisponibles"),500,320,58,940,theme.muted);
         else switch(i.type){
             case "openings":openings();break;
             case "exteriorLights":lights();break;
@@ -89,7 +89,7 @@ final class DashboardVehicleRenderer {
             case "gearbox":gearbox();break;
             case "ecuVoltage":voltage();break;
             case "acDiagnostics":airConditioning();break;
-            default:text("Données indisponibles",500,320,58,940,theme.muted);
+            default:text(I18n.t("Données indisponibles"),500,320,58,940,theme.muted);
         }
         c.restoreToCount(save);
     }
@@ -97,30 +97,30 @@ final class DashboardVehicleRenderer {
     private static boolean finite(double v){return DashboardLayout.finite(v);}
     private double v(String key){return data.value(key);}
     private int precision(String key){return item.autoPrecision&&snapshot!=null?snapshot.precision(item.inputs.get(key),item.decimals):item.decimals;}
-    private String number(String key){return DashboardLayout.format(v(key),precision(key));}
+    private String number(String key){return I18n.number(v(key),precision(key));}
     private int textColor(String key,int known){return "—".equals(data.text(key))?theme.muted:known;}
     private String quantity(String key){String unit=C4Widgets.unit(item.type,key);return number(key)+(finite(v(key))&&!unit.isEmpty()?" "+unit:"");}
     private int stateColor(String key,boolean alert){double value=v(key);return !finite(value)?theme.muted:value==1?(alert?ALERT:accent):theme.muted;}
     private void compact(float l,float t,float r,float b){
         String[] rows;int[] colors;
-        if(data==null||!data.available()){rows=new String[]{"Données","indisponibles"};colors=new int[]{theme.muted,theme.muted};}
+        if(data==null||!data.available()){rows=new String[]{I18n.t("Données"),"indisponibles"};colors=new int[]{theme.muted,theme.muted};}
         else{
             colors=new int[]{accent,accent,theme.muted};
             switch(item.type){
                 case "openings":
-                    rows=countRows("Ouverts",item.doors==3?new String[]{"frontLeft","frontRight","trunk","bonnet","fuelCap"}:new String[]{"frontLeft","frontRight","rearLeft","rearRight","trunk","bonnet","fuelCap"});colors[0]=countActive(item.doors==3?new String[]{"frontLeft","frontRight","trunk","bonnet","fuelCap"}:new String[]{"frontLeft","frontRight","rearLeft","rearRight","trunk","bonnet","fuelCap"})>0?ALERT:accent;colors[1]=theme.muted;break;
-                case "exteriorLights":rows=countRows("Allumés",new String[]{"sidelights","lowBeam","fullBeam","frontFog","rearFog","leftTurn","rightTurn","warnings"});colors[1]=theme.muted;break;
+                    rows=countRows(I18n.t("Ouverts"),item.doors==3?new String[]{"frontLeft","frontRight","trunk","bonnet","fuelCap"}:new String[]{"frontLeft","frontRight","rearLeft","rearRight","trunk","bonnet","fuelCap"});colors[0]=countActive(item.doors==3?new String[]{"frontLeft","frontRight","trunk","bonnet","fuelCap"}:new String[]{"frontLeft","frontRight","rearLeft","rearRight","trunk","bonnet","fuelCap"})>0?ALERT:accent;colors[1]=theme.muted;break;
+                case "exteriorLights":rows=countRows(I18n.t("Allumés"),new String[]{"sidelights","lowBeam","fullBeam","frontFog","rearFog","leftTurn","rightTurn","warnings"});colors[1]=theme.muted;break;
                 case "dualClimate":rows=new String[]{"G "+temperatureText("leftTemp","left"),"D "+temperatureText("rightTemp","right"),"Vent. "+number("fanLevel")};break;
-                case "cruiseControl":rows=new String[]{quantity("speed"),data.text("function"),data.text("state")};break;
+                case "cruiseControl":rows=new String[]{quantity("speed"),I18n.t(data.text("function")),I18n.t(data.text("state"))};break;
                 case "tyres":rows=new String[]{"AV "+number("frontLeft")+" / "+number("frontRight"),"AR "+number("rearLeft")+" / "+number("rearRight"),"bar · alerte "+(finite(v("alert"))?(v("alert")==1?"oui":"non"):"—")};if(v("alert")==1)colors[0]=colors[1]=ALERT;break;
-                case "maintenance":rows=new String[]{quantity("signedDistance"),quantity("signedDays"),data.text("status")};if(v("distanceSign")==1||v("daysSign")==1)colors[0]=colors[1]=colors[2]=ALERT;break;
+                case "maintenance":rows=new String[]{quantity("signedDistance"),quantity("signedDays"),I18n.t(data.text("status"))};if(v("distanceSign")==1||v("daysSign")==1)colors[0]=colors[1]=colors[2]=ALERT;break;
                 case "engineTemperatures":rows=new String[]{"Eau "+quantity("coolant"),"Huile "+quantity("oil")};break;
-                case "fuelRange":rows=new String[]{quantity("level"),quantity("range"),"Réserve "+(finite(v("reserve"))?(v("reserve")==1?"oui":"non"):"—")};if(v("reserve")==1)colors[2]=ALERT;break;
-                case "seatbelts":{String[] keys={"frontLeft","frontRight","rearLeft","rearCenter","rearRight"};rows=countRows("Alertes",keys);if(countActive(keys)>0)colors[0]=ALERT;colors[1]=theme.muted;break;}
-                case "gearbox":rows=new String[]{data.text("gear"),data.text("mode"),data.text("kind")};break;
-                case "ecuVoltage":rows=new String[]{quantity("voltage"),"Calculateur freinage"};break;
+                case "fuelRange":rows=new String[]{quantity("level"),quantity("range"),I18n.t("Réserve ")+(finite(v("reserve"))?(v("reserve")==1?"oui":"non"):"—")};if(v("reserve")==1)colors[2]=ALERT;break;
+                case "seatbelts":{String[] keys={"frontLeft","frontRight","rearLeft","rearCenter","rearRight"};rows=countRows(I18n.t("Alertes"),keys);if(countActive(keys)>0)colors[0]=ALERT;colors[1]=theme.muted;break;}
+                case "gearbox":rows=new String[]{I18n.t(data.text("gear")),I18n.t(data.text("mode")),I18n.t(data.text("kind"))};break;
+                case "ecuVoltage":rows=new String[]{quantity("voltage"),I18n.t("Calculateur freinage")};break;
                 case "acDiagnostics":rows=new String[]{quantity("pressure"),quantity("evaporator"),"A/C "+(finite(v("compressorOn"))?(v("compressorOn")==1?"ON":"OFF"):"—")};break;
-                default:rows=new String[]{"Données","indisponibles"};colors=new int[]{theme.muted,theme.muted};
+                default:rows=new String[]{I18n.t("Données"),"indisponibles"};colors=new int[]{theme.muted,theme.muted};
             }
         }
         float slot=(b-t)/rows.length;
@@ -198,10 +198,10 @@ final class DashboardVehicleRenderer {
         if(item.doors!=3){door("rearLeft",true,335);door("rearRight",false,335);}
         flap("bonnet",70,true);flap("trunk",510,false);
         circle(650,417,13,stateColor("fuelCap",true),finite(v("fuelCap"))&&v("fuelCap")==1);
-        text("Trappe · "+openingState("fuelCap"),790,422,30,260,stateColor("fuelCap",true));
-        text("Rouge : ouvert · — : inconnu",500,574,30,940,theme.muted);
+        text(I18n.t("Trappe · ")+openingState("fuelCap"),790,422,30,260,stateColor("fuelCap",true));
+        text(I18n.t("Rouge : ouvert · — : inconnu"),500,574,30,940,theme.muted);
     }
-    private String openingState(String key){return !finite(v(key))?"—":v(key)==1?"Ouvert":"Fermé";}
+    private String openingState(String key){return !finite(v(key))?"—":v(key)==1?I18n.t("Ouvert"):I18n.t("Fermé");}
     private void door(String key,boolean left,float y){
         float hinge=left?380:620,tip=left?292:708;boolean open=finite(v(key))&&v(key)==1;
         line(hinge,y-48,open?tip:hinge,y+42,stateColor(key,true),11);
@@ -210,7 +210,7 @@ final class DashboardVehicleRenderer {
     private void flap(String key,float y,boolean front){
         int color=stateColor(key,true);boolean open=finite(v(key))&&v(key)==1;
         line(426,y,574,y,color,10);if(open){line(426,y,450,y+(front?-32:32),color,6);line(574,y,550,y+(front?-32:32),color,6);}
-        text((front?"Capot":"Coffre")+" · "+openingState(key),front?205:790,y,30,300,color);
+        text((front?I18n.t("Capot"):I18n.t("Coffre"))+" · "+openingState(key),front?205:790,y,30,300,color);
     }
 
     private void lights(){
@@ -218,7 +218,7 @@ final class DashboardVehicleRenderer {
         beam("lowBeam",382,74,-1);beam("lowBeam",618,74,1);
         beam("rearFog",382,390,-1);beam("rearFog",618,390,1);
         String[] keys={"sidelights","lowBeam","fullBeam","frontFog","rearFog","leftTurn","rightTurn","warnings"};
-        String[] labels={"Position","Croisement","Route","AB avant","AB arrière","Cligno G","Cligno D","Warnings"};
+        String[] labels={I18n.t("Position"),I18n.t("Croisement"),I18n.t("Route"),I18n.t("AB avant"),I18n.t("AB arrière"),I18n.t("Cligno G"),I18n.t("Cligno D"),I18n.t("Warnings")};
         for(int j=0;j<keys.length;j++)chip(labels[j],keys[j],j%2==0?207:793,65+(j/2)*139,375,keys[j].equals("warnings"));
     }
     private void beam(String key,float x,float y,int direction){int color=stateColor(key,false);for(int j=0;j<3;j++)line(x,y+j*20,x+direction*55,y-15+j*20,color,5);}
@@ -226,42 +226,42 @@ final class DashboardVehicleRenderer {
     private String temperatureText(String key,String textKey){String s=data.text(textKey);return "LO".equals(s)||"HI".equals(s)||"Local".equals(s)?s:quantity(key);}
     private int temperatureColor(String key,String textKey){return "—".equals(temperatureText(key,textKey))?theme.muted:accent;}
     private void climate(){
-        text("GAUCHE",245,43,34,400,theme.muted);text("DROITE",755,43,34,400,theme.muted);
+        text(I18n.t("GAUCHE"),245,43,34,400,theme.muted);text(I18n.t("DROITE"),755,43,34,400,theme.muted);
         text(temperatureText("leftTemp","left"),245,144,106,450,temperatureColor("leftTemp","left"));
         text(temperatureText("rightTemp","right"),755,144,106,450,temperatureColor("rightTemp","right"));
         line(500,35,500,206,theme.raised,4);
-        double fan=v("fanLevel");text("Ventilation"+(!finite(fan)?" —":""),150,263,31,280,theme.muted);
+        double fan=v("fanLevel");text(I18n.t("Ventilation")+(!finite(fan)?" —":""),150,263,31,280,theme.muted);
         for(int j=0;j<8;j++)box(315+j*78,245,371+j*78,286,9,finite(fan)&&fan>j?accent:theme.raised,true);
-        String[] keys={"auto","dual","recirc","visibility","rearHeated","compressorOn"};String[] labels={"AUTO","DUAL","Recyclage","Désemb.","Lunette","A/C"};
+        String[] keys={"auto","dual","recirc","visibility","rearHeated","compressorOn"};String[] labels={"AUTO","DUAL",I18n.t("Recyclage"),I18n.t("Désemb."),I18n.t("Lunette"),"A/C"};
         for(int j=0;j<6;j++)chip(labels[j],keys[j],175+(j%3)*325,375+(j/3)*117,300,false);
     }
 
     private void cruise(){
-        text(data.text("function"),500,52,48,940,textColor("function",theme.text));
+        text(I18n.t(data.text("function")),500,52,48,940,textColor("function",theme.text));
         text(quantity("speed"),500,270,190,900,finite(v("speed"))?accent:theme.muted);
-        box(105,438,895,550,28,theme.raised,true);text(data.text("state"),500,494,51,740,textColor("state",v("state")==7?ALERT:theme.text));
+        box(105,438,895,550,28,theme.raised,true);text(I18n.t(data.text("state")),500,494,51,740,textColor("state",v("state")==7?ALERT:theme.text));
     }
 
     private void tyres(){
         car(500,268,220,400);
-        String[] keys={"frontLeft","frontRight","rearLeft","rearRight"};String[] labels={"Avant G","Avant D","Arrière G","Arrière D"};
+        String[] keys={"frontLeft","frontRight","rearLeft","rearRight"};String[] labels={I18n.t("Avant G"),I18n.t("Avant D"),I18n.t("Arrière G"),I18n.t("Arrière D")};
         boolean alert=finite(v("alert"))&&v("alert")==1;
         for(int j=0;j<4;j++){float x=j%2==0?185:815,y=j<2?135:363;text(labels[j],x,y-68,29,310,theme.muted);text(quantity(keys[j]),x,y+24,61,320,!finite(v(keys[j]))?theme.muted:alert?ALERT:accent);}
-        chip("Alerte au démarrage","alert",500,551,650,true);
+        chip(I18n.t("Alerte au démarrage"),"alert",500,551,650,true);
     }
 
     private void maintenance(){
-        String status=data.text("status");boolean overdue=v("distanceSign")==1||v("daysSign")==1;
+        String status=I18n.t(data.text("status"));boolean overdue=v("distanceSign")==1||v("daysSign")==1;
         int color=overdue?ALERT:accent;
         circle(115,100,54,overdue?ALERT:theme.muted,false);text(overdue?"!":"↗",115,100,72,80,color);
         text(status,585,100,51,740,textColor("status",overdue?ALERT:theme.text));
-        text("Distance",270,237,33,430,theme.muted);text(quantity("signedDistance"),270,322,76,460,finite(v("signedDistance"))?color:theme.muted);
-        text("Échéance",755,237,33,430,theme.muted);text(quantity("signedDays"),755,322,76,440,finite(v("signedDays"))?color:theme.muted);
-        text("Échéance d’entretien",500,502,36,900,theme.muted);
+        text(I18n.t("Distance"),270,237,33,430,theme.muted);text(quantity("signedDistance"),270,322,76,460,finite(v("signedDistance"))?color:theme.muted);
+        text(I18n.t("Échéance"),755,237,33,430,theme.muted);text(quantity("signedDays"),755,322,76,440,finite(v("signedDays"))?color:theme.muted);
+        text(I18n.t("Échéance d’entretien"),500,502,36,900,theme.muted);
     }
 
     private void temperatures(){
-        gauge("Eau","coolant",255,accent);gauge("Huile","oil",745,theme.text);
+        gauge(I18n.t("Eau"),"coolant",255,accent);gauge(I18n.t("Huile"),"oil",745,theme.text);
         spark("coolant",40,390,480,500,accent);spark("oil",520,390,960,500,theme.text);
         minmax("coolant",255,557,450,accent);minmax("oil",745,557,450,theme.text);
     }
@@ -283,44 +283,44 @@ final class DashboardVehicleRenderer {
     private void minmax(String key,float x,float y,float width,int color){
         ArrayDeque<Point> points=history.get(key);double min=Double.NaN,max=Double.NaN;
         if(points!=null)for(Point point:points){min=!finite(min)?point.value:Math.min(min,point.value);max=!finite(max)?point.value:Math.max(max,point.value);}
-        String unit=C4Widgets.unit(item.type,key);text("Min "+DashboardLayout.format(min,precision(key))+" · Max "+DashboardLayout.format(max,precision(key))+(finite(min)?" "+unit:""),x,y,30,width,finite(min)?color:theme.muted);
+        String unit=C4Widgets.unit(item.type,key);text(I18n.t("Min ")+I18n.number(min,precision(key))+I18n.t(" · Max ")+I18n.number(max,precision(key))+(finite(min)?" "+unit:""),x,y,30,width,finite(min)?color:theme.muted);
     }
 
     private void fuel(){
-        double level=v("level");text("Carburant",230,60,37,390,theme.muted);text(quantity("level"),230,173,85,420,finite(level)?accent:theme.muted);
+        double level=v("level");text(I18n.t("Carburant"),230,60,37,390,theme.muted);text(quantity("level"),230,173,85,420,finite(level)?accent:theme.muted);
         box(65,274,395,330,16,theme.raised,true);if(finite(level))box(65,274,65+(float)Math.max(0,Math.min(100,level))*3.3f,330,16,accent,true);
-        text("Autonomie",730,60,37,470,theme.muted);text(quantity("range"),730,224,112,470,finite(v("range"))?accent:theme.muted);
-        chip("Réserve","reserve",500,490,800,true);
+        text(I18n.t("Autonomie"),730,60,37,470,theme.muted);text(quantity("range"),730,224,112,470,finite(v("range"))?accent:theme.muted);
+        chip(I18n.t("Réserve"),"reserve",500,490,800,true);
     }
 
     private void belts(){
-        String[] keys={"frontLeft","frontRight","rearLeft","rearCenter","rearRight"};String[] labels={"Avant G","Avant D","Arrière G","Centre","Arrière D"};
+        String[] keys={"frontLeft","frontRight","rearLeft","rearCenter","rearRight"};String[] labels={I18n.t("Avant G"),I18n.t("Avant D"),I18n.t("Arrière G"),I18n.t("Centre"),I18n.t("Arrière D")};
         for(int j=0;j<5;j++){
             float x=j<2?315+j*370:190+(j-2)*310,y=j<2?90:365;String key=keys[j];int color=stateColor(key,true);
             box(x-66,y-55,x+66,y+58,24,theme.raised,true);box(x-43,y-92,x+43,y-50,18,color,false);line(x-48,y-37,x+48,y+42,color,9);
-            double blink=v(key+"Blink");if(finite(blink)&&blink==1)box(x-78,y-104,x+78,y+70,28,ALERT,false);
-            text(labels[j],x,y+98,28,280,theme.muted);text(!finite(v(key))?"—":v(key)==1?"ALERTE":"Sans alerte",x,y+150,29,280,color);
+            double blink=v(key+I18n.t("Blink"));if(finite(blink)&&blink==1)box(x-78,y-104,x+78,y+70,28,ALERT,false);
+            text(labels[j],x,y+98,28,280,theme.muted);text(!finite(v(key))?"—":v(key)==1?I18n.t("ALERTE"):I18n.t("Sans alerte"),x,y+150,29,280,color);
         }
-        text("État d’alerte · occupation non déduite",500,575,27,940,theme.muted);
+        text(I18n.t("État d’alerte · occupation non déduite"),500,575,27,940,theme.muted);
     }
 
     private void gearbox(){
-        text(data.text("kind"),500,53,40,940,theme.muted);
-        text(data.text("gear"),500,257,220,900,textColor("gear",theme.text));
-        text(data.text("mode"),500,457,53,920,textColor("mode",accent));
-        if(finite(v("blink"))&&v("blink")==1){line(260,405,740,405,accent,7);text("Clignotement signalé",500,557,29,900,theme.muted);}
+        text(I18n.t(data.text("kind")),500,53,40,940,theme.muted);
+        text(I18n.t(data.text("gear")),500,257,220,900,textColor("gear",theme.text));
+        text(I18n.t(data.text("mode")),500,457,53,920,textColor("mode",accent));
+        if(finite(v("blink"))&&v("blink")==1){line(260,405,740,405,accent,7);text(I18n.t("Clignotement signalé"),500,557,29,900,theme.muted);}
     }
 
     private void voltage(){
         text(quantity("voltage"),500,151,154,940,finite(v("voltage"))?accent:theme.muted);
-        text("Mesure calculateur de freinage",500,281,34,920,theme.muted);
+        text(I18n.t("Mesure calculateur de freinage"),500,281,34,920,theme.muted);
         spark("voltage",35,355,965,495,accent);minmax("voltage",500,557,930,accent);
     }
 
     private void airConditioning(){
-        field("Pression réfrigérant","pressure",250,85,455,84);field("Évaporateur","evaporator",750,85,455,84);
+        field(I18n.t("Pression réfrigérant"),"pressure",250,85,455,84);field(I18n.t("Évaporateur"),"evaporator",750,85,455,84);
         line(500,45,500,281,theme.raised,4);
-        chip("Compresseur","compressorOn",255,400,455,false);chip("Lunette chauff.","rearHeated",745,400,455,false);
-        text("Diagnostic climatisation",500,550,34,940,theme.muted);
+        chip(I18n.t("Compresseur"),"compressorOn",255,400,455,false);chip(I18n.t("Lunette chauff."),"rearHeated",745,400,455,false);
+        text(I18n.t("Diagnostic climatisation"),500,550,34,940,theme.muted);
     }
 }

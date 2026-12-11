@@ -14,7 +14,7 @@ final class WidgetUi {
     static void choose(Activity a,Runnable refresh){
         DashboardThemes.Palette t=ThemeUi.current(a);DashboardWidgets.Style selected=current(a);
         ScrollView scroll=new ScrollView(a);LinearLayout grid=new LinearLayout(a);grid.setOrientation(LinearLayout.VERTICAL);grid.setPadding(12,8,12,8);scroll.addView(grid);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Choisir les widgets").setView(scroll).setNegativeButton("Fermer",null).create();
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(I18n.t("Choisir les widgets")).setView(scroll).setNegativeButton(I18n.t("Fermer"),null).create();
         int columns=a.getResources().getConfiguration().orientation==2?3:2;
         for(int i=0;i<DashboardWidgets.ALL.length;i+=columns){
             LinearLayout row=new LinearLayout(a);grid.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -27,7 +27,7 @@ final class WidgetUi {
                 View preview=new View(a){final Paint p=new Paint(3);protected void onDraw(Canvas c){drawPreview(c,p,t,style,getWidth(),getHeight());}};tile.addView(preview,new LinearLayout.LayoutParams(-1,SettingsUi.dp(a,150)));
                 TextView name=new TextView(a);name.setText((style==selected?"✓ ":"")+style.name);name.setTextColor(t.text);name.setTextSize(17);name.setPadding(8,6,8,4);tile.addView(name);
                 TextView description=new TextView(a);description.setText(style.description);description.setTextColor(t.muted);description.setTextSize(13);description.setPadding(8,0,8,8);tile.addView(description);
-                tile.setContentDescription("Widgets : "+style.name);tile.setSelected(style==selected);tile.setFocusable(true);
+                tile.setContentDescription(I18n.t("Widgets : ")+style.name);tile.setSelected(style==selected);tile.setFocusable(true);
                 tile.setOnClickListener(v->{ThemeUi.preferences(a).edit().putString(DashboardWidgets.PREFERENCE,style.id).apply();dialog.dismiss();refresh.run();});
             }
         }

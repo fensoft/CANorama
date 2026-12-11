@@ -1,0 +1,27 @@
+{
+  "configuration": {
+    "api_token": {
+      "name": "Jeton API Android",
+      "description": "Jeton C4 privé utilisé par Android. Configurez au moins 32 caractères et gardez-le secret."
+    },
+    "mqtt_enabled": {
+      "name": "Capteurs MQTT",
+      "description": "Publier les capteurs du dernier trajet via le service MQTT local. Les métadonnées restent en anglais, indépendamment de la langue du navigateur."
+    },
+    "install_integration": {
+      "name": "Installer l’intégration Home Assistant",
+      "description": "Installer ou mettre à jour l’intégration incluse pour les envois Android HTTPS. Redémarrez Home Assistant après modification de l’intégration."
+    },
+    "mcp_token": {
+      "name": "Ancien jeton MCP",
+      "description": "Ancienne clé facultative limitée à un appareil. Préférez OAuth ou les clés gérées dans Assistant IA. Ne réutilisez jamais le jeton Android."
+    },
+    "mcp_account_id": {
+      "name": "Identifiant du compte MCP historique",
+      "description": "Identifiant explicite du compte appairé pour l’ancien jeton MCP. Cette option ne donne jamais accès à tous les comptes."
+    }
+  },
+  "network": {
+    "8099/tcp": "API HTTP interne — utiliser un reverse proxy HTTPS"
+  }
+}

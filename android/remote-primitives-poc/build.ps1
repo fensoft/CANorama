@@ -1,4 +1,4 @@
-param([string]$SdkPath, [string]$JdkPath, [string]$GradlePath)
+param([string]$SdkPath, [string]$JdkPath, [string]$GradlePath, [switch]$BuildOnly)
 $ErrorActionPreference='Stop'
 $workspace=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
 if(!$SdkPath){$SdkPath=Join-Path $workspace 'tools/android-poc-sdk'}

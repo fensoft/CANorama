@@ -1,0 +1,27 @@
+{
+  "configuration": {
+    "api_token": {
+      "name": "Android-API-Token",
+      "description": "Privater C4-Bearer-Token für Android. Mindestens 32 Zeichen verwenden und geheim halten."
+    },
+    "mqtt_enabled": {
+      "name": "MQTT-Sensoren",
+      "description": "Sensoren der letzten Fahrt über den lokalen MQTT-Dienst veröffentlichen. Erkennungsmetadaten bleiben unabhängig von der Browsersprache auf Englisch."
+    },
+    "install_integration": {
+      "name": "Home-Assistant-Integration installieren",
+      "description": "Mitgelieferte Integration für Android-HTTPS-Uploads installieren oder aktualisieren. Home Assistant nach Integrationsänderungen neu starten."
+    },
+    "mcp_token": {
+      "name": "Älterer MCP-Token",
+      "description": "Optionaler älterer Schlüssel für ein Gerät. Nutzen Sie vorzugsweise OAuth oder verwaltete Schlüssel im KI-Assistenten. Android-Token niemals wiederverwenden."
+    },
+    "mcp_account_id": {
+      "name": "Ältere MCP-Konto-ID",
+      "description": "Explizite ID des gekoppelten Kontos für den älteren MCP-Token. Diese Option gewährt niemals Zugriff auf alle Konten."
+    }
+  },
+  "network": {
+    "8099/tcp": "Interne HTTP-API — HTTPS-Reverse-Proxy verwenden"
+  }
+}

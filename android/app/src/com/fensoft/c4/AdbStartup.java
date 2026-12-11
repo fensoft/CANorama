@@ -45,14 +45,14 @@ final class AdbStartup {
     }
     static void settings(Activity context,LinearLayout card) {
         Switch toggle=new Switch(context);
-        toggle.setText("ADB on au démarrage");toggle.setContentDescription("ADB on au démarrage");
+        toggle.setText(I18n.t("ADB on au démarrage"));toggle.setContentDescription(I18n.t("ADB on au démarrage"));
         toggle.setTextColor(ThemeUi.current(context).text);toggle.setTextSize(16);
         toggle.setPadding(SettingsUi.dp(context,12),SettingsUi.dp(context,12),SettingsUi.dp(context,12),SettingsUi.dp(context,12));
         toggle.setChecked(isEnabled(context));card.addView(toggle,new LinearLayout.LayoutParams(-1,-2));
         TextView status=SettingsUi.label(context,"",14,ThemeUi.current(context).muted);card.addView(status);
         Runnable refresh=()->status.setText(canEnable(context)
-            ?"Réactive le débogage ADB au démarrage du poste et de CANorama. Conserve le port réseau configuré. Décocher ne coupe pas une connexion en cours."
-            :"Configuration initiale nécessaire : autorisation système à accorder une fois par ADB. L’application seule ne peut pas obtenir les droits root.");
+            ?I18n.t("Réactive le débogage ADB au démarrage du poste et de CANorama. Conserve le port réseau configuré. Décocher ne coupe pas une connexion en cours.")
+            :I18n.t("Configuration initiale nécessaire : autorisation système à accorder une fois par ADB. L’application seule ne peut pas obtenir les droits root."));
         refresh.run();
         toggle.setOnCheckedChangeListener((button,checked)->{
             Result result=setEnabled(context,checked);
@@ -60,8 +60,8 @@ final class AdbStartup {
             // Avoid re-entering the listener when a denied enable is rolled back.
             if(button.isChecked()!=saved)button.setChecked(saved);
             refresh.run();
-            if(result==Result.NO_PERMISSION)Toast.makeText(context,"Autorisation système ADB manquante : configuration initiale requise.",Toast.LENGTH_LONG).show();
-            else if(result==Result.FAILED)Toast.makeText(context,"Impossible d’enregistrer ou d’activer ADB.",Toast.LENGTH_LONG).show();
+            if(result==Result.NO_PERMISSION)Toast.makeText(context,I18n.t("Autorisation système ADB manquante : configuration initiale requise."),Toast.LENGTH_LONG).show();
+            else if(result==Result.FAILED)Toast.makeText(context,I18n.t("Impossible d’enregistrer ou d’activer ADB."),Toast.LENGTH_LONG).show();
         });
     }
 }

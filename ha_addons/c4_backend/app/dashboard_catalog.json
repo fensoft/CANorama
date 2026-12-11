@@ -9,7 +9,7 @@
   "rows": 5,
   "max_pages": 64,
   "source": "android/app/src/com/fensoft/c4/DashboardLayout.java",
-  "source_sha256": "ebfb9c0932e9aa8e17d669cbbcf23eaaa7e7e2a104ac02f3e8e456fdc84507a8",
+  "source_sha256": "d20d5ee9279e0dc5f80c067a8e64f371bf85f8bb713e03ae08bd29774249cc67",
   "widgets": [
     {
       "id": "digital",
@@ -1000,13 +1000,13 @@
     "android.voice.intent"
   ],
   "constraint_sources_sha256": {
-    "DashboardBackup.java": "ff3802b66e34863b2b3291bb098421fcad638ad4ec45c2c20184a9001693a1cf",
-    "DashboardEditor.java": "b357651d77b88da12164f0631f28d21e6dcb80679582647109403d1bf5f03700",
+    "DashboardBackup.java": "223ca6d67f6bfe4df7fc1254a5ccd56c76166d6d3c732bcb9bdc569622e2c06c",
+    "DashboardEditor.java": "7473dc2bbcd289a90c6f598584860ddda7ae5915e5ed45bb795786a016d97503",
     "VehicleModelSources.java": "75a6af6e6fc61218ef19628a8b84fc8f730de0760fb6b22840f09a07fa12e0b8",
     "OverlayConditions.java": "36ae7114f6de4c36e8c19e64b97343a650f02a406ad828a6596681b80009223d",
-    "PortablePanels.java": "b5c8e82aec35586b04ef8f2b4072f8e06ed12aab73fdeee37490dfb4f05fa1e3",
+    "PortablePanels.java": "0ae8b4d01cbe5b22f615e689930465fdd98df2a019dd702ea963fcaec5fa4dec",
     "C4Widgets.java": "d5df0e33d8f43570d9978ea3e9db7cdc4318bf05a027fc79086389c3d7bb1600",
-    "DashboardPages.java": "646eb1219227cead3d8e83a9f96665f91a92d9f25e933ed2c8d9faffdd91e92d"
+    "DashboardPages.java": "84da61d2291d5dde916b7ae5310ef56781521ff370b655bde1c61ddf44c9fc67"
   },
   "source_format": {
     "key": "dbc",

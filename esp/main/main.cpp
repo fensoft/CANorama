@@ -154,6 +154,8 @@ extern const unsigned char webApp[] asm("_binary_app_js_start");
 extern const unsigned char webAppEnd[] asm("_binary_app_js_end");
 extern const unsigned char webDbc[] asm("_binary_dbc_js_start");
 extern const unsigned char webDbcEnd[] asm("_binary_dbc_js_end");
+extern const unsigned char webI18n[] asm("_binary_i18n_js_start");
+extern const unsigned char webI18nEnd[] asm("_binary_i18n_js_end");
 esp_err_t webHandler(httpd_req_t *req) {
   if (!ready.load()) {
     httpd_resp_set_status(req, "503 Service Unavailable");
@@ -175,6 +177,10 @@ esp_err_t webHandler(httpd_req_t *req) {
     } else if (path == "/app.js") {
       start = webApp;
       end = webAppEnd;
+      type = "text/javascript; charset=utf-8";
+    } else if (path == "/i18n.js") {
+      start = webI18n;
+      end = webI18nEnd;
       type = "text/javascript; charset=utf-8";
     } else if (path == "/dbc.js") {
       start = webDbc;

@@ -12,13 +12,13 @@ public final class CompactWidget extends AppWidgetProvider {
     private static final String ACTION="com.fensoft.canoramapoc.WIDGET_ACTION";
     static int[] ids(Context c) { return AppWidgetManager.getInstance(c).getAppWidgetIds(new ComponentName(c,CompactWidget.class)); }
     static RemoteViews views(Context c) {
-        Engine e=Engine.INSTANCE; Scene s=e.scene; boolean stale=e.stale();
+        SecondaryI18n.init(c); Engine e=Engine.INSTANCE; Scene s=e.scene; boolean stale=e.stale();
         RemoteViews v=new RemoteViews(c.getPackageName(),R.layout.widget_compact);
         JSONObject value=s.items.get("value"),hint=s.items.get("hint"),pause=s.items.get("pauseLabel");
         v.setTextViewText(R.id.widget_value,stale||value==null?"—":value.optString("text","—"));
-        v.setTextViewText(R.id.widget_status,stale?"SIMULE · liaison absente/périmée":"SIMULE · "+(hint==null?"Connecté":hint.optString("text")));
-        v.setTextViewText(R.id.widget_pause,pause==null?"Pause":pause.optString("text","Pause"));
-        setAction(c,v,R.id.widget_pause,"pause"); setAction(c,v,R.id.widget_reset,"reset");
+        v.setTextViewText(R.id.widget_status,stale?SecondaryI18n.t("SIMULE · liaison absente/périmée"):SecondaryI18n.t("SIMULE · ")+(hint==null?SecondaryI18n.t("Connecté"):hint.optString("text")));
+        v.setTextViewText(R.id.widget_pause,pause==null?SecondaryI18n.t("Pause"):pause.optString("text",SecondaryI18n.t("Pause")));
+        v.setTextViewText(R.id.widget_reset,SecondaryI18n.t("Reset")); setAction(c,v,R.id.widget_pause,"pause"); setAction(c,v,R.id.widget_reset,"reset");
         v.setBoolean(R.id.widget_pause,"setEnabled",!stale); v.setBoolean(R.id.widget_reset,"setEnabled",!stale);
         return v;
     }

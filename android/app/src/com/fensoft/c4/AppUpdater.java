@@ -23,30 +23,30 @@ final class AppUpdater {
     static SharedPreferences preferences(Context c){return c.getSharedPreferences("apk_updates",Context.MODE_PRIVATE);}
     void close(){closed=true;}
     void check(boolean manual){
-        if(BUSY.get()){if(manual)message("Une vérification ou un téléchargement est déjà en cours.");return;}
+        if(BUSY.get()){if(manual)message(I18n.t("Une vérification ou un téléchargement est déjà en cours."));return;}
         long now=System.currentTimeMillis();
         if(!manual&&!UpdatePolicy.automaticDue(prefs.getLong("last_check",0),now))return;
         if(!BUSY.compareAndSet(false,true))return;
         prefs.edit().putLong("last_check",now).apply();
-        if(manual)message("Recherche de mises à jour…");
+        if(manual)message(I18n.t("Recherche de mises à jour…"));
         new Thread(()->{
             try{
                 String json=readMetadata();
                 UpdatePolicy.Release release=parse(activity,json);
-                if(release==null){if(manual)ui(()->message("CANorama est à jour."));return;}
+                if(release==null){if(manual)ui(()->message(I18n.t("CANorama est à jour.")));return;}
                 if(!manual&&prefs.getInt("deferred_version",0)>=release.versionCode)return;
-                ui(()->new AlertDialog.Builder(activity).setTitle("CANorama "+release.versionName)
-                    .setMessage("Une mise à jour est disponible ("+((release.sizeBytes+1023)/1024)+" Ko). Android demandera votre confirmation pour l’installer.")
-                    .setNegativeButton("Plus tard",(d,w)->prefs.edit().putInt("deferred_version",release.versionCode).apply())
+                ui(()->new AlertDialog.Builder(activity).setTitle(I18n.t("CANorama ")+release.versionName)
+                    .setMessage(I18n.t("Une mise à jour est disponible (")+((release.sizeBytes+1023)/1024)+I18n.t(" Ko). Android demandera votre confirmation pour l’installer."))
+                    .setNegativeButton(I18n.t("Plus tard"),(d,w)->prefs.edit().putInt("deferred_version",release.versionCode).apply())
                     .setOnCancelListener(d->prefs.edit().putInt("deferred_version",release.versionCode).apply())
-                    .setPositiveButton("Télécharger",(d,w)->download(release,json)).show());
-            }catch(Exception e){if(manual)ui(()->message("Vérification impossible : "+detail(e)));}
+                    .setPositiveButton(I18n.t("Télécharger"),(d,w)->download(release,json)).show());
+            }catch(Exception e){if(manual)ui(()->message(I18n.t("Vérification impossible : ")+detail(e)));}
             finally{BUSY.set(false);}
         },"CANorama-update-check").start();
     }
     private void download(UpdatePolicy.Release release,String json){
-        if(!BUSY.compareAndSet(false,true)){message("Une opération est déjà en cours.");return;}
-        message("Téléchargement de CANorama…");
+        if(!BUSY.compareAndSet(false,true)){message(I18n.t("Une opération est déjà en cours."));return;}
+        message(I18n.t("Téléchargement de CANorama…"));
         new Thread(()->{
             File temp=null;
             try{
@@ -60,18 +60,18 @@ final class AppUpdater {
                 Uri uri=publishVerified(activity,temp,release);
                 prefs.edit().putInt("deferred_version",release.versionCode).apply();
                 ui(()->offerInstall(uri));
-            }catch(Exception e){ui(()->message("Mise à jour impossible : "+detail(e)));}
+            }catch(Exception e){ui(()->message(I18n.t("Mise à jour impossible : ")+detail(e)));}
             finally{if(temp!=null)temp.delete();BUSY.set(false);}
         },"CANorama-update-download").start();
     }
     private void offerInstall(Uri uri){
         if(Build.VERSION.SDK_INT>=26&&!activity.getPackageManager().canRequestPackageInstalls()){
-            new AlertDialog.Builder(activity).setTitle("Autoriser l’installation")
-                .setMessage("Autorisez CANorama dans les paramètres Android. À votre retour, vous pourrez reprendre l’installation.")
-                .setNegativeButton("Plus tard",null).setPositiveButton("Ouvrir les paramètres",(d,w)->{
+            new AlertDialog.Builder(activity).setTitle(I18n.t("Autoriser l’installation"))
+                .setMessage(I18n.t("Autorisez CANorama dans les paramètres Android. À votre retour, vous pourrez reprendre l’installation."))
+                .setNegativeButton(I18n.t("Plus tard"),null).setPositiveButton(I18n.t("Ouvrir les paramètres"),(d,w)->{
                     prefs.edit().putBoolean("awaiting_permission",true).apply();
                     try{activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+activity.getPackageName())));}
-                    catch(RuntimeException e){prefs.edit().remove("awaiting_permission").apply();message("Impossible d’ouvrir les autorisations Android.");}
+                    catch(RuntimeException e){prefs.edit().remove("awaiting_permission").apply();message(I18n.t("Impossible d’ouvrir les autorisations Android."));}
                 }).show();return;
         }
         launchInstaller(uri);
@@ -79,15 +79,15 @@ final class AppUpdater {
     void onResume(){
         if(!prefs.getBoolean("awaiting_permission",false))return;
         prefs.edit().remove("awaiting_permission").apply();
-        if(Build.VERSION.SDK_INT>=26&&!activity.getPackageManager().canRequestPackageInstalls()){message("Installation différée : autorisation non accordée.");return;}
+        if(Build.VERSION.SDK_INT>=26&&!activity.getPackageManager().canRequestPackageInstalls()){message(I18n.t("Installation différée : autorisation non accordée."));return;}
         Uri uri=verifiedUri(activity);
-        if(uri!=null)new AlertDialog.Builder(activity).setTitle("Mise à jour prête")
-            .setMessage("Reprendre l’installation de CANorama ?")
-            .setNegativeButton("Plus tard",null).setPositiveButton("Installer",(d,w)->launchInstaller(uri)).show();
+        if(uri!=null)new AlertDialog.Builder(activity).setTitle(I18n.t("Mise à jour prête"))
+            .setMessage(I18n.t("Reprendre l’installation de CANorama ?"))
+            .setNegativeButton(I18n.t("Plus tard"),null).setPositiveButton(I18n.t("Installer"),(d,w)->launchInstaller(uri)).show();
     }
     private void launchInstaller(Uri uri){
         // Recheck asynchronously after any trip through settings, then let Android confirm installation.
-        new Thread(()->{try{verifiedFile(activity,uri);ui(()->{try{activity.startActivity(installerIntent(activity,uri));}catch(RuntimeException e){message("Aucun installateur Android disponible.");}});}catch(Exception e){ui(()->message("Installation refusée : "+detail(e)));}},"CANorama-update-install").start();
+        new Thread(()->{try{verifiedFile(activity,uri);ui(()->{try{activity.startActivity(installerIntent(activity,uri));}catch(RuntimeException e){message(I18n.t("Aucun installateur Android disponible."));}});}catch(Exception e){ui(()->message(I18n.t("Installation refusée : ")+detail(e)));}},"CANorama-update-install").start();
     }
     static Intent installerIntent(Context context,Uri uri){
         Intent intent=new Intent(Intent.ACTION_VIEW).setDataAndType(uri,"application/vnd.android.package-archive")

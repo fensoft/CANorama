@@ -20,7 +20,7 @@ async function start(){
 async function stop(){if(child&&child.exitCode===null){const exited=new Promise(resolve=>child.once('exit',resolve));child.kill();await exited;}}
 (async()=>{
  const ports=await start(),base=`http://127.0.0.1:${ports.http}`;
- browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true});const page=await browser.newPage({viewport:{width:1360,height:1000}}),errors=[];
+ browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true});const page=await browser.newPage({locale:'fr-FR',viewport:{width:1360,height:1000}}),errors=[];
  page.on('pageerror',error=>errors.push(error.message));await page.goto(base);
  await page.waitForFunction(()=>document.querySelector('#connection').textContent==='Source connectée');
  await page.locator('#mode-raw').click();await page.locator('#raw-id').fill('0');await page.locator('#raw-data').fill('F0 11 22 33 44 55 66 77');await page.locator('#send').click();
@@ -42,7 +42,7 @@ async function stop(){if(child&&child.exitCode===null){const exited=new Promise(
  await page.locator('nav a[href="#controls"]').click();
  await page.locator('#keys').fill('15');await page.locator('#keys-form button').click();await page.waitForFunction(()=>document.querySelector('#notice').textContent==='Masque 15 appliqué.');
  await page.locator('#simulation-period').fill('50');await page.locator('#simulation-drift').fill('5');
- await page.locator('#simulation-toggle').click();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop'&&BigInt(document.querySelector('#simulation-count').textContent)>0n);
+ await page.locator('#simulation-toggle').click();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop'&&BigInt(document.querySelector('#simulation-count').textContent.replace(/[\s\u202f\u00a0]/g,''))>0n);
  const sim=await(await fetch(base+'/api/status')).json();assert.ok(sim.simulation_definitions>100);assert.ok(sim.simulation_signals>100);
  await page.reload();await page.waitForFunction(()=>document.querySelector('#simulation-toggle').textContent==='Stop');
  await page.locator('nav a[href="#controls"]').click();await page.locator('#simulation-toggle').click();

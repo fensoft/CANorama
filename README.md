@@ -20,6 +20,18 @@ An Android dashboard configurable through DBC files and CAN signal mappings,
 with a USB/TCP connection to an ESP32/Windows gateway and optional HTTPS
 synchronization with a Home Assistant backend.
 
+## Languages
+
+The Android application, voice commands, CAN Workshop, Home Assistant interface,
+and secondary test applications support **English, French, German, Spanish and Italian**.
+Automatic mode follows the system/browser language and falls back to English.
+The Android selector is under **Settings → Appearance → Language**; web interfaces
+provide their own language selector. Home Assistant's native configuration uses
+the language selected in Home Assistant.
+
+See [localization behavior and maintenance](LOCALIZATION.md). User-defined names,
+DBC data, saved values and protocol identifiers are not translated.
+
 The prepared Android version is **0.1.1**, with a separate release signing identity,
 configured automatic uploads, and capture/upload management. It remains experimental:
 hardware testing was excluded from this preparation. See the

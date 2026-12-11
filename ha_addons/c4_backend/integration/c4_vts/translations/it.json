@@ -1,0 +1,15 @@
+{
+  "title": "CANorama",
+  "config": {
+    "step": {
+      "user": {
+        "title": "CANorama",
+        "description": "Connetti il componente aggiuntivo locale CANorama. URL di invio Android: /api/c4_vts/trips. Usa lo stesso token C4 del backend."
+      }
+    },
+    "abort": {
+      "already_configured": "CANorama è già configurato.",
+      "invalid_discovery": "Questo rilevamento non corrisponde al componente aggiuntivo CANorama."
+    }
+  }
+}

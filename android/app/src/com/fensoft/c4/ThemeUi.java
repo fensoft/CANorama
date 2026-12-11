@@ -28,8 +28,8 @@ final class ThemeUi {
     static void choose(Activity a,Runnable refresh){
         DashboardThemes.Palette selected=current(a);
         ScrollView scroll=new ScrollView(a);LinearLayout grid=new LinearLayout(a);grid.setOrientation(LinearLayout.VERTICAL);grid.setPadding(12,8,12,8);scroll.addView(grid);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Les "+DashboardThemes.ALL.length+" thèmes CANorama").setView(scroll).setNegativeButton("Fermer",null)
-            .setNeutralButton("Style d’origine",(d,w)->select(a,"legacy",refresh)).create();
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(I18n.t("Les ")+DashboardThemes.ALL.length+I18n.t(" thèmes CANorama")).setView(scroll).setNegativeButton(I18n.t("Fermer"),null)
+            .setNeutralButton(I18n.t("Style d’origine"),(d,w)->select(a,"legacy",refresh)).create();
         int columns=a.getResources().getConfiguration().orientation==2?3:2;
         for(int i=0;i<DashboardThemes.ALL.length;i+=columns){
             LinearLayout row=new LinearLayout(a);grid.addView(row,new LinearLayout.LayoutParams(-1,-2));
@@ -41,9 +41,9 @@ final class ThemeUi {
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(5,5,5,5);row.addView(tile,lp);
                 View preview=new View(a){final Paint p=new Paint(3);final Backdrop backdrop=new Backdrop(t);protected void onDraw(Canvas c){backdrop.setBounds(0,0,getWidth(),getHeight());backdrop.draw(c);WidgetUi.drawPreview(c,p,t,WidgetUi.current(a),getWidth(),getHeight());}};
                 tile.addView(preview,new LinearLayout.LayoutParams(-1,SettingsUi.dp(a,140)));
-                TextView name=new TextView(a);name.setText((t==selected?"✓ ":"")+t.name);name.setTextColor(t.text);name.setTextSize(17);name.setPadding(8,6,8,4);tile.addView(name);
+                TextView name=new TextView(a);name.setText((t==selected?"✓ ":"")+I18n.t(t.name));name.setTextColor(t.text);name.setTextSize(17);name.setPadding(8,6,8,4);tile.addView(name);
                 TextView description=new TextView(a);description.setText(t.description);description.setTextColor(t.muted);description.setTextSize(13);description.setPadding(8,0,8,8);tile.addView(description);
-                tile.setContentDescription("Thème : "+t.name);tile.setSelected(t==selected);tile.setFocusable(true);tile.setOnClickListener(v->{dialog.dismiss();select(a,t.id,refresh);});
+                tile.setContentDescription(I18n.t("Thème : ")+I18n.t(t.name));tile.setSelected(t==selected);tile.setFocusable(true);tile.setOnClickListener(v->{dialog.dismiss();select(a,t.id,refresh);});
             }
         }
         dialog.show();UiNavigation.track(dialog);dialog.getWindow().setLayout(Math.min(a.getResources().getDisplayMetrics().widthPixels-24,SettingsUi.dp(a,1000)),-2);
@@ -51,7 +51,7 @@ final class ThemeUi {
     /** History-style thumbnail shared by the theme and widget choosers. */
     static void drawPreview(Canvas c,Paint p,DashboardThemes.Palette t,float w,float h){
         p.setColor(t.surface);c.drawRoundRect(w*.08f,h*.08f,w*.92f,h*.92f,t.radius,t.radius,p);
-        p.setTypeface(Typeface.create("sans-serif-medium",0));p.setColor(t.muted);p.setTextSize(h*.10f);c.drawText("VITESSE",w*.13f,h*.23f,p);
+        p.setTypeface(Typeface.create("sans-serif-medium",0));p.setColor(t.muted);p.setTextSize(h*.10f);c.drawText(I18n.t("VITESSE"),w*.13f,h*.23f,p);
         p.setColor(t.text);p.setTextSize(h*.22f);c.drawText("86",w*.13f,h*.48f,p);p.setColor(t.muted);p.setTextSize(h*.09f);c.drawText("km/h",w*.43f,h*.48f,p);
         p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(ThemeUi.alpha(t.muted,90));c.drawRect(w*.13f,h*.57f,w*.87f,h*.85f,p);
         Path path=new Path();path.moveTo(w*.13f,h*.8f);path.cubicTo(w*.3f,h*.83f,w*.35f,h*.58f,w*.52f,h*.67f);path.cubicTo(w*.68f,h*.78f,w*.72f,h*.6f,w*.87f,h*.62f);p.setColor(t.accent);p.setStrokeWidth(2);c.drawPath(path,p);p.setStyle(Paint.Style.FILL);p.setTypeface(Typeface.DEFAULT);

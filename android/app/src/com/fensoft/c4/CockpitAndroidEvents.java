@@ -146,11 +146,11 @@ public final class CockpitAndroidEvents {
     public static void addPermissionSettings(final Activity activity, LinearLayout parent) {
         final CockpitAndroidEvents events = get(activity);
         SettingsUi.action(activity, parent,
-            "Accès aux notifications · " + (events.hasAccess() ? "autorisé" : "à autoriser"), () -> {
+            I18n.t("Accès aux notifications · ") + (events.hasAccess() ? I18n.t("autorisé") : I18n.t("à autoriser")), () -> {
                 try {
                     activity.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
                 } catch (RuntimeException unavailable) {
-                    android.widget.Toast.makeText(activity, "Réglage Android indisponible",
+                    android.widget.Toast.makeText(activity, I18n.t("Réglage Android indisponible"),
                         android.widget.Toast.LENGTH_LONG).show();
                 }
             });
@@ -158,12 +158,12 @@ public final class CockpitAndroidEvents {
     public static void addSettings(final Activity activity, LinearLayout parent, final Runnable refresh) {
         final CockpitAndroidEvents events = get(activity);
         TextView description = new TextView(activity);
-        description.setText("Sources Android : notifications / média / appels / navigation. "
-            + "Observations toujours activées ; accès aux notifications dans Réglages > Autorisations. "
-            + "Aucune donnée sans cet accès ; navigation = texte de notification, pas guidage structuré.");
+        description.setText(I18n.t("Sources Android : notifications / média / appels / navigation. ")
+            + I18n.t("Observations toujours activées ; accès aux notifications dans Réglages > Autorisations. ")
+            + I18n.t("Aucune donnée sans cet accès ; navigation = texte de notification, pas guidage structuré."));
         parent.addView(description);
         TextView label = new TextView(activity);
-        label.setText("Fournisseur navigation (facultatif, application installée requise)");
+        label.setText(I18n.t("Fournisseur navigation (facultatif, application installée requise)"));
         parent.addView(label);
         final String[] packages = {
             "", "com.google.android.apps.maps", "com.waze", "net.osmand", "net.osmand.plus", "com.here.app.maps"};
@@ -186,13 +186,13 @@ public final class CockpitAndroidEvents {
         });
         parent.addView(spinner);
         Button voice = new Button(activity);
-        voice.setText("Diagnostic vocal · transcription seule");
+        voice.setText(I18n.t("Diagnostic vocal · transcription seule"));
         voice.setOnClickListener(v -> activity.startActivity(new Intent(activity,CockpitVoiceActivity.class)));
         parent.addView(voice);
         TextView voiceHelp = new TextView(activity);
-        voiceHelp.setText("Appui explicite seulement ; reconnaissance fournie par Android, éventuellement distante "
-                          + "selon le fournisseur. "
-            + "Diagnostic uniquement : aucune commande exécutée. Les commandes configurables sont dans Réglages > Vocal.");
+        voiceHelp.setText(I18n.t("Appui explicite seulement ; reconnaissance fournie par Android, éventuellement distante ")
+                          + I18n.t("selon le fournisseur. ")
+            + I18n.t("Diagnostic uniquement : aucune commande exécutée. Les commandes configurables sont dans Réglages > Vocal."));
         parent.addView(voiceHelp);
     }
 }

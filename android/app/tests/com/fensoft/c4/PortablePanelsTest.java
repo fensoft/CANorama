@@ -118,6 +118,14 @@ public final class PortablePanelsTest {
         p = PortablePanels.read(tyres, stepped);
         check(p.lines()[0].contains("2,5 bar") && p.lines()[1].contains("2,4 bar"),
             "Manual decimals override input precision");
+        DashboardLayout.Item localized = item("portableSeatbelts");
+        PortablePanels.Panel statePanel = read(localized, "frontLeft", "1");
+        check(statePanel.usesDefaultStateText("frontLeft"), "Built-in seatbelt text can be localized");
+        localized.onText = "Annuler";
+        localized.inputs.get("frontLeft").label = "Annuler";
+        statePanel = read(localized, "frontLeft", "1");
+        check(!statePanel.usesDefaultStateText("frontLeft"), "Custom state text must stay verbatim even if it is a translation key");
+        check(statePanel.hasCustomName("frontLeft") && statePanel.name("frontLeft").equals("Annuler"), "Custom field name must retain its data identity");
         System.out.println("PASS " + checks + " portable panel checks");
     }
 }

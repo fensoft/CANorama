@@ -53,6 +53,24 @@ Firewall if Android needs to access it from the local network.
 
 ## Web interface and DBC
 
+The web interface supports **English, French, German, Spanish and Italian**.
+By default it follows the browser's preferred supported language (including
+regional variants), with English as the fallback. The header language selector
+remembers an explicit choice in this browser; **Automatic (browser)** restores
+automatic selection. If browser storage is blocked, selection still works for
+the current page. Changing language preserves edits, selected frames, filters
+and expanded panels and does not send CAN or control commands.
+DBC names, units, enum labels, saved preset names and wire bus identifiers remain
+unchanged. Known backend errors are translated for display only; unknown technical
+details remain available verbatim. Exact decimal display uses the selected locale
+without losing 64-bit precision; the physical-value input also accepts its decimal
+comma. Raw CAN IDs, bytes and exported JSON retain their protocol format.
+
+Localization checks: `node esp/tests/web_i18n.test.cjs`,
+`python esp/tests/test_windows_package.py`, plus the browser and native integration
+suites below. The portable Windows archive includes both `Start.cmd` and the
+compatible `Demarrer.cmd` launcher.
+
 The interface offers DBC signals and enumerated/physical values, byte preview,
 raw editing, a filterable RX/TX monitor, a named library, duplication,
 JSON import/export, single/periodic replay with global stop, and KEY mask 0–15.

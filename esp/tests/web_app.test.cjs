@@ -3,6 +3,8 @@ const fs=require('node:fs');
 const vm=require('node:vm');
 const path=require('node:path');
 const zlib=require('node:zlib');
+vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../web/i18n.js'),'utf8'));
+CANI18n.setLanguage('fr');
 vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../web/dbc.js'),'utf8'));
 const file=path.join(__dirname,'../web/app.js');
 assert.ok(fs.existsSync(file),'web application helpers must exist');

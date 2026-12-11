@@ -38,7 +38,7 @@ final class DashboardValues {
         if(s.key.startsWith("android.")){Object raw=state.get(s.key);return raw==null?null:raw.toString();}
         if(s.key.startsWith("local.")){
             String key=s.key.substring(6);
-            if(key.equals("clock")||key.equals("date"))return new java.text.SimpleDateFormat(key.equals("clock")?"HH:mm:ss":"dd/MM/yyyy",Locale.FRANCE).format(new java.util.Date(now));
+            if(key.equals("clock")||key.equals("date"))return new java.text.SimpleDateFormat(key.equals("clock")?"HH:mm:ss":"dd/MM/yyyy",I18n.locale()).format(new java.util.Date(now));
             if(key.equals("tripDuration")){Object start=state.get("tripStarted");if(!(start instanceof Number)||((Number)start).doubleValue()<=0)return null;DashboardLayout.Source local=s.copy();local.key=key;double n=local.read(Collections.singletonMap(key,Math.max(0,now-((Number)start).longValue())/1000),signals,fingerprint);return DashboardLayout.finite(n)?java.math.BigDecimal.valueOf(n).stripTrailingZeros().toPlainString():null;}
             DashboardLayout.Source local=s.copy();local.key=key;double n=local.read(state,signals,fingerprint);return DashboardLayout.finite(n)?java.math.BigDecimal.valueOf(n).stripTrailingZeros().toPlainString():null;
         }

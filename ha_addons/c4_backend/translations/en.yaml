@@ -1,0 +1,27 @@
+{
+  "configuration": {
+    "api_token": {
+      "name": "Android API token",
+      "description": "Private C4 bearer token used by Android. Configure at least 32 characters; keep it secret."
+    },
+    "mqtt_enabled": {
+      "name": "MQTT sensors",
+      "description": "Publish last-trip sensors through the local MQTT service. Discovery metadata is stable English, independent of browser language."
+    },
+    "install_integration": {
+      "name": "Install Home Assistant integration",
+      "description": "Install or update the bundled integration for HTTPS Android uploads. Restart Home Assistant after integration changes."
+    },
+    "mcp_token": {
+      "name": "Legacy MCP token",
+      "description": "Optional legacy single-device key. Prefer OAuth or managed personal keys in the AI assistant panel. Never reuse the Android token."
+    },
+    "mcp_account_id": {
+      "name": "Legacy MCP account ID",
+      "description": "Explicit paired account ID for the legacy MCP token. This option never grants all-account access."
+    }
+  },
+  "network": {
+    "8099/tcp": "Internal HTTP API — use an HTTPS reverse proxy"
+  }
+}

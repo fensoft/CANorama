@@ -2,6 +2,7 @@
 import html
 import json
 import secrets
+from pathlib import Path
 from urllib.parse import parse_qsl
 
 from fastapi import APIRouter, Request, Response
@@ -36,17 +37,33 @@ async def fields(request):
 
 def authorize_page(pending):
     nonce = secrets.token_urlsafe(18)
-    ticket = json.dumps(pending['ticket'])  # generated URL-safe text, never user HTML
-    body = '''<!doctype html><html lang="fr"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Autoriser CANorama</title><style>body{font:18px system-ui;max-width:680px;margin:10vh auto;padding:24px;background:#101b28;color:#f1f5fa}code{overflow-wrap:anywhere}p{line-height:1.6}</style>
-<h1>Connexion à CANorama</h1><p>Le client <strong>''' + html.escape(pending['client_name']) + '''</strong> demande un accès aux données. Les droits exacts sont affichés dans Home Assistant ; le dépôt de brouillons nécessite un accord séparé et ne permet jamais leur application automatique.</p>
-<p>Ouvrez Home Assistant → C4 → <strong>Assistant IA</strong>, vérifiez le client et son adresse de retour, puis choisissez le compte à autoriser.</p>
-<p>Adresse de retour : <code>''' + html.escape(pending['redirect_uri']) + '''</code></p>
-<p id="status" role="status">En attente de votre décision dans Home Assistant…</p>
-<script nonce="''' + nonce + '''">const ticket=''' + ticket + ''';let attempts=0;
+    # Only bundled, trusted UI catalogs enter the nonce-authorized inline script.
+    # Escape script delimiters even if a future catalog contains HTML examples.
+    def script_json(value):
+        return json.dumps(value, ensure_ascii=False).replace('<', '\\u003c').replace('>', '\\u003e').replace('&', '\\u0026')
+
+    static = Path(__file__).parent / 'static'
+    catalogs = {}
+    for locale in ('en', 'fr', 'de', 'es', 'it'):
+        source = json.loads((static / f'locales/{locale}.json').read_text(encoding='utf-8'))
+        catalogs[locale] = {key: value for key, value in source.items()
+                            if key.startswith('oauth.') or key in ('Language', 'Automatic (browser)')}
+    runtime = (static / 'i18n-runtime.js').read_text(encoding='utf-8')
+    ticket = script_json(pending['ticket'])
+    body = '''<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title data-i18n="oauth.title">Authorize CANorama</title><style>body{font:18px system-ui;max-width:680px;margin:10vh auto;padding:24px;background:#101b28;color:#f1f5fa}code{overflow-wrap:anywhere}p{line-height:1.6}select{font:inherit}</style>
+<label class="language-selector"><span data-i18n="Language">Language</span> <select id="language"><option value="auto" data-i18n="Automatic (browser)">Automatic (browser)</option><option value="en">English</option><option value="fr">Français</option><option value="de">Deutsch</option><option value="es">Español</option><option value="it">Italiano</option></select></label>
+<h1 data-i18n="oauth.heading">Connect to CANorama</h1><p><span data-i18n="oauth.before">The client </span><strong>''' + html.escape(pending['client_name']) + '''</strong><span data-i18n="oauth.after"> requests data access. Exact permissions are shown in Home Assistant. Draft submission never allows automatic application.</span></p>
+<p data-i18n="oauth.instructions">Open Home Assistant → CANorama → AI assistant. Verify the client and return address, then choose the devices to authorize.</p>
+<p><span data-i18n="oauth.redirect">Return address:</span> <code>''' + html.escape(pending['redirect_uri']) + '''</code></p>
+<p id="status" role="status" data-i18n="oauth.waiting">Waiting for your decision in Home Assistant…</p>
+<script nonce="''' + nonce + '''">globalThis.C4_I18N_CATALOGS=''' + script_json(catalogs) + ';\n' + runtime + '''
+function render(){for(const node of document.querySelectorAll('[data-i18n]'))node.textContent=C4I18n.t(node.dataset.i18n);document.getElementById('language').value=C4I18n.state.choice;}
+document.getElementById('language').addEventListener('change',event=>C4I18n.setLocale(event.target.value));C4I18n.subscribe(render);render();
+const ticket=''' + ticket + ''';let attempts=0;
 async function poll(){try{const r=await fetch('/api/c4_vts/oauth/wait',{method:'POST',headers:{'Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({ticket})});
 if(!r.ok)throw Error();const v=await r.json();if(v.status==='complete'){location.assign(v.redirect_uri);return;}
-if(++attempts>=300)throw Error();setTimeout(poll,2000);}catch(_){document.getElementById('status').textContent='Connexion expirée ou interrompue. Relancez la connexion depuis votre application IA.';}}poll();</script></html>'''
+if(++attempts>=300)throw Error();setTimeout(poll,2000);}catch(_){document.getElementById('status').dataset.i18n='oauth.expired';render();}}poll();</script></html>'''
     policy = ("default-src 'none'; script-src 'nonce-" + nonce + "'; style-src 'unsafe-inline'; connect-src 'self'; "
               "img-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'")
     return HTMLResponse(body, headers={'Content-Security-Policy': policy, 'Referrer-Policy': 'no-referrer',

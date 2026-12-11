@@ -369,6 +369,18 @@ powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
   `atelier-can-theme` (light/dark), otherwise follows the system. The button
   remains usable if localStorage is blocked. Cover surfaces through color
   variables, without changing CAN logic for a visual change.
+  Localization: explicit EN/FR/DE/ES/IT catalogs in [i18n.js](web/i18n.js),
+  loaded before the DBC codec. Browser language (including regional variants)
+  is automatic; `atelier-can-language` stores an explicit selection. English
+  fallback and blocked storage must work. Language changes are presentation-only:
+  preserve unsaved input, selections and expanded cards; never call control APIs.
+  Do not translate DBC names/units/enum labels, user preset names or wire bus
+  identifiers. Known backend errors are mapped for display, never changed on wire.
+  Add every new key in all five catalogs, with identical placeholders. Keep
+  the bundle in ESP embedding/routes, native allowlist and Windows packaging.
+  Checks: [web_i18n.test.cjs](tests/web_i18n.test.cjs),
+  [test_windows_package.py](tests/test_windows_package.py) and the locale cases in
+  the browser suite (including dirty fields and no control commands).
   Additional browser tests: [web_browser.test.cjs](tests/web_browser.test.cjs)
   and [web_native.test.cjs](tests/web_native.test.cjs), with Playwright/Edge per
   the [README](README.md). Without Node, `Code.exe` can serve as runtime with

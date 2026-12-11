@@ -23,7 +23,7 @@ final class SettingsUi {
         TextView t=new TextView(a);t.setText(value);t.setTextSize(size);t.setTextColor(color);t.setFontFeatureSettings("kern");return t;
     }
     static TextView status(Activity a,LinearLayout parent,String value){
-        TextView t=label(a,value,16,theme(a).muted);t.setTag(STATUS_TAG);t.setLineSpacing(dp(a,3),1f);t.setPadding(0,0,0,dp(a,10));parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;
+        TextView t=label(a,I18n.message(value),16,theme(a).muted);t.setTag(STATUS_TAG);t.setLineSpacing(dp(a,3),1f);t.setPadding(0,0,0,dp(a,10));parent.addView(t,new LinearLayout.LayoutParams(-1,-2));return t;
     }
     static View action(Activity a,LinearLayout parent,String value,Runnable callback,boolean enabled){
         LinearLayout row=new LinearLayout(a);row.setGravity(Gravity.CENTER_VERTICAL);row.setPadding(dp(a,16),dp(a,13),dp(a,14),dp(a,13));row.setMinimumHeight(dp(a,56));

@@ -1,0 +1,27 @@
+{
+  "configuration": {
+    "api_token": {
+      "name": "Token API Android",
+      "description": "Token C4 privado usado por Android. Configure al menos 32 caracteres y manténgalo secreto."
+    },
+    "mqtt_enabled": {
+      "name": "Sensores MQTT",
+      "description": "Publicar sensores del último trayecto mediante MQTT local. Los metadatos permanecen en inglés, independientemente del idioma del navegador."
+    },
+    "install_integration": {
+      "name": "Instalar integración Home Assistant",
+      "description": "Instalar o actualizar la integración incluida para envíos Android HTTPS. Reinicie Home Assistant tras cambios en la integración."
+    },
+    "mcp_token": {
+      "name": "Token MCP heredado",
+      "description": "Clave heredada opcional para un dispositivo. Prefiera OAuth o claves gestionadas en Asistente IA. Nunca reutilice el token Android."
+    },
+    "mcp_account_id": {
+      "name": "ID de cuenta MCP heredada",
+      "description": "ID explícito de la cuenta vinculada para el token MCP heredado. Esta opción nunca concede acceso a todas las cuentas."
+    }
+  },
+  "network": {
+    "8099/tcp": "API HTTP interna — use un proxy inverso HTTPS"
+  }
+}

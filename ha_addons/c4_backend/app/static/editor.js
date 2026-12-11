@@ -1,5 +1,6 @@
 (function () {
   'use strict';
+  const tr = value => globalThis.C4I18n ? globalThis.C4I18n.t(value) : value;
   const { createApp } = Vue;
   const clone = value => JSON.parse(JSON.stringify(value));
   const emptyFrames = () => ({ rows: [], markers: [], total: 0, marker_total: 0, has_more: false });
@@ -20,7 +21,7 @@
   const session = new C4Session(reason => { access?.invalidate(); if (vm) { Object.assign(vm, initial()); vm.error = reason; } });
   const app = createApp({
     components: {PairingPanel: globalThis.C4PairingPanel || {}, FavoriteAddressesPanel: globalThis.C4FavoriteAddressesPanel || {}, McpPanel: globalThis.C4McpPanel || {}, McpResearchPanel:globalThis.C4McpResearchPanel||{}},
-    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: 'Éditeur DBC' }, { id: 'dumps', label: 'Dumps CAN' }, { id: 'trips', label: 'Trajets' }, {id:'addresses',label:'Adresses favorites'}, {id:'mcp',label:'Assistant IA'}, {id:'research',label:'Propositions IA'}, {id:'pairing',label:'Appairage'}], confidences: [{ id: 'unknown', label: 'Inconnue' }, { id: 'candidate', label: 'Candidate' }, { id: 'corroborated', label: 'Corroborée' }, { id: 'confirmed', label: 'Confirmée' }] }),
+    data: () => ({ ...initial(), tabs: [{ id: 'editor', label: tr('Éditeur DBC') }, { id: 'dumps', label: tr('Dumps CAN') }, { id: 'trips', label: tr('Trajets') }, {id:'addresses',label:tr('Adresses favorites')}, {id:'mcp',label:tr('Assistant IA')}, {id:'research',label:tr('Propositions IA')}, {id:'pairing',label:tr('Appairage')}], confidences: [{ id: 'unknown', label: tr('Inconnue') }, { id: 'candidate', label: tr('Candidate') }, { id: 'corroborated', label: tr('Corroborée') }, { id: 'confirmed', label: tr('Confirmée') }] }),
     computed: {
       pendingPairings() { return this.pairingRequests.filter(r => r.status === 'pending'); },
       showPairingBanner() { return !!(this.accessAvailable && this.pendingPairings.length && !(this.connected ? this.tab === 'pairing' : this.pairingOpen)); },
@@ -70,7 +71,7 @@
           previous = r;
         }
         if (segment.length) points.push(segment.join(' '));
-        return { points, min: this.number(ymin, ''), max: this.number(ymax, ''), axis: (times ? 'Temps (ms)' : 'Index de trame') + ' · ' + xmin + ' → ' + xmax };
+        return { points, min: this.number(ymin, ''), max: this.number(ymax, ''), axis: (times ? tr('Temps (ms)') : tr('Index de trame')) + ' · ' + xmin + ' → ' + xmax };
       },
     },
     watch: {
@@ -86,8 +87,8 @@
           session.assert(generation);
           const data = response.status === 204 ? null : await response.json(); session.assert(generation);
           if (!response.ok) {
-            const error = Error([401,403].includes(response.status) ? 'Ouvrez l’application depuis Home Assistant (Ingress) pour gérer les accès IA.' :
-              typeof data?.detail === 'string' ? data.detail : 'Erreur de configuration ('+response.status+')');
+            const error = Error([401,403].includes(response.status) ? tr('Ouvrez l’application depuis Home Assistant (Ingress) pour gérer les accès IA.') :
+              data?.detail ? (globalThis.C4I18n?.error(data.detail) || String(data.detail)) : tr('Erreur de configuration (')+response.status+')');
             error.status = response.status; throw error;
           }
           return data;
@@ -109,9 +110,9 @@
         catch (error) { if (error.name !== 'AbortError') this.error = error.message; }
         finally { this.accessBusy = false; }
       },
-      deviceDetails(device) { return [device.manufacturer, device.model, device.android_version && 'Android ' + device.android_version, device.app_version && 'Appli ' + device.app_version].filter(Boolean).join(' · '); },
-      pairingDate(value) { return value ? new Date(value).toLocaleString('fr-FR') : ''; },
-      dumpLabel(dump) { return dump?.origin ? 'Capture ' + dump.origin.upload_id : dump?.filename || ''; },
+      deviceDetails(device) { return [device.manufacturer, device.model, device.android_version && 'Android ' + device.android_version, device.app_version && tr('Appli ') + device.app_version].filter(Boolean).join(' · '); },
+      pairingDate(value) { return value ? new Date(value).toLocaleString(globalThis.C4I18n?.state.locale || 'en') : ''; },
+      dumpLabel(dump) { return dump?.origin ? tr('Capture ') + dump.origin.upload_id : dump?.filename || ''; },
       dumpDownloadName(dump) { return dump?.origin ? 'capture-' + dump.origin.upload_id + '.csv' : dump?.filename || 'capture.csv'; },
       sessionLabel(value) {
         const text = String(value ?? '—'), account = this.accounts.find(a => text.startsWith(a.device_id + '-'));
@@ -171,7 +172,7 @@
         this.preview = null; this.previewSequence++;
         await this.loadFrames();
       },
-      allowDiscard() { return !this.dirty || window.confirm('Le brouillon contient des modifications non enregistrées. Les abandonner ?'); },
+      allowDiscard() { return !this.dirty || window.confirm(tr('Le brouillon contient des modifications non enregistrées. Les abandonner ?')); },
       dbcSelectionKey(accountId) {
         return typeof accountId === 'string' && accountId.length > 0 && accountId.length <= 128 ? 'canorama:dbc-selection:' + accountId : null;
       },
@@ -206,7 +207,7 @@
       async loadProject(id, generation, current) {
         const project = await session.request('editor/dbcs/' + encodeURIComponent(id)); session.assert(generation);
         if (!current()) return;
-        if (project?.id !== id) throw Error('La base reçue ne correspond pas à la sélection.');
+        if (project?.id !== id) throw Error(tr('La base reçue ne correspond pas à la sélection.'));
         this.adopt(project);
       },
       async restoreProjectSelection(selection) {
@@ -255,34 +256,34 @@
         this.projectSequence++;
         const fields = clone(this.newProject), file = this.dbcFile;
         await this.task(async generation => {
-          if (!fields.title.trim() || !fields.bus.trim()) throw Error('Titre et réseau requis.');
+          if (!fields.title.trim() || !fields.bus.trim()) throw Error(tr('Titre et réseau requis.'));
           if (file) {
-            if (file.size > 1048576) throw Error('Le DBC dépasse 1 Mio.');
+            if (file.size > 1048576) throw Error(tr('Le DBC dépasse 1 Mio.'));
             fields.dbc_text = await file.text(); session.assert(generation);
           }
           const project = await session.request('editor/dbcs', { method: 'POST', body: JSON.stringify(fields) }); session.assert(generation);
           this.adopt(project); this.newOpen = false; this.dbcFile = null; this.newProject = { title: '', bus: '', source: '' };
-          await this.lists(generation); session.assert(generation); this.notice = 'Base créée.';
+          await this.lists(generation); session.assert(generation); this.notice = tr('Base créée.');
         });
       },
       validate() {
         const relevant = this.invalidFields.filter(e => (this.draft?.messages || []).some(m => m.signals.includes(e.object)));
         if (relevant.length) throw Error(relevant.map(e => e.error).join(' · '));
         const names = new Set(), ids = new Set(), identifier = /^[A-Za-z_][A-Za-z0-9_]*$/;
-        if (!this.draft.title.trim() || !this.draft.bus.trim()) throw Error('Titre et réseau requis.');
+        if (!this.draft.title.trim() || !this.draft.bus.trim()) throw Error(tr('Titre et réseau requis.'));
         for (const m of this.draft.messages) {
-          if (!identifier.test(m.name) || names.has(m.name)) throw Error('Nom de message invalide ou dupliqué : ' + m.name);
+          if (!identifier.test(m.name) || names.has(m.name)) throw Error(tr('Nom de message invalide ou dupliqué : ') + m.name);
           names.add(m.name);
           const key = m.frame_id + ':' + m.extended;
-          if (ids.has(key)) throw Error('Identifiant CAN dupliqué : ' + key); ids.add(key);
-          if (!Number.isInteger(m.frame_id) || m.frame_id < 0 || m.frame_id > (m.extended ? 0x1fffffff : 0x7ff)) throw Error('Identifiant CAN invalide : ' + m.name);
-          if (!Number.isInteger(m.length) || m.length < 0 || m.length > 8) throw Error('DLC attendu de 0 à 8 : ' + m.name);
+          if (ids.has(key)) throw Error(tr('Identifiant CAN dupliqué : ') + key); ids.add(key);
+          if (!Number.isInteger(m.frame_id) || m.frame_id < 0 || m.frame_id > (m.extended ? 0x1fffffff : 0x7ff)) throw Error(tr('Identifiant CAN invalide : ') + m.name);
+          if (!Number.isInteger(m.length) || m.length < 0 || m.length > 8) throw Error(tr('DLC attendu de 0 à 8 : ') + m.name);
           const signals = new Set();
           for (const s of m.signals) {
-            if (!identifier.test(s.name) || signals.has(s.name)) throw Error('Nom de signal invalide ou dupliqué : ' + s.name); signals.add(s.name);
-            if (!Number.isInteger(s.start) || s.start < 0 || s.start > 63 || !Number.isInteger(s.length) || s.length < 1 || s.length > 64) throw Error('Géométrie invalide : ' + s.name);
-            for (const field of ['scale', 'offset']) if (typeof s[field] !== 'number' || !Number.isFinite(s[field])) throw Error('Nombre invalide : ' + s.name + ' / ' + field);
-            for (const field of ['minimum', 'maximum']) if (s[field] !== null && (typeof s[field] !== 'number' || !Number.isFinite(s[field]))) throw Error('Borne invalide : ' + s.name);
+            if (!identifier.test(s.name) || signals.has(s.name)) throw Error(tr('Nom de signal invalide ou dupliqué : ') + s.name); signals.add(s.name);
+            if (!Number.isInteger(s.start) || s.start < 0 || s.start > 63 || !Number.isInteger(s.length) || s.length < 1 || s.length > 64) throw Error(tr('Géométrie invalide : ') + s.name);
+            for (const field of ['scale', 'offset']) if (typeof s[field] !== 'number' || !Number.isFinite(s[field])) throw Error(tr('Nombre invalide : ') + s.name + ' / ' + field);
+            for (const field of ['minimum', 'maximum']) if (s[field] !== null && (typeof s[field] !== 'number' || !Number.isFinite(s[field]))) throw Error(tr('Borne invalide : ') + s.name);
           }
         }
       },
@@ -301,7 +302,7 @@
         await this.task(async generation => { const history = await session.request('editor/dbcs/' + id + '/history'); session.assert(generation); if (this.project?.id === id) this.history = history; });
       },
       async restore(revision) {
-        if (!this.project || !this.allowDiscard() || !window.confirm('Restaurer la révision ' + revision + ' dans une nouvelle révision ?')) return;
+        if (!this.project || !this.allowDiscard() || !window.confirm(tr('Restaurer la révision ') + revision + tr(' dans une nouvelle révision ?'))) return;
         await this.task(async generation => {
           const id = this.project.id;
           const project = await session.request('editor/dbcs/' + id + '/restore', { method: 'POST', body: JSON.stringify({ base_revision: this.project.revision, revision }) }); session.assert(generation);
@@ -317,7 +318,7 @@
         this.messageIndex = this.draft.messages.length - 1; this.signalIndex = 0;
         this.revealMessage();
       },
-      removeMessage() { if (window.confirm('Supprimer ce message et ses signaux du brouillon ?')) { this.draft.messages.splice(this.messageIndex, 1); this.messageIndex = 0; this.signalIndex = 0; } },
+      removeMessage() { if (window.confirm(tr('Supprimer ce message et ses signaux du brouillon ?'))) { this.draft.messages.splice(this.messageIndex, 1); this.messageIndex = 0; this.signalIndex = 0; } },
       addSignal() {
         if (!this.message) return;
         let n = 1; while (this.message.signals.some(s => s.name === 'Signal_' + n)) n++;
@@ -330,7 +331,7 @@
       },
       setMuxIds(value) {
         const entries = value.trim() ? value.split(',').map(s => s.trim()) : [];
-        if (entries.length > 1024 || entries.some(v => !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)))) { this.setFieldError('mux', 'Valeurs du sélecteur : entiers positifs séparés par des virgules (1 024 maximum).'); return; }
+        if (entries.length > 1024 || entries.some(v => !/^\d+$/.test(v) || !Number.isSafeInteger(Number(v)))) { this.setFieldError('mux', tr('Valeurs du sélecteur : entiers positifs séparés par des virgules (1 024 maximum).')); return; }
         this.signal.multiplexer_ids = entries.length ? [...new Set(entries.map(Number))] : null; this.setFieldError('mux', '');
       },
       setChoices(value) {
@@ -338,13 +339,13 @@
           const choices = JSON.parse(value || '{}');
           if (!choices || Array.isArray(choices) || typeof choices !== 'object' || Object.entries(choices).some(([k, v]) => !/^-?\d+$/.test(k) || typeof v !== 'string')) throw Error();
           this.signal.choices = choices; this.setFieldError('choices', '');
-        } catch (_) { this.setFieldError('choices', 'Énumérations : objet JSON attendu, clés entières et libellés texte.'); }
+        } catch (_) { this.setFieldError('choices', tr('Énumérations : objet JSON attendu, clés entières et libellés texte.')); }
       },
       async importDump() {
         if (!this.rawConsent) return;
         const file = this.dumpFile, format = this.dumpFormat, source = this.dumpSource;
         await this.task(async generation => {
-          if (!file) throw Error('Choisissez un fichier.'); if (file.size > 8 * 1048576) throw Error('Le dump dépasse 8 Mio.');
+          if (!file) throw Error(tr('Choisissez un fichier.')); if (file.size > 8 * 1048576) throw Error(tr('Le dump dépasse 8 Mio.'));
           const content = await file.text(); session.assert(generation);
           const dump = await session.request('editor/dumps/import', { method: 'POST', body: JSON.stringify({ filename: file.name, format, source, content, raw_consent: true }) }); session.assert(generation);
           this.adoptDump(dump); this.rawConsent = false; await this.lists(generation); session.assert(generation);
@@ -416,12 +417,12 @@
         });
       },
       async deleteDump() {
-        if (!this.dump || !window.confirm('Supprimer définitivement ce dump, ses payloads et ses associations ?')) return;
+        if (!this.dump || !window.confirm(tr('Supprimer définitivement ce dump, ses payloads et ses associations ?'))) return;
         const id = this.dump.id;
         await this.task(async generation => {
           await session.request('editor/dumps/' + id, { method: 'DELETE' }); session.assert(generation);
           if (this.dump?.id === id) { this.dumpSequence++; this.clearDump(); }
-          await this.lists(generation); session.assert(generation); this.notice = 'Dump supprimé.';
+          await this.lists(generation); session.assert(generation); this.notice = tr('Dump supprimé.');
         });
       },
       async runPreview() {
@@ -451,12 +452,12 @@
         }));
       },
       bitClass(bit) { const owners = this.bitOwners[bit]; return { used: owners.length, chosen: owners.includes(this.signalIndex), overlap: this.bitConflict(bit), outside: bit >= this.message.length * 8 }; },
-      bitTitle(bit) { return 'Bit ' + bit + ' : ' + (this.bitOwners[bit].map(i => this.message.signals[i].name).join(', ') || 'libre'); },
+      bitTitle(bit) { return 'Bit ' + bit + ' : ' + (this.bitOwners[bit].map(i => this.message.signals[i].name).join(', ') || tr('libre')); },
       nullable(value) { return value === '' ? null : Number(value); },
       hex(value) { return '0x' + Number(value).toString(16).toUpperCase(); },
       spaced(value) { return (value.match(/.{1,2}/g) || []).join(' '); },
-      date(value) { return value ? new Date(value).toLocaleString('fr-FR') : '—'; },
-      number(value, unit) { return value == null ? 'Indisponible' : Number(value).toLocaleString('fr-FR', { maximumFractionDigits: 3 }) + (unit ? ' ' + unit : ''); },
+      date(value) { return value ? new Date(value).toLocaleString(globalThis.C4I18n?.state.locale || 'en') : '—'; },
+      number(value, unit) { return value == null ? tr('Indisponible') : Number(value).toLocaleString(globalThis.C4I18n?.state.locale || 'en', { maximumFractionDigits: 3 }) + (unit ? ' ' + unit : ''); },
       projectName(id) { return this.projects.find(p => p.id === id)?.title || id; },
     },
     mounted() {
@@ -465,7 +466,7 @@
       }});
       const poll = async () => {
         try { if (!this.accessBusy && (!this.accessChecked || this.accessAvailable || session.token)) await access.refresh(); }
-        catch (error) { if (error.name !== 'AbortError') this.error = 'Appairage : ' + error.message; }
+        catch (error) { if (error.name !== 'AbortError') this.error = tr('Appairage : ') + error.message; }
         accessTimer = setTimeout(poll, 3000);
       };
       poll();
@@ -473,5 +474,6 @@
     },
     beforeUnmount() { clearTimeout(accessTimer); access?.invalidate(); },
   });
+  if (globalThis.C4I18n && app.mixin) app.mixin(globalThis.C4I18n.mixin);
   vm = app.mount('#app');
 })();

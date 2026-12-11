@@ -3,7 +3,37 @@
 Separate APK `com.fensoft.canoramapoc`, without modifying CANorama or accessing CAN.
 All values are **simulated**. Four primitives: `rect`, `text`, `line`, `arc`.
 This POC's sender plays the role of CANorama's future presentation engine.
-French UI/log labels below identify the actual prototype controls and messages.
+Historical French UI/log examples below identify the original prototype controls
+and messages; current presentation supports five languages.
+
+## Language
+
+The phone, built-in demo scene, Android Auto status, notification and widget
+support English, French, German, Spanish and Italian. The phone's Language
+selector persists an override or follows the Android system language, with
+English fallback. Scene refresh after a language change preserves simulation
+ticks, pause state, viewport identity and network connections. Received remote
+scene text and action titles remain sender-owned data and are not translated.
+
+The retired CANorama browser source and the vehicle simulator browser panel also
+have persisted selectors, automatic browser language and English fallback.
+Only explicitly marked fixed labels are translated; user-entered names, JSON,
+canonical action IDs, bus values and stored simulation data remain unchanged.
+The retired browser source remains excluded from the production CANorama APK.
+
+Offline validation, without deploying:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File android/remote-primitives-poc/test-i18n.ps1
+node android/remote-primitives-poc/secondary-i18n.test.cjs
+powershell -NoProfile -ExecutionPolicy Bypass -File android/remote-primitives-poc/build.ps1 -BuildOnly
+```
+
+The Java tests cover both secondary apps' locale resolution and native catalogs.
+The JS tests cover both web catalogs, locale overrides/fallback, live switching
+without changing simulation data, preservation of user names and canonical bus/
+marker action values. Build-only validation does not exercise Android Auto
+admission, real network peers, physical radar or device rendering.
 
 ## Current architecture: request a UI, not stretch an image
 

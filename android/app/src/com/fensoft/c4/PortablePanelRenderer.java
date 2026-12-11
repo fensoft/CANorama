@@ -32,7 +32,7 @@ final class PortablePanelRenderer {
     private void seatbelts(Canvas canvas, PortablePanels.Panel panel, float w, float h, DashboardThemes.Palette theme,
         int accent, float density) {
         String[] keys = {"frontLeft", "frontRight", "rearLeft", "rearCenter", "rearRight"};
-        String[] names = {"Avant gauche", "Avant droit", "Arrière gauche", "Arrière centre", "Arrière droit"};
+        String[] names = {I18n.t("Avant gauche"), I18n.t("Avant droit"), I18n.t("Arrière gauche"), I18n.t("Arrière centre"), I18n.t("Arrière droit")};
         for (int n = 0; n < keys.length; n++) {
             float cx = w * (n < 2 ? (n == 0 ? .3f : .7f) : .18f + (n - 2) * .32f), cy = h * (n < 2 ? .23f : .72f),
                   sw = Math.min(w * .16f, h * .23f), sh = sw * 1.1f;
@@ -53,9 +53,9 @@ final class PortablePanelRenderer {
             }
             paint.setStrokeCap(Paint.Cap.BUTT);
             paint.setStyle(Paint.Style.FILL);
-            caption(canvas, names[n], cx - w * .14f, cy + sh * .58f, cx + w * .14f, cy + sh * .8f,
+            caption(canvas, I18n.t(names[n]), cx - w * .14f, cy + sh * .58f, cx + w * .14f, cy + sh * .8f,
                 Math.min(16 * density, sh * .20f), theme.muted);
-            fit(canvas, panel.display(keys[n]), cx - w * .14f, cy + sh * .82f, cx + w * .14f, cy + sh * 1.08f,
+            fit(canvas, I18n.panelDisplay(panel,keys[n]), cx - w * .14f, cy + sh * .82f, cx + w * .14f, cy + sh * 1.08f,
                 Math.min(20 * density, sh * .24f), colour);
         }
     }
@@ -105,7 +105,7 @@ final class PortablePanelRenderer {
             canvas.drawCircle(cx, cy, r, paint);
             canvas.drawLine(cx - r * .45f, cy, cx + r * .45f, cy, paint);
             canvas.drawLine(cx, cy - r * .45f, cx, cy + r * .45f, paint);
-            fit(canvas, "Associer une source", pad * 2, h * .6f, w - pad * 2, h * .85f, 14 * density, theme.muted);
+            fit(canvas, I18n.t("Associer une source"), pad * 2, h * .6f, w - pad * 2, h * .85f, 14 * density, theme.muted);
             return;
         }
         // A compact instrument matrix, not a row of concatenated labels and values.
@@ -136,8 +136,8 @@ final class PortablePanelRenderer {
             blend(theme.raised, signal, .55f));
         float left = x + inset * 1.9f, right = x + w - inset;
         float size = Math.min(15 * density, h * .19f);
-        caption(canvas, panel.name(key), left, y + h * .06f, right, y + h * .29f, size, theme.muted);
-        String value = panel.display(key), unit = panel.unit(key);
+        caption(canvas, panel.hasCustomName(key)?panel.name(key):I18n.t(panel.name(key)), left, y + h * .06f, right, y + h * .29f, size, theme.muted);
+        String value = I18n.panelDisplay(panel,key), unit = panel.unit(key);
         boolean bars = "barres".equals(unit);
         boolean percent = "%".equals(unit) && ("fanLevel".equals(key) || "quality".equals(key));
         float valueBottom = y + h * ((bars || percent) ? .73f : .94f);
@@ -234,17 +234,17 @@ final class PortablePanelRenderer {
         hatch(canvas, panel, "bonnet", 70, theme, accent);
         hatch(canvas, panel, "trunk", 350, theme, accent);
         double fuel = panel == null ? Double.NaN : panel.value("fuelCap");
-        fit(canvas, "Trappe", 310, 330, 435, 352, 18, theme.muted);
+        fit(canvas, I18n.t("Trappe"), 310, 330, 435, 352, 18, theme.muted);
         fit(canvas,
             !DashboardLayout.finite(fuel) ? "?"
-                : fuel == 1               ? "Ouverte"
-                                          : "Fermée",
+                : fuel == 1               ? I18n.t("Ouverte")
+                                          : I18n.t("Fermée"),
             310, 354, 435, 382, 20,
             !DashboardLayout.finite(fuel) ? theme.muted
                 : fuel == 1               ? OPEN
                                           : accent);
-        fit(canvas, "AV", 194, 7, 246, 30, 17, theme.muted);
-        fit(canvas, "0 fermé · 1 ouvert · ? inconnu", 12, 395, 428, 418, 16, theme.muted);
+        fit(canvas, I18n.t("AV"), 194, 7, 246, 30, 17, theme.muted);
+        fit(canvas, I18n.t("0 fermé · 1 ouvert · ? inconnu"), 12, 395, 428, 418, 16, theme.muted);
         canvas.restoreToCount(save);
     }
     private void door(Canvas canvas, PortablePanels.Panel panel, String key, boolean left, float top, float bottom,

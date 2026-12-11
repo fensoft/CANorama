@@ -1,0 +1,5 @@
+<resources>
+<string name="poc_widget_status">Simulated data · no connection</string>
+<string name="poc_pause">Pause</string>
+<string name="poc_reset">Reset</string>
+</resources>

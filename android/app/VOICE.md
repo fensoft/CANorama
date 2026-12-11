@@ -1,7 +1,38 @@
 # CANorama voice commands
 
-UI labels and spoken examples below retain their actual French wording: the
-current recognition language is French.
+The voice assistant follows CANorama's persisted language selection: automatic
+system language, or English, French, German, Spanish, or Italian. Unsupported
+system languages fall back to English. Some historical examples below retain
+their original French wording; equivalent commands are available in every
+supported language.
+
+## Language and voice selection
+
+The selected language applies to action/category labels, permission screens,
+listening/error messages, spoken answers, navigation commands and the Google
+recognizer language tag. Google TTS defaults to the same language. The installed
+voice picker lists only voices for that language, with names displayed in that
+language. Each language remembers its own selected voice; the previous French
+voice preference is preserved. Changing the language closes an active session
+and resets its TTS engine. Google recognition/TTS availability still depends on
+the device, installed language data, chosen voice and network access.
+
+| Language | Music | Home | Named favorite |
+| --- | --- | --- | --- |
+| English | play music | navigate home | navigate to my favorite garage |
+| French | jouer de la musique | rentrer chez moi | naviguer vers mon favori garage |
+| German | Musik abspielen | nach Hause navigieren | navigiere zu meinem Favoriten Garage |
+| Spanish | reproducir música | navegar a casa | navegar a mi favorito garaje |
+| Italian | riprodurre musica | navigare a casa | navigare al mio preferito garage |
+
+All 32 action IDs have a native grammar in each language, including imperative,
+infinitive and polite forms. A free destination is still represented by the
+literal token `{destination}` when editing phrases. Action IDs, CAN action
+names, package targets, URLs, saved destinations and favorites do not change
+with the display language. Existing custom phrases override the locale defaults
+without being translated or discarded; per-action enablement and app targets
+are preserved. Restoring an action's defaults selects the current language's
+grammar for that action only.
 
 ## Usage
 
@@ -29,7 +60,8 @@ the same card as the CAN button and uses the same second press to cancel.
 - The typed-phrase test has been removed from this menu; the resolver remains
   automatically tested by JVM tests.
 - Enable Google TTS responses and, separately, action confirmations.
-- Choose a Google voice marked local or network-based from the installed catalog.
+- Choose a Google voice marked local or network-based from the installed catalog
+  for the selected language.
 - Choose Waze or Google Maps for destinations. With Waze, Home and Work directly
   use native Waze favorites without copying their addresses. With Maps, enter
   home/work addresses in CANorama.
@@ -190,6 +222,17 @@ JVM tests:
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-voice-tests.ps1 `
   -JdkPath 'C:/chemin/du/jdk-17'
 ```
+
+December 11, 2026 multilingual validation: **3,057 existing command/gate/session
+checks**, **22 destination/favorite checks**, and **11,780 multilingual checks**
+passed. The multilingual suite exercises every catalog expression and every
+action in all five languages, polite prefixes/suffixes, custom-phrase replacement,
+ambiguity refusal, disabled actions, named favorites, English fallback, all
+119 UI translation entries, decimal formatting and unavailable vehicle data.
+The original French catalog retains its 2,753 expressions, including 262 for
+ZLink/CarPlay/Android Auto. The test runner compiles with Java 8 source/target
+compatibility. This validation is JVM-only: no real device was deployed and no
+real microphone, TTS audio or route was exercised for the multilingual change.
 
 December 9, 2026 validation: successful build/signing, actual head unit updated
 without uninstalling, settings visible, “ouvre Spotify” text test correct without

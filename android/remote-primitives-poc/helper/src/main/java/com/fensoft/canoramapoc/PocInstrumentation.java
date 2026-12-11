@@ -88,7 +88,7 @@ public final class PocInstrumentation extends Instrumentation {
             char[] huge=new char[16385];java.util.Arrays.fill(huge,'x');
             try{Engine.readLine(new StringReader(new String(huge)));throw new AssertionError("Oversized frame accepted");}catch(IOException expected){}
             Scene toolbar=next.apply(new JSONObject().put("v",1).put("seq",2).put("op","actions").put("items",Demo.actions(true,true)).toString());
-            check(toolbar.actions.size()==3&&"Reprendre".equals(toolbar.actions.get(0).title),"Native actions remain dynamic");
+            check(toolbar.actions.size()==3&&SecondaryI18n.t("Reprendre").equals(toolbar.actions.get(0).title),"Native actions remain dynamic");
             geometry(new UiViewport(1,980,408),"wide.png");geometry(new UiViewport(2,666,408),"two-thirds.png");geometry(new UiViewport(3,304,408),"compact.png");geometry(new UiViewport(4,1024,520),"full.png");
             Rect split=new Rect(336,100,1002,508);check(AutoViewport.content(1024,520,split).equals(split),"Fixed-buffer visible region");
             check(AutoViewport.content(1024,520,new Rect()).isEmpty(),"Hidden viewport");
@@ -103,23 +103,23 @@ public final class PocInstrumentation extends Instrumentation {
             check("—".contentEquals(((android.widget.TextView)widget[0].findViewById(R.id.widget_value)).getText()),"Disconnected widget");
             Engine.INSTANCE.demo();for(int i=0;i<30&&Engine.INSTANCE.stale();i++)Thread.sleep(100);
             runOnMainSync(()->{widget[0]=CompactWidget.views(getTargetContext()).apply(getTargetContext(),null);widget[0].findViewById(R.id.widget_pause).performClick();});
-            boolean widgetPaused=false;for(int i=0;i<30;i++){JSONObject h=Engine.INSTANCE.scene.items.get("hint");if(h!=null&&h.optString("text").startsWith("PAUSE")){widgetPaused=true;break;}Thread.sleep(100);}check(widgetPaused,"Widget return action");
+            boolean widgetPaused=false;for(int i=0;i<30;i++){JSONObject h=Engine.INSTANCE.scene.items.get("hint");if(h!=null&&h.optString("text").startsWith(SecondaryI18n.t("PAUSE / ").trim())){widgetPaused=true;break;}Thread.sleep(100);}check(widgetPaused,"Widget return action");
             Engine.INSTANCE.serve();Socket socket=null;for(int i=0;i<30;i++){try{socket=new Socket("127.0.0.1",Engine.PORT);break;}catch(IOException e){Thread.sleep(100);}}check(socket!=null,"TCP listener");
             try(Socket peer=socket) {
                 peer.setSoTimeout(3000);Reader reader=new InputStreamReader(peer.getInputStream(),"UTF-8");Scene remote=new Scene().apply(Engine.readLine(reader));
                 send(peer,new UiViewport(1,980,408).request());remote=until(reader,remote,1,true);check(remote.width==980,"Initial viewport negotiation");
                 send(peer,new JSONObject().put("v",1).put("op","action").put("id","pause").put("source","surface").put("viewportId",1));
                 for(int i=0;i<25&&!remote.items.get("hint").optString("text").startsWith("PAUSE");i++)remote=remote.apply(Engine.readLine(reader));
-                check("Reprendre".equals(remote.actions.get(0).title),"TCP action");
+                check(SecondaryI18n.t("Reprendre").equals(remote.actions.get(0).title),"TCP action");
                 for(UiViewport v:new UiViewport[]{new UiViewport(2,666,408),new UiViewport(3,304,408),new UiViewport(4,980,408)}) {
                     send(peer,v.request());remote=until(reader,remote,v.id,true);
                     check(remote.width==v.width&&remote.height==v.height,"Resize must replace UI with exact dimensions");
-                    check("Reprendre".equals(remote.actions.get(0).title),"Resize must preserve pause state");
+                    check(SecondaryI18n.t("Reprendre").equals(remote.actions.get(0).title),"Resize must preserve pause state");
                     JSONObject gauge=remote.items.get("gauge");check(n(gauge,"w")==n(gauge,"h"),"TCP gauge ratio");
                 }
                 // A stale click from the prior layout must not toggle the new layout.
                 send(peer,new JSONObject().put("v",1).put("op","action").put("id","pause").put("source","surface").put("viewportId",3));
-                for(int i=0;i<3;i++)remote=remote.apply(Engine.readLine(reader));check("Reprendre".equals(remote.actions.get(0).title),"Stale layout action ignored");
+                for(int i=0;i<3;i++)remote=remote.apply(Engine.readLine(reader));check(SecondaryI18n.t("Reprendre").equals(remote.actions.get(0).title),"Stale layout action ignored");
             }
             receiverCheck();
             result.putString("stream","PASS: negotiated full/2-3/1-3/full UI, exact dimensions, circular gauges, uniform fallback, atomic patches, stale actions/responses, resize coalescing, Auto priority, pause preserved, widget\n");finish(-1,result);

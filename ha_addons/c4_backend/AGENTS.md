@@ -1,5 +1,14 @@
 # CANorama (C4 VTS Backend): working instructions
 
+## Localization learnings
+
+Keep canonical message keys and parameters in reactive state, rather than eagerly
+translated fragments: a notice created in English must still switch to German.
+Locale switching must preserve account identity, unsaved drafts and pending work
+without extra API calls; unknown technical detail remains verbatim. OAuth locale
+assets stay inline under the existing nonce CSP; never relax that policy to load
+translations. See [localization maintenance](../../LOCALIZATION.md).
+
 This folder contains the local Home Assistant OS application (add-on), its Ingress interface and the custom integration that relays Android uploads. Read `README.md` and `DOCS.md` before changing contracts or deployment; check the code if these documents describe an older version. Subsequent user requests take precedence over this file.
 
 ## Organization

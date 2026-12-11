@@ -3,7 +3,7 @@ package com.fensoft.c4;
 import java.text.Normalizer;
 import java.util.*;
 
-/** Deterministic French grammar. Only final recognition results may reach this class. */
+/** Deterministic localized grammar. Only final recognition results may reach this class. */
 final class VoiceCommands {
     static final class Action {
         final String id,label,group;final String[] expressions;
@@ -167,11 +167,14 @@ final class VoiceCommands {
         a("cancel","Annuler","Assistant","annule","laisse tomber","oublie","ferme l'assistant")
     ));
     static List<Action> catalog(){return CATALOG;}
+    static List<Action> catalog(String language){return VoiceLanguages.catalog(language);}
+    static Action action(String id,String language){for(Action a:catalog(language))if(a.id.equals(id))return a;return null;}
+    static Map<String,List<String>> defaults(String language){Map<String,List<String>> m=new LinkedHashMap<>();for(Action a:catalog(language))m.put(a.id,new ArrayList<>(Arrays.asList(a.expressions)));return m;}
     static Action action(String id){for(Action a:CATALOG)if(a.id.equals(id))return a;return null;}
     static Map<String,List<String>> defaults(){Map<String,List<String>> m=new LinkedHashMap<>();for(Action a:CATALOG)m.put(a.id,new ArrayList<>(Arrays.asList(a.expressions)));return m;}
     static String normalize(String s){return Normalizer.normalize(s==null?"":s.toLowerCase(Locale.FRANCE).replace("œ","oe"),Normalizer.Form.NFD).replaceAll("\\p{M}+","").replaceAll("[^\\p{L}\\p{N}]+"," ").trim().replaceAll(" +"," ");}
     private static String polite(String s){
-        for(String p:new String[]{"s il te plait","s il vous plait"}){
+        for(String p:new String[]{"s il te plait","s il vous plait","please","could you","can you","bitte","kannst du","konnten sie","por favor","puedes","podrias","per favore","puoi","potresti"}){
             if(s.startsWith(p+" "))s=s.substring(p.length()+1);
             if(s.endsWith(" "+p))s=s.substring(0,s.length()-p.length()-1);
         }

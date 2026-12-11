@@ -53,7 +53,7 @@ public class CvbsActivity extends Activity {
         status.setTextColor(Color.WHITE);
         status.setTextSize(20);
         status.setGravity(Gravity.CENTER);
-        status.setText("Ouverture de l’entrée vidéo…");
+        status.setText(I18n.t("Ouverture de l’entrée vidéo…"));
         root.addView(status, new FrameLayout.LayoutParams(-1, -1));
         final android.view.GestureDetector gestures = new android.view.GestureDetector(this, new android.view.GestureDetector.SimpleOnGestureListener() {
             @Override public boolean onDown(android.view.MotionEvent event) { return true; }
@@ -80,7 +80,7 @@ public class CvbsActivity extends Activity {
     @Override public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
         super.onRequestPermissionsResult(code, permissions, results);
         if (code == 1 && results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) startPreview();
-        else status.setText("Autorisation caméra nécessaire pour afficher l’entrée vidéo.");
+        else status.setText(I18n.t("Autorisation caméra nécessaire pour afficher l’entrée vidéo."));
     }
     private void startPreview() {
         if (!active || !preview.isAvailable() || camera != null || checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) return;
@@ -100,11 +100,11 @@ public class CvbsActivity extends Activity {
         try {
             CameraManager manager = (CameraManager) getSystemService(CAMERA_SERVICE);
             if (!Arrays.asList(manager.getCameraIdList()).contains("1")) {
-                status.setText("Entrée vidéo indisponible sur cet appareil."); return;
+                status.setText(I18n.t("Entrée vidéo indisponible sur cet appareil.")); return;
             }
             StreamConfigurationMap map = manager.getCameraCharacteristics("1").get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP);
             Size[] sizes = map == null ? null : map.getOutputSizes(SurfaceTexture.class);
-            if (sizes == null || sizes.length == 0) { status.setText("Format vidéo indisponible."); return; }
+            if (sizes == null || sizes.length == 0) { status.setText(I18n.t("Format vidéo indisponible.")); return; }
             int targetWidth = format.equals("PAL") || format.equals("NTSC") ? 720 : (format.contains("1080") ? 1920 : 1280);
             int targetHeight = format.equals("PAL") || format.equals("NTSC") ? 480 : (format.contains("1080") ? 1080 : 720);
             Size size = sizes[0];
@@ -130,18 +130,18 @@ public class CvbsActivity extends Activity {
                                 session = configured;
                                 try {
                                     configured.setRepeatingRequest(capture.build(), null, null);
-                                    if (switchingFailed) status.setText("Vidéo ouverte · sélection AUX non autorisée par le système");
+                                    if (switchingFailed) status.setText(I18n.t("Vidéo ouverte · sélection AUX non autorisée par le système"));
                                     else status.setVisibility(View.GONE);
-                                } catch (CameraAccessException | IllegalStateException e) { status.setText("Impossible de démarrer la vidéo."); }
+                                } catch (CameraAccessException | IllegalStateException e) { status.setText(I18n.t("Impossible de démarrer la vidéo.")); }
                             }
-                            public void onConfigureFailed(CameraCaptureSession failed) { if (request == generation) status.setText("Configuration vidéo impossible."); failed.close(); }
+                            public void onConfigureFailed(CameraCaptureSession failed) { if (request == generation) status.setText(I18n.t("Configuration vidéo impossible.")); failed.close(); }
                         }, null);
-                    } catch (CameraAccessException | IllegalStateException e) { status.setText("Impossible de préparer la vidéo."); closePreview(); }
+                    } catch (CameraAccessException | IllegalStateException e) { status.setText(I18n.t("Impossible de préparer la vidéo.")); closePreview(); }
                 }
-                public void onDisconnected(CameraDevice device) { device.close(); if (request == generation) { camera = null; status.setVisibility(View.VISIBLE); status.setText("Entrée vidéo déconnectée."); } }
-                public void onError(CameraDevice device, int error) { device.close(); if (request == generation) { camera = null; status.setVisibility(View.VISIBLE); status.setText("Entrée vidéo inaccessible (erreur " + error + ")."); } }
+                public void onDisconnected(CameraDevice device) { device.close(); if (request == generation) { camera = null; status.setVisibility(View.VISIBLE); status.setText(I18n.t("Entrée vidéo déconnectée.")); } }
+                public void onError(CameraDevice device, int error) { device.close(); if (request == generation) { camera = null; status.setVisibility(View.VISIBLE); status.setText(I18n.t("Entrée vidéo inaccessible (erreur ") + error + ")."); } }
             }, null);
-        } catch (CameraAccessException | IllegalArgumentException | SecurityException e) { status.setText("Entrée vidéo inaccessible : " + e.getMessage()); }
+        } catch (CameraAccessException | IllegalArgumentException | SecurityException e) { status.setText(I18n.t("Entrée vidéo inaccessible : ") + e.getMessage()); }
     }
     private void applyImageSettings() {
         android.content.SharedPreferences prefs = getSharedPreferences("cvbs_image", MODE_PRIVATE);
@@ -155,16 +155,16 @@ public class CvbsActivity extends Activity {
         android.widget.LinearLayout controls = new android.widget.LinearLayout(this);
         controls.setOrientation(android.widget.LinearLayout.VERTICAL);
         controls.setPadding(30, 8, 30, 0);
-        addImageControl(controls, prefs, "Position horizontale", "x", -50, 50, 0);
-        addImageControl(controls, prefs, "Position verticale", "y", -50, 50, 0);
-        addImageControl(controls, prefs, "Largeur", "width", 50, 200, 100);
-        addImageControl(controls, prefs, "Hauteur", "height", 50, 200, 100);
-        new android.app.AlertDialog.Builder(this).setTitle("Ajuster l’image")
+        addImageControl(controls, prefs, I18n.t("Position horizontale"), "x", -50, 50, 0);
+        addImageControl(controls, prefs, I18n.t("Position verticale"), "y", -50, 50, 0);
+        addImageControl(controls, prefs, I18n.t("Largeur"), "width", 50, 200, 100);
+        addImageControl(controls, prefs, I18n.t("Hauteur"), "height", 50, 200, 100);
+        new android.app.AlertDialog.Builder(this).setTitle(I18n.t("Ajuster l’image"))
             .setView(controls)
-            .setNeutralButton("Réinitialiser", (dialog, which) -> {
+            .setNeutralButton(I18n.t("Réinitialiser"), (dialog, which) -> {
                 prefs.edit().clear().apply(); applyImageSettings();
             })
-            .setPositiveButton("Terminé", null).show();
+            .setPositiveButton(I18n.t("Terminé"), null).show();
     }
     private void addImageControl(android.widget.LinearLayout parent, android.content.SharedPreferences prefs,
                                  String label, String key, int min, int max, int defaultValue) {

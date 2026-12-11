@@ -5,6 +5,13 @@ ESP=Path(__file__).resolve().parents[1]
 DBC=b'VERSION "test"\nBO_ 54 BUTTON: 2 BSI\n SG_ VALUE : 0|8@1+ (1,0) [0|255] "" XXX\n'
 
 class Integration(unittest.TestCase):
+    def test_localization_asset_is_served_by_native_host(self):
+        status, body, headers = self.http('GET', '/i18n.js')
+        self.assertEqual(status, 200)
+        self.assertIn(b'CANI18n', body)
+        self.assertIn(b'backendDiagnostic', body)
+        self.assertIn(b'/i18n.js', self.http('GET', '/')[1])
+
     def test_multiple_plugins_are_independent_and_survive_restart(self):
         s,f,h=self.connect();self.assertEqual(h['esp_plugins_version'],2)
         while json.loads(f.readline())['type']!='ready':pass

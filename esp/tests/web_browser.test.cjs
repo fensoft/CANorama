@@ -49,7 +49,7 @@ const server=http.createServer(async(req,res)=>{
    if(url.pathname==='/api/backend'&&data.mode==='hardware'){res.statusCode=409;return json({message:'CAN matériel indisponible'});}
    return json({ok:true});
   }
-  const files={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/dbc.js':'dbc.js','/app.js':'app.js'};
+  const files={'/':'index.html','/index.html':'index.html','/style.css':'style.css','/i18n.js':'i18n.js','/dbc.js':'dbc.js','/app.js':'app.js'};
   if(!files[url.pathname]){res.statusCode=404;return res.end();}
   res.setHeader('Content-Type',url.pathname.endsWith('.css')?'text/css':url.pathname.endsWith('.js')?'text/javascript':'text/html');res.end(fs.readFileSync(path.join(__dirname,'../web',files[url.pathname])));
  }catch(error){res.statusCode=500;res.end(JSON.stringify({message:error.message}));}
@@ -58,7 +58,55 @@ const server=http.createServer(async(req,res)=>{
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  const browser=await chromium.launch({executablePath:process.env.BROWSER_PATH,headless:true});
  try{
-  const page=await browser.newPage({viewport:{width:1360,height:1000}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
+  // Isolated fixture-only locale checks: language changes must never send controls.
+  presets=[{name:'Mon modèle <script>user</script>',bus:'Confort',id:42,extended:false,dlc:8,data:'AF00000000000000'}];
+  for(const locale of ['en-GB','fr-CA','de-CH','es-MX','it-IT']){
+   const localized=await browser.newPage({locale,viewport:{width:1360,height:1000}}),pageErrors=[];
+   localized.on('pageerror',error=>pageErrors.push(error.message));
+   await localized.goto(`http://127.0.0.1:${server.address().port}/`);
+   await localized.waitForFunction(()=>document.querySelector('#frames').children.length===1&&document.querySelectorAll('.preset-card').length===1);
+   const language=locale.slice(0,2);
+   assert.equal(await localized.locator('html').getAttribute('lang'),language);
+   assert.equal(await localized.title(),await localized.evaluate(()=>CANI18n.t('appTitle')));
+   assert.equal(await localized.locator('#send').textContent(),await localized.evaluate(()=>CANI18n.t('sendOnce')));
+   assert.equal(await localized.locator('#simulation-state').textContent(),await localized.evaluate(()=>CANI18n.t('stopped')));
+   assert.ok((await localized.locator('#status').textContent()).includes(await localized.evaluate(()=>CANI18n.t('simulated'))));
+   assert.equal(await localized.locator('.preset-card h3').textContent(),'Mon modèle <script>user</script>','user data stays literal');
+   await localized.locator('.preset-info > summary').click();
+   await localized.locator('#frames tr').click();
+   await localized.locator('#mode-raw').click();
+   await localized.locator('#raw-id').fill('0x7ff');
+   await localized.locator('#preset-name').fill('Custom unsigned 18446744073709551615');
+   await localized.locator('#raw-data').fill('not hex');
+   const before=commands.length;
+   for(const target of ['en','fr','de','es','it']){
+    await localized.locator('#language').selectOption(target);
+    assert.equal(await localized.locator('html').getAttribute('lang'),target);
+    assert.equal(await localized.locator('#raw-id').inputValue(),'0x7ff');
+    assert.equal(await localized.locator('#raw-data').inputValue(),'not hex');
+    assert.equal(await localized.locator('#preset-name').inputValue(),'Custom unsigned 18446744073709551615');
+    assert.notEqual(await localized.locator('.preset-info').getAttribute('open'),null);
+    assert.notEqual(await localized.locator('#decode').getAttribute('open'),null);
+    assert.equal(await localized.locator('#preview-error').textContent(),await localized.evaluate(()=>CANI18n.t('invalidFrame')));
+    assert.equal(await localized.locator('.preset-reset').getAttribute('aria-label'),await localized.evaluate(()=>CANI18n.t('resetTitle')));
+    assert.ok((await localized.locator('#monitor-info').textContent()).includes(await localized.evaluate(()=>CANI18n.t('log'))));
+    assert.equal(await localized.locator('#bus').inputValue(),'Confort','wire bus selection is unchanged');
+    assert.equal(await localized.locator('#decode-frame').textContent(),await localized.evaluate(()=>CANI18n.t('decodedMeta',{bus:'Confort',id:'2A',type:CANI18n.t('standardLower'),seq:'1',data:'AF 00 00 00 00 00 00 00'})));
+   }
+   assert.equal(commands.length,before,'language switching sends no CAN/control command');
+   await localized.reload();assert.equal(await localized.locator('#language').inputValue(),'it','explicit locale persists');
+   await localized.locator('#language').selectOption('auto');assert.equal(await localized.locator('html').getAttribute('lang'),language);
+   await localized.evaluate(()=>{Object.defineProperty(navigator,'languages',{configurable:true,value:['es-AR']});window.dispatchEvent(new Event('languagechange'));});
+   assert.equal(await localized.locator('html').getAttribute('lang'),'es','automatic language follows browser changes live');
+   await localized.locator('#language').selectOption('de');
+   await localized.evaluate(()=>{Object.defineProperty(navigator,'languages',{configurable:true,value:['it-IT']});window.dispatchEvent(new Event('languagechange'));});
+   assert.equal(await localized.locator('html').getAttribute('lang'),'de','explicit language ignores browser changes');
+   await localized.setViewportSize({width:390,height:844});
+   assert.equal(await localized.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true,'localized mobile layout has no horizontal overflow');
+   await localized.close();assert.deepEqual(pageErrors,[]);
+  }
+  presets=[];
+  const page=await browser.newPage({locale:'fr-FR',viewport:{width:1360,height:1000}});const errors=[];page.on('pageerror',error=>errors.push(error.message));
   await page.emulateMedia({colorScheme:'dark'});
   await page.goto(`http://127.0.0.1:${server.address().port}/`);
   await page.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
@@ -70,11 +118,13 @@ const server=http.createServer(async(req,res)=>{
   await page.reload();await page.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
   assert.equal(await page.locator('html').getAttribute('data-theme'),'dark','explicit theme survives reload despite a light system');
   await page.locator('#theme-toggle').click();assert.equal(await page.locator('html').getAttribute('data-theme'),'light');
-  const blockedTheme=await browser.newPage();blockedTheme.on('pageerror',error=>errors.push(error.message));
+  const blockedTheme=await browser.newPage({locale:'fr-FR'});blockedTheme.on('pageerror',error=>errors.push(error.message));
   await blockedTheme.addInitScript(()=>Object.defineProperty(window,'localStorage',{get(){throw new DOMException('Unavailable','SecurityError');}}));
   await blockedTheme.emulateMedia({colorScheme:'dark'});await blockedTheme.goto(`http://127.0.0.1:${server.address().port}/`);
   await blockedTheme.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));
   assert.equal(await blockedTheme.locator('html').getAttribute('data-theme'),'dark');
+  await blockedTheme.locator('#language').selectOption('de');assert.equal(await blockedTheme.locator('html').getAttribute('lang'),'de','language works with blocked storage');
+  await blockedTheme.locator('#language').selectOption('auto');assert.equal(await blockedTheme.locator('html').getAttribute('lang'),'fr');
   await blockedTheme.locator('#theme-toggle').click();assert.equal(await blockedTheme.locator('html').getAttribute('data-theme'),'light','toggle works when browser storage is blocked');await blockedTheme.close();
   await page.waitForFunction(()=>document.querySelector('#frames').children.length===1);
   assert.equal(await page.locator('main > details.panel').count(),6,'all main panels can collapse');
@@ -125,7 +175,7 @@ const server=http.createServer(async(req,res)=>{
   await page.getByRole('button',{name:'Modifier',exact:true}).first().click();await page.locator('#raw-data').fill('01 02 03 04 05 06 07 08');await page.locator('#preset-name').fill('Modifié');await page.locator('#save').click();await page.waitForFunction(()=>document.querySelector('.preset-card h3').textContent==='Modifié');
   assert.equal(presets[0].signal,'Other','raw editing retains the selected random target');
   replayStateSupported=false;
-  const legacy=await browser.newPage();await legacy.goto(`http://127.0.0.1:${server.address().port}/`);
+  const legacy=await browser.newPage({locale:'fr-FR'});await legacy.goto(`http://127.0.0.1:${server.address().port}/`);
   await legacy.waitForFunction(()=>document.querySelectorAll('.preset-card').length===2&&document.querySelector('#connection').textContent==='Source connectée');
   assert.equal(await legacy.locator('[data-replay-index="0"]').isDisabled(),true,'old source without replay state cannot pretend play/pause works');
   assert.match(await legacy.locator('#storage-error').textContent(),/version|jour|redémarr/i);
@@ -175,7 +225,7 @@ const server=http.createServer(async(req,res)=>{
   await page.getByRole('button',{name:'Supprimer',exact:true}).click();await page.waitForFunction(()=>!document.querySelector('.preset-card'));
   await page.setViewportSize({width:390,height:844});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
   await page.locator('#compose').scrollIntoViewIfNeeded();if(process.env.WEB_SCREENSHOT)await page.screenshot({path:process.env.WEB_SCREENSHOT,fullPage:true});
-  const slow=await browser.newPage();await slow.route('**/api/presets',async route=>{await new Promise(resolve=>setTimeout(resolve,1000));await route.continue();});
+  const slow=await browser.newPage({locale:'fr-FR'});await slow.route('**/api/presets',async route=>{await new Promise(resolve=>setTimeout(resolve,1000));await route.continue();});
   await slow.goto(`http://127.0.0.1:${server.address().port}/`);await slow.locator('#mode-raw').click();await slow.locator('#preset-name').fill('Raw custom name');assert.equal(await slow.locator('#save').isDisabled(),true,'saving before the initial library loads would overwrite existing presets');
   await slow.waitForFunction(()=>document.querySelector('#dbc-state').textContent.includes('2 messages'));assert.equal(await slow.locator('#preset-name').inputValue(),'Raw custom name','background DBC loading must preserve a typed raw model name');await slow.close();
   assert.deepEqual(errors,[]);console.log('PASS browser: DBC exact send/preserve bits, raw validation, CRUD, periodic start/stop, simulation definitions, keys, HTTP error, gzip publish, import/export, responsive layout, no page errors');

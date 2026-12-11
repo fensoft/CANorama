@@ -12,7 +12,7 @@ final class DashboardTile extends View {
     private final ArrayDeque<double[]> history=new ArrayDeque<>();private Bitmap car;private boolean editing,example;
     private DashboardVehicleRenderer vehicle;
     private PortablePanelRenderer portableRenderer;
-    DashboardTile(Context c,DashboardLayout.Item item){super(c);this.item=item;setContentDescription("Configurer "+item.title);setFocusable(true);}
+    DashboardTile(Context c,DashboardLayout.Item item){super(c);this.item=item;setContentDescription(I18n.t("Configurer ")+I18n.widgetTitle(item));setFocusable(true);}
     void editing(boolean on){editing=on;invalidate();}
     void overlay(boolean enabled){overlay=enabled;invalidate();}
     DashboardLayout.GaugeRange gaugeRange(){return values==null?DashboardLayout.gaugeRange(item,overlay,"",Double.NaN,Double.NaN):values.gaugeRange(item,overlay);}
@@ -53,7 +53,7 @@ final class DashboardTile extends View {
     }
     /** Titles get real line height, not a squeezed percentage of a tiny tile. */
     private float title(Canvas c,float w,float h,float pad,int color){
-        String text=item.title.replace('\n',' ').trim();if(text.isEmpty())return pad;
+        String text=I18n.widgetTitle(item).replace('\n',' ').trim();if(text.isEmpty())return pad;
         float width=w-2*pad-2,available=Math.min(h*.50f,dp(56))-pad-2;if(width<=1||available<=1)return pad;
         int maxLines=h<dp(70)?1:2;float size=(h<dp(140)?18:20)*getResources().getDisplayMetrics().scaledDensity;
         String[] lines=null;float height=0,gap=0;Rect bounds=new Rect();
@@ -101,17 +101,17 @@ final class DashboardTile extends View {
         boolean title=!item.title.isEmpty()&&!thumbnail;
         float bodyTop=title?title(c,w,h,pad,t.text):pad;
         RectF body=new RectF(pad,Math.max(pad,bodyTop),w-pad,h-pad);
-        if(!item.enabled){label(c,"Désactivé",body,Math.min(dp(28),body.height()*.5f),t.muted);return;}
+        if(!item.enabled){label(c,I18n.t("Désactivé"),body,Math.min(dp(28),body.height()*.5f),t.muted);return;}
         if(PortablePanels.isPanel(item.type)){
             if(portableRenderer==null)portableRenderer=new PortablePanelRenderer();
             PortablePanels.Panel panel=values==null?PortablePanels.read(item,source->null):values.portable(item);
             if(thumbnail||values!=null&&values.example!=null){DashboardLayout.Item sample=item.copy();for(DashboardLayout.Source s:sample.inputs.values())s.key="preview";panel=PortablePanels.read(sample,source->{for(String key:PortablePanels.keys(sample.type))if(sample.inputs.get(key)==source)return key.toLowerCase(java.util.Locale.ROOT).contains("temp")?"21.5":key.equals("title")?"Titre d’exemple":key.equals("artist")?"Artiste d’exemple":"1";return null;});}
             int save=c.save();c.clipRect(body);c.translate(body.left,body.top);portableRenderer.draw(c,item,panel,body.width(),body.height(),t,accent,getResources().getDisplayMetrics().scaledDensity);c.restoreToCount(save);return;
         }
-        if(item.renderer.equals("vehicle_panel")){if(vehicle==null)vehicle=new DashboardVehicleRenderer(getResources().getDisplayMetrics().scaledDensity);if(values!=null){int save=c.save();c.clipRect(body);c.translate(body.left,body.top);vehicle.draw(c,item,values,body.width(),body.height(),t,accent);c.restoreToCount(save);}else label(c,"Données indisponibles",body,dp(16),t.muted);return;}
+        if(item.renderer.equals("vehicle_panel")){if(vehicle==null)vehicle=new DashboardVehicleRenderer(getResources().getDisplayMetrics().scaledDensity);if(values!=null){int save=c.save();c.clipRect(body);c.translate(body.left,body.top);vehicle.draw(c,item,values,body.width(),body.height(),t,accent);c.restoreToCount(save);}else label(c,I18n.t("Données indisponibles"),body,dp(16),t.muted);return;}
         int precision=values==null?item.decimals:values.precision(item);
         DashboardLayout.GaugeRange scale=gaugeRange();
-        String kind=item.renderer,unit=values==null?DashboardLayout.unit(item,"",""):values.unit(item),display=DashboardLayout.format(value,precision);boolean known=DashboardLayout.finite(value);float fraction=known&&scale.valid?(float)Math.max(0,Math.min(1,(value-scale.min)/(scale.max-scale.min))):0;
+        String kind=item.renderer,unit=values==null?DashboardLayout.unit(item,"",""):values.unit(item),display=I18n.number(value,precision);boolean known=DashboardLayout.finite(value);float fraction=known&&scale.valid?(float)Math.max(0,Math.min(1,(value-scale.min)/(scale.max-scale.min))):0;
         // A decoded enum is a first-class instrument value, not a missing number.
         String decoded=!known&&values!=null&&!item.source.recipe.isEmpty()?values.readText(item.source):null;
         if(decoded!=null&&!kind.equals("led")&&!kind.equals("condition")){
@@ -121,15 +121,15 @@ final class DashboardTile extends View {
             float slot=pill.height()/lines.length;for(int n=0;n<lines.length;n++)label(c,lines[n],new RectF(pill.left+dp(6),pill.top+n*slot,pill.right-dp(6),pill.top+(n+1)*slot),Math.min(dp(28),slot*.7f),t.text);return;
         }
         if(kind.equals("radar")){int save=c.save();c.clipRect(body);c.translate(body.left,body.top);radar(c,t,body.width(),body.height(),accent);c.restoreToCount(save);return;}
-        if(kind.equals("clock")||kind.equals("date")){display=new java.text.SimpleDateFormat(kind.equals("clock")?"HH:mm:ss":"EEE d MMM yyyy",Locale.FRANCE).format(new Date());label(c,display,body,body.height()*1.35f,valueColor);return;}
+        if(kind.equals("clock")||kind.equals("date")){display=new java.text.SimpleDateFormat(kind.equals("clock")?"HH:mm:ss":"EEE d MMM yyyy",I18n.locale()).format(new Date());label(c,display,body,body.height()*1.35f,valueColor);return;}
         if(kind.equals("shortcut")){label(c,item.type.equals("camera")?"▣":item.type.equals("settings")?"⚙":"↗",body,Math.min(body.width(),body.height())*.7f,accent);return;}
-        if(kind.equals("connection")){label(c,known?(value==1?"Connecté":"Déconnecté"):"Indisponible",body,body.height()*1.25f,known&&value==1?accent:t.muted);return;}
-        if(kind.equals("duration")){double started=values==null?0:new DashboardLayout.Source("tripStarted").read(values.state,values.signals,values.fingerprint);long elapsed=started>0?Math.max(0,(values.now-(long)started)/1000):0;display=started>0?String.format(Locale.FRANCE,"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60):"—";}
+        if(kind.equals("connection")){label(c,known?(value==1?I18n.t("Connecté"):I18n.t("Déconnecté")):I18n.t("Indisponible"),body,body.height()*1.25f,known&&value==1?accent:t.muted);return;}
+        if(kind.equals("duration")){double started=values==null?0:new DashboardLayout.Source("tripStarted").read(values.state,values.signals,values.fingerprint);long elapsed=started>0?Math.max(0,(values.now-(long)started)/1000):0;display=started>0?String.format(I18n.locale(),"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60):"—";}
         if(kind.equals("led")){
-            RectF lamp=part(body,0,0,1,.52f);float radius=Math.min(lamp.width(),lamp.height())*.40f;p.setColor(known?(value!=0?accent:t.raised):t.raised);c.drawCircle(lamp.centerX(),lamp.centerY(),radius,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,Math.min(dp(2),radius*.1f)));p.setColor(known&&value!=0?accent:t.muted);c.drawCircle(lamp.centerX(),lamp.centerY(),radius,p);p.setStyle(Paint.Style.FILL);label(c,known?(value!=0?item.onText:item.offText):"—",part(body,0,.59f,1,1),dp(20),t.text);return;
+            RectF lamp=part(body,0,0,1,.52f);float radius=Math.min(lamp.width(),lamp.height())*.40f;p.setColor(known?(value!=0?accent:t.raised):t.raised);c.drawCircle(lamp.centerX(),lamp.centerY(),radius,p);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,Math.min(dp(2),radius*.1f)));p.setColor(known&&value!=0?accent:t.muted);c.drawCircle(lamp.centerX(),lamp.centerY(),radius,p);p.setStyle(Paint.Style.FILL);label(c,known?(value!=0?I18n.widgetStateText(item,true):I18n.widgetStateText(item,false)):"—",part(body,0,.59f,1,1),dp(20),t.text);return;
         }
-        if(kind.equals("condition")){label(c,known?(value>item.threshold?item.onText:item.offText):"—",body,body.height()*.65f,body.width()>0&&known&&value>item.threshold?accent:t.text);return;}
-        if(scale.dbc&&!scale.valid&&Arrays.asList("dial","arc","segments","bar","vertical","history").contains(kind)){quantity(c,display,unit,part(body,0,0,1,.7f),Math.min(body.height()*.5f,body.width()*.3f),valueColor,t.muted);label(c,"Plage DBC indisponible",part(body,0,.78f,1,1),dp(14),t.muted);return;}
+        if(kind.equals("condition")){label(c,known?(value>item.threshold?I18n.widgetStateText(item,true):I18n.widgetStateText(item,false)):"—",body,body.height()*.65f,body.width()>0&&known&&value>item.threshold?accent:t.text);return;}
+        if(scale.dbc&&!scale.valid&&Arrays.asList("dial","arc","segments","bar","vertical","history").contains(kind)){quantity(c,display,unit,part(body,0,0,1,.7f),Math.min(body.height()*.5f,body.width()*.3f),valueColor,t.muted);label(c,I18n.t("Plage DBC indisponible"),part(body,0,.78f,1,1),dp(14),t.muted);return;}
         if(kind.equals("dial")||kind.equals("arc")){
             boolean compact=body.height()<dp(100),wide=compact||body.width()>body.height()*2.2f;RectF gauge=wide?part(body,0,0,compact?.30f:.42f,1):part(body,0,0,1,.58f),numbers=wide?part(body,compact?.34f:.47f,0,1,1):part(body,0,.64f,1,1);
             float radius=Math.min(gauge.width(),gauge.height())*.43f,cx=gauge.centerX(),cy=gauge.centerY();RectF arc=new RectF(cx-radius,cy-radius,cx+radius,cy+radius);p.setStyle(Paint.Style.STROKE);p.setStrokeCap(Paint.Cap.ROUND);p.setStrokeWidth(Math.max(1,Math.min(dp(6),radius*.10f)));p.setColor(t.raised);c.drawArc(arc,140,260,false,p);p.setColor(accent);if(known)c.drawArc(arc,140,260*fraction,false,p);p.setStrokeCap(Paint.Cap.BUTT);
@@ -138,9 +138,9 @@ final class DashboardTile extends View {
         if(kind.equals("history")){
             boolean caption=body.height()>dp(90);RectF numbers=part(body,0,0,1,caption?.40f:.56f),chart=part(body,0,caption?.47f:.66f,1,caption?.83f:1);
             quantity(c,display,unit,numbers,numbers.height()*1.35f,valueColor,t.muted);p.setColor(ThemeUi.alpha(t.muted,40));p.setStrokeWidth(1);for(int n=0;n<3;n++)c.drawLine(chart.left,chart.top+n*chart.height()/2,chart.right,chart.top+n*chart.height()/2,p);
-            double min=scale.min,max=scale.max;if(!scale.dbc)for(double[] point:history){min=Math.min(min,point[1]);max=Math.max(max,point[1]);}if(scale.valid){Path path=new Path();boolean first=true;for(double[] point:history){float x=chart.left+chart.width()*(float)((point[0]-(values.now-300000))/300000),y=chart.bottom-chart.height()*(float)((point[1]-min)/(max-min));if(first){path.moveTo(x,y);first=false;}else path.lineTo(x,y);}int save=c.save();c.clipRect(chart);p.setColor(accent);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,dp(2)));c.drawPath(path,p);c.restoreToCount(save);}p.setStyle(Paint.Style.FILL);if(caption)label(c,scale.dbc&&!scale.valid?"Plage DBC indisponible":"5 min",part(body,0,.89f,1,1),dp(14),t.muted);return;
+            double min=scale.min,max=scale.max;if(!scale.dbc)for(double[] point:history){min=Math.min(min,point[1]);max=Math.max(max,point[1]);}if(scale.valid){Path path=new Path();boolean first=true;for(double[] point:history){float x=chart.left+chart.width()*(float)((point[0]-(values.now-300000))/300000),y=chart.bottom-chart.height()*(float)((point[1]-min)/(max-min));if(first){path.moveTo(x,y);first=false;}else path.lineTo(x,y);}int save=c.save();c.clipRect(chart);p.setColor(accent);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(Math.max(1,dp(2)));c.drawPath(path,p);c.restoreToCount(save);}p.setStyle(Paint.Style.FILL);if(caption)label(c,scale.dbc&&!scale.valid?I18n.t("Plage DBC indisponible"):I18n.t("5 min"),part(body,0,.89f,1,1),dp(14),t.muted);return;
         }
-        String footer=kind.equals("minmax")?"↓ "+DashboardLayout.format(low,precision)+"  ↑ "+DashboardLayout.format(high,precision):"";
+        String footer=kind.equals("minmax")?"↓ "+I18n.number(low,precision)+"  ↑ "+I18n.number(high,precision):"";
         if(item.type.equals("brightness")&&values!=null&&Boolean.FALSE.equals(values.state.get("brightnessApplied")))footer="Autorisation luminosité requise";
         else if(!known&&item.source.key.isEmpty()&&!kind.equals("duration"))footer="Choisir un signal";
         RectF data=footer.isEmpty()?body:part(body,0,0,1,.72f);if(!footer.isEmpty())label(c,footer,part(body,0,.80f,1,1),dp(16),t.muted);

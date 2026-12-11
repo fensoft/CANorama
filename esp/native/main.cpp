@@ -10,12 +10,32 @@
 #include <iostream>
 #include <memory>
 #include <sstream>
+#include <utility>
 #include <windows.h>
 #include <winsock2.h>
 #include <ws2tcpip.h>
 using namespace canbridge;
 static volatile std::sig_atomic_t running = 1;
 static void stop(int) { running = 0; }
+// Console diagnostics use an English fallback. HTTP/TCP error text is left
+// unchanged and is localized only by clients at the presentation boundary.
+static std::string consoleMessage(const std::string &message) {
+  static const std::pair<const char *, const char *> messages[] = {
+      {"Socket nonblocking impossible", "Cannot set nonblocking socket"},
+      {"Socket indisponible", "Socket unavailable"},
+      {"Adresse IPv4 d'écoute invalide", "Invalid listening IPv4 address"},
+      {"Port occupé ou inaccessible", "Port busy or inaccessible"},
+      {"Winsock indisponible", "Winsock unavailable"},
+      {"Argument manquant", "Missing argument"},
+      {"Port invalide", "Invalid port"},
+      {"Capacité invalide", "Invalid capacity"},
+      {"Option inconnue", "Unknown option"},
+      {"select échoué", "select failed"}};
+  for (const auto &entry : messages)
+    if (message == entry.first)
+      return entry.second;
+  return message;
+}
 static uint64_t micros() {
   return uint64_t(std::chrono::duration_cast<std::chrono::microseconds>(
                       std::chrono::steady_clock::now().time_since_epoch())
@@ -165,7 +185,7 @@ static void handleHttp(Client &c, Bridge &bridge, const std::string &webRoot) {
     auto path = url.substr(0, url.find('?'));
     if (method == "GET" &&
         (path == "/" || path == "/index.html" || path == "/style.css" ||
-         path == "/app.js" || path == "/dbc.js")) {
+         path == "/app.js" || path == "/dbc.js" || path == "/i18n.js")) {
       auto name = path == "/" ? "index.html" : path.substr(1);
       response.type = name.find(".html") != std::string::npos
                           ? "text/html; charset=utf-8"
@@ -361,7 +381,7 @@ int main(int argc, char **argv) {
     WSACleanup();
     return 0;
   } catch (const std::exception &e) {
-    std::cerr << "CAN bridge: " << e.what() << "\n";
+    std::cerr << "CAN bridge: " << consoleMessage(e.what()) << "\n";
     return 1;
   }
 }

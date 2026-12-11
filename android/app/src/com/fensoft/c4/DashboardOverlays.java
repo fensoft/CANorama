@@ -88,7 +88,7 @@ final class DashboardOverlays {
     }
     private void add(Slot slot){
         DashboardLayout.Item i=slot.item;WindowManager.LayoutParams lp=layout(i);Point screen=new Point();windows.getDefaultDisplay().getSize(screen);
-        DashboardTile view=new DashboardTile(context,i);view.overlay(true);view.setContentDescription("Overlay "+i.title+", toucher pour masquer, maintenir et glisser pour déplacer");
+        DashboardTile view=new DashboardTile(context,i);view.overlay(true);view.setContentDescription(I18n.t("Overlay ")+i.title+I18n.t(", toucher pour masquer, maintenir et glisser pour déplacer"));
         view.setOnClickListener(v->{slot.dismissed=true;remove(slot);});
         view.setOnTouchListener(new View.OnTouchListener(){float downX,downY;int x,y;boolean dragging;
             public boolean onTouch(View v,android.view.MotionEvent e){

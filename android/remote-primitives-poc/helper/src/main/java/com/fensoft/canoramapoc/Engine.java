@@ -16,6 +16,8 @@ final class Engine {
     volatile String status="Choisir Démo, Émettre ou Recevoir sur le téléphone";
     volatile long lastPacket=0, bytes=0, packets=0;
     private volatile long generation=0;
+    private volatile long languageRevision=0;
+    void refreshLanguage(){languageRevision++;changed();}
     private volatile boolean paused=false;
     private volatile boolean extra=false, resetRequested=false;
     private volatile String lastEvent="Choisir un bouton";
@@ -65,22 +67,22 @@ final class Engine {
             if(gen!=generation) return;
             if(receiverMode&&new JSONObject(line).optLong("viewportId",0)!=requested.id)return;
             Scene next=scene.apply(line);
-            if(receiverMode&&"scene".equals(new JSONObject(line).optString("op"))&&(next.width!=requested.width||next.height!=requested.height))throw new JSONException("Dimensions de réponse incorrectes");
+            if(receiverMode&&"scene".equals(new JSONObject(line).optString("op"))&&(next.width!=requested.width||next.height!=requested.height))throw new JSONException(SecondaryI18n.t("Dimensions de réponse incorrectes"));
             scene=next; lastPacket=SystemClock.elapsedRealtime(); bytes+=line.getBytes(StandardCharsets.UTF_8).length+1; packets++;
         }
         changed();
     }
-    String summary() { return status+" | UI "+scene.width+"x"+scene.height+(receiverMode&&scene.viewportId!=requested.id?" (nouvelle UI en attente)":"")+" | "+packets+" paquets / "+bytes+" octets"; }
+    String summary() { return SecondaryI18n.status(status)+" | UI "+scene.width+"x"+scene.height+(receiverMode&&scene.viewportId!=requested.id?SecondaryI18n.t(" (nouvelle UI en attente)"):"")+" | "+packets+SecondaryI18n.t(" paquets / ")+bytes+SecondaryI18n.t(" octets"); }
     synchronized void demo() {
         stop(); final long gen=generation;
         status="DEMO LOCALE (sans réseau)";
         new Thread(()->{
             try {
-                UiViewport active=null;long seq=0;int tick=0;
+                UiViewport active=null;long revision=-1;long seq=0;int tick=0;
                 while(gen==generation) {
                     UiViewport target=requested;
                     if(resetRequested){tick=0;resetRequested=false;}
-                    if(active==null||active.id!=target.id){active=target;seq=0;receive(Demo.scene(active,tick,paused,extra,lastEvent),gen);}
+                    if(active==null||active.id!=target.id||revision!=languageRevision){revision=languageRevision;active=target;seq=0;receive(Demo.scene(active,tick,paused,extra,lastEvent),gen);}
                     else receive(Demo.patch(++seq,tick,paused,extra,lastEvent,active),gen);
                     if(!paused)tick++;Thread.sleep(100);
                 }
@@ -98,7 +100,7 @@ final class Engine {
                     synchronized(this) { if(gen!=generation)return; status="TCP "+host+":"+PORT; scene=new Scene(); }
                     send(socket,requested.request());
                     Reader reader=new InputStreamReader(socket.getInputStream(),StandardCharsets.UTF_8);
-                    while(gen==generation) { String line=readLine(reader); if(line==null)throw new EOFException("Émetteur déconnecté"); receive(line,gen); }
+                    while(gen==generation) { String line=readLine(reader); if(line==null)throw new EOFException(SecondaryI18n.t("Émetteur déconnecté")); receive(line,gen); }
                 } catch(Exception e) { fail(gen,e); }
                 finally { close(socket); synchronized(this) { if(client==socket)client=null; } }
                 try { Thread.sleep(1500); } catch(InterruptedException e) { return; }
@@ -128,11 +130,11 @@ final class Engine {
                 String line;
                 while(gen==generation&&(line=readLine(r))!=null) {
                     JSONObject event=new JSONObject(line);
-                    if(event.optInt("v")!=1)throw new JSONException("Version d'événement inconnue");
+                    if(event.optInt("v")!=1)throw new JSONException(SecondaryI18n.t("Version d'événement inconnue"));
                     if("viewport".equals(event.optString("op"))) {
                         UiViewport next=UiViewport.parse(event),old=target.get();
                         if(next.id>old.id)target.set(next);
-                        else if(next.id==old.id&&(next.width!=old.width||next.height!=old.height))throw new JSONException("ID de viewport réutilisé");
+                        else if(next.id==old.id&&(next.width!=old.width||next.height!=old.height))throw new JSONException(SecondaryI18n.t("ID de viewport réutilisé"));
                     }
                     if("action".equals(event.optString("op"))&&event.optLong("viewportId",0)==target.get().id) { synchronized(this) { if(gen==generation)applyAction(event.optString("id"),event.optString("source")); } }
                 }
@@ -140,11 +142,11 @@ final class Engine {
         },"poc-events").start();
         try {
             Writer writer=new OutputStreamWriter(peer.getOutputStream(),StandardCharsets.UTF_8);
-            UiViewport active=null;long seq=0; int tick=0;
+            UiViewport active=null;long revision=-1;long seq=0; int tick=0;
             while(gen==generation&&!peer.isClosed()) {
                 if(resetRequested){tick=0;resetRequested=false;}
                 UiViewport next=target.get();String packet;
-                if(active==null||active.id!=next.id){active=next;seq=0;packet=Demo.scene(active,tick,paused,extra,lastEvent);Log.i("CANoramaPOC","UI fournie #"+active.id+" "+active.width+"x"+active.height);}
+                if(active==null||active.id!=next.id||revision!=languageRevision){revision=languageRevision;active=next;seq=0;packet=Demo.scene(active,tick,paused,extra,lastEvent);Log.i("CANoramaPOC","UI fournie #"+active.id+" "+active.width+"x"+active.height);}
                 else packet=Demo.patch(++seq,tick,paused,extra,lastEvent,active);
                 write(writer,packet); receive(packet,gen);
                 if(!paused)tick++; Thread.sleep(100);
@@ -186,9 +188,9 @@ final class Engine {
         while((c=r.read())!=-1) {
             if(c=='\n')return b.toString();
             if(c!='\r')b.append((char)c);
-            if(b.length()>16384)throw new IOException("Paquet >16 K caractères");
+            if(b.length()>16384)throw new IOException(SecondaryI18n.t("Paquet >16 K caractères"));
         }
-        if(b.length()!=0)throw new EOFException("Paquet incomplet");
+        if(b.length()!=0)throw new EOFException(SecondaryI18n.t("Paquet incomplet"));
         return null;
     }
 }

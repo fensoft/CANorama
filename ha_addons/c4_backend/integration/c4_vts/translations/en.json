@@ -1,0 +1,15 @@
+{
+  "title": "CANorama",
+  "config": {
+    "step": {
+      "user": {
+        "title": "CANorama",
+        "description": "Connect the local CANorama add-on. Android upload URL: /api/c4_vts/trips. Use the same C4 bearer token as the backend."
+      }
+    },
+    "abort": {
+      "already_configured": "CANorama is already configured.",
+      "invalid_discovery": "This discovery does not match the CANorama add-on."
+    }
+  }
+}

@@ -22,20 +22,20 @@ final class DashboardCloudUi {
     private final Activity a;private final DashboardBackupUi.Host host;private final Factory factory;private final Preview preview;
     DashboardCloudUi(Activity a,DashboardBackupUi.Host host,Factory factory,Preview preview){this.a=a;this.host=host;this.factory=factory;this.preview=preview;}
     void save(DashboardBackup.Document snapshot,Runnable local){
-        EditText name=new EditText(a);name.setSingleLine(true);name.setContentDescription("Nom de la sauvegarde cloud");name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});name.setText("Tableau de bord · "+new SimpleDateFormat("dd/MM/yyyy HH:mm",Locale.FRANCE).format(new Date()));name.setSelectAllOnFocus(true);
-        AlertDialog dialog=new AlertDialog.Builder(a).setTitle("Sauvegarder dans le cloud").setMessage("Sur le serveur Home Assistant configuré dans Synchronisation. Le fichier contient uniquement votre sélection, sans jeton d’accès.").setView(name).setNegativeButton("Annuler",null).setPositiveButton("Sauvegarder",null).create();
-        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError("Donnez un nom à la sauvegarde");return;}try{DashboardCloudClient client=factory.open(a);dialog.dismiss();upload(client,UUID.randomUUID().toString(),label,snapshot,local);}catch(Exception error){failure(error,null,local);}}));DashboardEditor.show(a,dialog,680);
+        EditText name=new EditText(a);name.setSingleLine(true);name.setContentDescription(I18n.t("Nom de la sauvegarde cloud"));name.setFilters(new InputFilter[]{new InputFilter.LengthFilter(80)});name.setText(I18n.t("Tableau de bord · ")+new SimpleDateFormat("dd/MM/yyyy HH:mm",I18n.locale()).format(new Date()));name.setSelectAllOnFocus(true);
+        AlertDialog dialog=new AlertDialog.Builder(a).setTitle(I18n.t("Sauvegarder dans le cloud")).setMessage(I18n.t("Sur le serveur Home Assistant configuré dans Synchronisation. Le fichier contient uniquement votre sélection, sans jeton d’accès.")).setView(name).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Sauvegarder"),null).create();
+        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError(I18n.t("Donnez un nom à la sauvegarde"));return;}try{DashboardCloudClient client=factory.open(a);dialog.dismiss();upload(client,UUID.randomUUID().toString(),label,snapshot,local);}catch(Exception error){failure(error,null,local);}}));DashboardEditor.show(a,dialog,680);
     }
     private void upload(DashboardCloudClient client,String id,String name,DashboardBackup.Document snapshot,Runnable local){
-        request("Sauvegarde dans le cloud…",()->client.upload(id,name,snapshot),ack->{Toast.makeText(a,"Sauvegarde cloud confirmée",Toast.LENGTH_LONG).show();if(local!=null)local.run();},error->failure(error,()->upload(client,id,name,snapshot,local),local));
+        request(I18n.t("Sauvegarde dans le cloud…"),()->client.upload(id,name,snapshot),ack->{Toast.makeText(a,I18n.t("Sauvegarde cloud confirmée"),Toast.LENGTH_LONG).show();if(local!=null)local.run();},error->failure(error,()->upload(client,id,name,snapshot,local),local));
     }
     void restore(){
         if(!host.editing())return;
         final DashboardCloudClient client;try{client=factory.open(a);}catch(Exception error){failure(error,null,null);return;}
-        request("Chargement des sauvegardes cloud…",client::list,items->{
-            if(items.length()==0){new AlertDialog.Builder(a).setTitle("Sauvegardes cloud").setMessage("Aucune sauvegarde disponible pour cet appareil.").setPositiveButton("Fermer",null).show();return;}
+        request(I18n.t("Chargement des sauvegardes cloud…"),client::list,items->{
+            if(items.length()==0){new AlertDialog.Builder(a).setTitle(I18n.t("Sauvegardes cloud")).setMessage(I18n.t("Aucune sauvegarde disponible pour cet appareil.")).setPositiveButton(I18n.t("Fermer"),null).show();return;}
             String[] labels=new String[items.length()];for(int n=0;n<labels.length;n++){JSONObject item=items.getJSONObject(n);labels[n]=item.getString("name")+"\n"+item.getString("created_at").replace('T',' ').replace("+00:00"," UTC").replace("Z"," UTC")+" · "+Math.max(1,(item.getLong("size")+1023)/1024)+" Ko";}
-            new AlertDialog.Builder(a).setTitle("Choisir une sauvegarde cloud").setItems(labels,(d,index)->{try{String id=items.getJSONObject(index).getString("id");request("Téléchargement de la sauvegarde…",()->client.download(id),preview::show,error->failure(error,null,null));}catch(Exception error){failure(error,null,null);}}).setNegativeButton("Annuler",null).show();
+            new AlertDialog.Builder(a).setTitle(I18n.t("Choisir une sauvegarde cloud")).setItems(labels,(d,index)->{try{String id=items.getJSONObject(index).getString("id");request(I18n.t("Téléchargement de la sauvegarde…"),()->client.download(id),preview::show,error->failure(error,null,null));}catch(Exception error){failure(error,null,null);}}).setNegativeButton(I18n.t("Annuler"),null).show();
         },error->failure(error,this::restore,null));
     }
     private <T> void request(String message,Work<T> work,Success<T> success,Failure failure){
@@ -55,9 +55,9 @@ final class DashboardCloudUi {
     }
     private void failure(Exception error,Runnable retry,Runnable local){
         if(a.isDestroyed()||a.isFinishing())return;
-        AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle("Cloud non confirmé").setMessage(error.getMessage()==null?"Opération cloud non confirmée. Aucune restauration effectuée.":error.getMessage()).setNegativeButton("Fermer",null);
-        if(retry!=null)dialog.setPositiveButton("Réessayer",(d,w)->retry.run());
-        if(local!=null)dialog.setNeutralButton("Enregistrer localement",(d,w)->local.run());
+        AlertDialog.Builder dialog=new AlertDialog.Builder(a).setTitle(I18n.t("Cloud non confirmé")).setMessage(error.getMessage()==null?I18n.t("Opération cloud non confirmée. Aucune restauration effectuée."):error.getMessage()).setNegativeButton(I18n.t("Fermer"),null);
+        if(retry!=null)dialog.setPositiveButton(I18n.t("Réessayer"),(d,w)->retry.run());
+        if(local!=null)dialog.setNeutralButton(I18n.t("Enregistrer localement"),(d,w)->local.run());
         dialog.show();
     }
 }

@@ -16,10 +16,10 @@ final class DecoderSourceEditor {
             collect(recipe, inputs, 0);
             LinearLayout form = DashboardEditor.form(a);
             DashboardEditor.label(a, form,
-                "Ces signaux sont utilisés ensemble pour décoder ce champ. Les changements ne sont conservés qu’en "
-                + "enregistrant le widget.");
+                I18n.t("Ces signaux sont utilisés ensemble pour décoder ce champ. Les changements ne sont conservés qu’en ")
+                + I18n.t("enregistrant le widget."));
             if (inputs.isEmpty())
-                DashboardEditor.label(a, form, "Ce décodage n’utilise que le signal principal.");
+                DashboardEditor.label(a, form, I18n.t("Ce décodage n’utilise que le signal principal."));
             for (JSONObject input : inputs) {
                 Button button = DashboardEditor.action(a, form, input.optString("signal"), () -> {});
                 button.setOnClickListener(v -> {
@@ -32,7 +32,7 @@ final class DecoderSourceEditor {
                             || !picked.bus.equals(source.bus)) {
                             Toast
                                 .makeText(a,
-                                    "Choisissez un signal de la même DBC et du même bus que le champ principal.",
+                                    I18n.t("Choisissez un signal de la même DBC et du même bus que le champ principal."),
                                     Toast.LENGTH_LONG)
                                 .show();
                             return;
@@ -47,11 +47,11 @@ final class DecoderSourceEditor {
                 });
             }
             AlertDialog dialog = new AlertDialog.Builder(a)
-                                     .setTitle("Signaux associés au décodage")
+                                     .setTitle(I18n.t("Signaux associés au décodage"))
                                      .setView(DashboardEditor.scroll(a, form))
-                                     .setNegativeButton("Annuler", null)
-                                     .setNeutralButton("Retirer le décodage", (d, w) -> saved.save(""))
-                                     .setPositiveButton("Enregistrer", null)
+                                     .setNegativeButton(I18n.t("Annuler"), null)
+                                     .setNeutralButton(I18n.t("Retirer le décodage"), (d, w) -> saved.save(""))
+                                     .setPositiveButton(I18n.t("Enregistrer"), null)
                                      .create();
             dialog.setOnShowListener(d -> dialog.getButton(-1).setOnClickListener(v -> {
                 try {
@@ -65,7 +65,7 @@ final class DecoderSourceEditor {
             dialog.show();
             UiNavigation.track(dialog);
         } catch (JSONException e) {
-            Toast.makeText(a, "Décodage indisponible", Toast.LENGTH_LONG).show();
+            Toast.makeText(a, I18n.t("Décodage indisponible"), Toast.LENGTH_LONG).show();
         }
     }
     private static void collect(Object value, List<JSONObject> inputs, int depth) throws JSONException {

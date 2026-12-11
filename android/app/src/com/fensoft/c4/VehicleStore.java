@@ -26,7 +26,7 @@ public final class VehicleStore extends SQLiteOpenHelper {
     public void endTrip(long id,long now) { ContentValues v=new ContentValues();v.put("ended",now);getWritableDatabase().update("trips",v,"id=? AND ended IS NULL",new String[]{Long.toString(id)}); }
     public ArrayList<String> tripLines() {
         ArrayList<String> out=new ArrayList<>();try(Cursor c=getReadableDatabase().rawQuery("SELECT started,ended,distance,litres,complete_data,sync_state FROM trips WHERE ended IS NOT NULL ORDER BY started DESC",null)){
-            while(c.moveToNext()){String date=new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.FRANCE).format(new java.util.Date(c.getLong(0)));long sec=Math.max(0,(c.getLong(1)-c.getLong(0))/1000);double km=c.getDouble(2);String average=c.getInt(4)==1 && km>0?String.format(java.util.Locale.FRANCE,"%.1f L/100 km",c.getDouble(3)/km):"consommation indisponible";out.add(("sent".equals(c.getString(5))?"✓ Envoyé":"◷ En attente")+" · "+date+" · "+String.format(java.util.Locale.FRANCE,"%02d:%02d:%02d · %.2f km · ",sec/3600,(sec/60)%60,sec%60,km)+average);}
+            while(c.moveToNext()){String date=new java.text.SimpleDateFormat("dd/MM/yyyy HH:mm",java.util.Locale.FRANCE).format(new java.util.Date(c.getLong(0)));long sec=Math.max(0,(c.getLong(1)-c.getLong(0))/1000);double km=c.getDouble(2);String average=c.getInt(4)==1 && km>0?String.format(java.util.Locale.FRANCE,I18n.t("%.1f L/100 km"),c.getDouble(3)/km):"consommation indisponible";out.add(("sent".equals(c.getString(5))?"✓ Envoyé":"◷ En attente")+" · "+date+" · "+String.format(java.util.Locale.FRANCE,I18n.t("%02d:%02d:%02d · %.2f km · "),sec/3600,(sec/60)%60,sec%60,km)+average);}
         }return out;
     }
     public ArrayList<org.json.JSONObject> tripHistory() {

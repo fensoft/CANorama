@@ -63,9 +63,11 @@ public final class VehicleDbc {
     }
     public String summary() {
         Active current=active;
-        String status=current==null?"Chargement de la DBC…":current.label+" · "+current.catalogue.frames+" trames / "+current.catalogue.signals+" signaux";
-        if(busy)status+="\nChargement…";
-        if(!error.isEmpty())status+="\n"+error;
+        String label=current==null?"":current.label;
+        if(current!=null&&(current.file.getName().equals("embedded-v1.dbc")||current.file.getName().startsWith("bridge-")))label=I18n.t(label);
+        String status=current==null?I18n.t("Chargement de la DBC…"):label+" · "+current.catalogue.frames+I18n.t(" trames / ")+current.catalogue.signals+I18n.t(" signaux");
+        if(busy)status+=I18n.t("\nChargement…");
+        if(!error.isEmpty())status+="\n"+I18n.message(error);
         return status;
     }
     public String decorate(String line) {Active current=active;return current==null?line:current.catalogue.decorate(line);}
@@ -74,17 +76,17 @@ public final class VehicleDbc {
     public String formatLog(String line) {Active current=active;return current==null?DbcCatalogue.formatRaw(line):current.catalogue.formatLog(line);}
     public void settings(Activity activity,LinearLayout parent,Runnable refresh) {
         SettingsUi.status(activity,parent,summary());
-        addButton(activity,parent,"Choisir mon véhicule",()->choose(activity,refresh),!busy);
-        addButton(activity,parent,"Utiliser la DBC confort embarquée",()->select(activity,"","","DBC confort embarquée",refresh,true),!busy);
-        addButton(activity,parent,"Détails de la référence",()->{
-            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.label).setMessage(current.details+"\n\nRéférence de décodage à valider sur le véhicule.").setPositiveButton("Fermer",null).show();
+        addButton(activity,parent,I18n.t("Choisir mon véhicule"),()->choose(activity,refresh),!busy);
+        addButton(activity,parent,I18n.t("Utiliser la DBC confort embarquée"),()->select(activity,"","","DBC confort embarquée",refresh,true),!busy);
+        addButton(activity,parent,I18n.t("Détails de la référence"),()->{
+            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.file.getName().equals("embedded-v1.dbc")||current.file.getName().startsWith("bridge-")?I18n.t(current.label):current.label).setMessage(I18n.message(current.details)+I18n.t("\n\nRéférence de décodage à valider sur le véhicule.")).setPositiveButton(I18n.t("Fermer"),null).show();
         },active!=null);
     }
     public void exportSettings(Activity activity,LinearLayout parent){
-        addButton(activity,parent,"Exporter la DBC sélectionnée",()->{
+        addButton(activity,parent,I18n.t("Exporter la DBC sélectionnée"),()->{
             if(active==null)return;
             if(!preferences.edit().putString("export_file",active.file.getName()).commit()){
-                Toast.makeText(activity,"Export indisponible : sélection non enregistrée",Toast.LENGTH_LONG).show();return;
+                Toast.makeText(activity,I18n.t("Export indisponible : sélection non enregistrée"),Toast.LENGTH_LONG).show();return;
             }
             activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE,"vehicule-confort.dbc"),702);
         },active!=null&&!busy);
@@ -102,11 +104,11 @@ public final class VehicleDbc {
                 post(activity,()->{
                     refresh.run();
                     LinearLayout layout=new LinearLayout(activity);layout.setOrientation(LinearLayout.VERTICAL);
-                    EditText search=new EditText(activity);search.setSingleLine(true);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI|android.view.inputmethod.EditorInfo.IME_ACTION_DONE);search.setHint("Rechercher un véhicule (C4, 207…)");layout.addView(search);
+                    EditText search=new EditText(activity);search.setSingleLine(true);search.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI|android.view.inputmethod.EditorInfo.IME_ACTION_DONE);search.setHint(I18n.t("Rechercher un véhicule (C4, 207…)"));layout.addView(search);
                     ListView list=new ListView(activity);layout.addView(list,new LinearLayout.LayoutParams(-1,Math.max(240,(int)(activity.getResources().getDisplayMetrics().heightPixels*0.55))));
                     ArrayAdapter<PsaDbcConverter.Vehicle> adapter=new ArrayAdapter<>(activity,android.R.layout.simple_list_item_1,choices);list.setAdapter(adapter);
                     search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){adapter.getFilter().filter(s);}public void afterTextChanged(android.text.Editable s){}});
-                    AlertDialog dialog=new AlertDialog.Builder(activity).setTitle("Choisir mon véhicule").setView(layout).setNegativeButton("Annuler",null).create();
+                    AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(I18n.t("Choisir mon véhicule")).setView(layout).setNegativeButton(I18n.t("Annuler"),null).create();
                     list.setOnItemClickListener((parent,view,position,id)->{PsaDbcConverter.Vehicle vehicle=adapter.getItem(position);dialog.dismiss();if(vehicle!=null)select(activity,vehicle.car,vehicle.version,vehicle.label,refresh,true);});
                     dialog.show();
                 });
@@ -145,7 +147,7 @@ public final class VehicleDbc {
                 active=loaded;selectionRevision++;busy=false;
                 changed();
                 if(!car.isEmpty())DbcUploadSync.request(context);
-                post(activity,()->{if(notify)Toast.makeText(activity,"DBC sélectionnée · "+loaded.catalogue.frames+" trames",Toast.LENGTH_SHORT).show();});
+                post(activity,()->{if(notify)Toast.makeText(activity,I18n.t("DBC sélectionnée · ")+loaded.catalogue.frames+I18n.t(" trames"),Toast.LENGTH_SHORT).show();});
             } catch(Exception e) {failed(activity,refresh,e);}
         });
         if(notify)refresh.run();
@@ -162,8 +164,8 @@ public final class VehicleDbc {
                     if(output==null)throw new IOException("Destination indisponible");copy(input,output);
                 }
                 preferences.edit().remove("export_file").apply();
-                post(activity,()->Toast.makeText(activity,"DBC exportée",Toast.LENGTH_SHORT).show());
-            }catch(Exception e){post(activity,()->Toast.makeText(activity,"Export impossible : "+e.getMessage(),Toast.LENGTH_LONG).show());}
+                post(activity,()->Toast.makeText(activity,I18n.t("DBC exportée"),Toast.LENGTH_SHORT).show());
+            }catch(Exception e){post(activity,()->Toast.makeText(activity,I18n.t("Export impossible : ")+e.getMessage(),Toast.LENGTH_LONG).show());}
         });
     }
     private File archive() throws IOException,NoSuchAlgorithmException {

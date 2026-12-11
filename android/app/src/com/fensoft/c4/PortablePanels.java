@@ -87,7 +87,7 @@ final class PortablePanels {
             case "state":
                 return "État";
             case "contact":
-                return "Contact";
+                return "Contact téléphonique";
             case "number":
                 return "Numéro";
             case "instruction":
@@ -237,8 +237,19 @@ final class PortablePanels {
             return source != null && source.label != null && !source.label.trim().isEmpty() ? source.label
                                                                                             : label(item.type, key);
         }
+        boolean hasCustomName(String key) {
+            DashboardLayout.Source source = item.inputs.get(key);
+            return source != null && source.label != null && !source.label.trim().isEmpty();
+        }
+        boolean isTextual(String key) { return textual(item.type, key); }
         boolean isState(String key) {
             return binary(item.type, key);
+        }
+        boolean usesDefaultStateText(String key) {
+            if (!isState(key) || !known(key)) return false;
+            boolean seatbelt = item.type.equals("portableSeatbelts");
+            return value(key) == 1 ? item.onText.equals(seatbelt ? "Ouverte" : "Actif")
+                                   : item.offText.equals(seatbelt ? "Bouclée" : "Inactif");
         }
         boolean known(String key) {
             return values.get(key) != null;

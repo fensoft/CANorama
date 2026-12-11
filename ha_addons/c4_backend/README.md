@@ -1,5 +1,23 @@
 # CANorama for HAOS
 
+## Interface languages
+
+The Ingress workshop and OAuth approval page support English, French, German,
+Spanish and Italian. The language selector is available before and after login.
+Automatic mode follows the browser language (including regional variants), with
+English fallback. An explicit choice is saved locally when browser storage is
+available; changing language never reloads the account, drafts or active work.
+
+Home Assistant configuration descriptions and integration dialogs use native HA
+translations. MQTT discovery metadata uses invariant English because retained
+entities are shared across viewers; browser language never changes their names,
+identifiers, topics or units. DBC definitions and user-entered content are not
+translated.
+
+UI catalogs are in `app/static/locales/`. After editing them or the shared runtime,
+run `python app/build_i18n.py` to regenerate the self-contained offline bundle.
+No translation service, external script or network dependency is used.
+
 **New in 0.11.8:** access multiple paired devices through the same MCP connection,
 with explicit selection and editing of existing connections. Data remains separate;
 the AI identifies the device being consulted and the recipient of each draft. The

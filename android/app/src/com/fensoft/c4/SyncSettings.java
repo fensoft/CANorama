@@ -36,16 +36,16 @@ final class SyncSettings {
         this.activity=activity;prefs=activity.getSharedPreferences("sync",Activity.MODE_PRIVATE);
         LinearLayout fields=new LinearLayout(activity);fields.setOrientation(LinearLayout.VERTICAL);
         int pad=(int)(20*activity.getResources().getDisplayMetrics().density);fields.setPadding(pad,0,pad,0);
-        TextView explanation=new TextView(activity);explanation.setText("Connexion à l’intégration C4 VTS de Home Assistant (HA). Renseignez l’adresse HTTPS de Home Assistant, puis générez un token. Acceptez la demande dans l’application HA. Aucun envoi ne sera autorisé avec ce nouveau token avant acceptation.");fields.addView(explanation);
+        TextView explanation=new TextView(activity);explanation.setText(I18n.t("Connexion à l’intégration C4 VTS de Home Assistant (HA). Renseignez l’adresse HTTPS de Home Assistant, puis générez un token. Acceptez la demande dans l’application HA. Aucun envoi ne sera autorisé avec ce nouveau token avant acceptation."));fields.addView(explanation);
         String address=prefs.getString("url","");try{address=SyncAddress.serverAddress(address);}catch(IllegalArgumentException ignored){}
-        url=entry(fields,"Adresse HTTPS du serveur",address);
-        name=entry(fields,"Nom de l’appareil",prefs.getString("device_name",deviceName(activity)));
-        generate=new Button(activity);generate.setText("Générer un token et demander l’accès");fields.addView(generate);generate.setOnClickListener(v->start());
-        state=new TextView(activity);state.setText("Les demandes expirent après 10 minutes ; HA conserve seulement les 10 dernières en RAM. Après acceptation, le compte reste enregistré.");fields.addView(state);
-        TextView manual=new TextView(activity);manual.setText("Ou utiliser un token existant (configuration manuelle) :");fields.addView(manual);
-        token=entry(fields,"Jeton d’accès",prefs.getString("token",""));token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        dialog=new AlertDialog.Builder(activity).setTitle("Intégration Home Assistant").setView(fields).setNegativeButton("Fermer",null)
-            .setPositiveButton("Enregistrer",null).create();
+        url=entry(fields,I18n.t("Adresse HTTPS du serveur"),address);
+        name=entry(fields,I18n.t("Nom de l’appareil"),prefs.getString("device_name",deviceName(activity)));
+        generate=new Button(activity);generate.setText(I18n.t("Générer un token et demander l’accès"));fields.addView(generate);generate.setOnClickListener(v->start());
+        state=new TextView(activity);state.setText(I18n.t("Les demandes expirent après 10 minutes ; HA conserve seulement les 10 dernières en RAM. Après acceptation, le compte reste enregistré."));fields.addView(state);
+        TextView manual=new TextView(activity);manual.setText(I18n.t("Ou utiliser un token existant (configuration manuelle) :"));fields.addView(manual);
+        token=entry(fields,I18n.t("Jeton d’accès"),prefs.getString("token",""));token.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        dialog=new AlertDialog.Builder(activity).setTitle(I18n.t("Intégration Home Assistant")).setView(fields).setNegativeButton(I18n.t("Fermer"),null)
+            .setPositiveButton(I18n.t("Enregistrer"),null).create();
         dialog.setOnShowListener(d->{dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->saveManual());
             SyncPairing.Pending retained=SyncPairing.pending();if(retained!=null)resume(retained);
         });
@@ -57,7 +57,7 @@ final class SyncSettings {
         return Build.MANUFACTURER+" "+Build.MODEL;
     }
     private void saveManual(){
-        if(!candidate.isEmpty()){Toast.makeText(activity,"Attendez l’acceptation ou fermez cette fenêtre pour annuler la demande locale.",Toast.LENGTH_LONG).show();return;}
+        if(!candidate.isEmpty()){Toast.makeText(activity,I18n.t("Attendez l’acceptation ou fermez cette fenêtre pour annuler la demande locale."),Toast.LENGTH_LONG).show();return;}
         try{String address=SyncAddress.serverAddress(url.getText().toString());prefs.edit().putString("url",address).putString("token",token.getText().toString().trim()).putString("device_name",name.getText().toString().trim()).apply();DbcUploadSync.request(activity);dialog.dismiss();}
         catch(IllegalArgumentException error){url.setError("Une adresse HTTPS valide est requise");}
     }
@@ -70,7 +70,7 @@ final class SyncSettings {
             device=UUID.randomUUID().toString();
             // Stable installation identity is not a request/token. Keep it even
             // when the process loses its volatile inbox, avoiding duplicate accounts.
-            if(!prefs.edit().putString("device",device).commit()){state.setText("Impossible d’enregistrer l’identifiant de cet appareil.");return;}
+            if(!prefs.edit().putString("device",device).commit()){state.setText(I18n.t("Impossible d’enregistrer l’identifiant de cet appareil."));return;}
         }
         JSONObject info=new JSONObject();
         try{String version=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;
@@ -84,7 +84,7 @@ final class SyncSettings {
         url.setText(server);name.setText(retained.info.optString("device_name"));
         url.setEnabled(false);name.setEnabled(false);token.setEnabled(false);generate.setEnabled(false);
         dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-        state.setText("Demande en cours. Acceptez-la dans HA. Vous pouvez fermer cette fenêtre et la rouvrir pour reprendre l’attente.");
+        state.setText(I18n.t("Demande en cours. Acceptez-la dans HA. Vous pouvez fermer cette fenêtre et la rouvrir pour reprendre l’attente."));
         exchange(generation,retained.info,!retained.submitted);
     }
     private void exchange(int operation,JSONObject info,boolean submit){

@@ -18,16 +18,17 @@ public final class CockpitVoiceActivity extends Activity {
             return;
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
-        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, "Intention cockpit (aucune commande automatique)");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, I18n.locale(this).toLanguageTag());
+        intent.putExtra(RecognizerIntent.EXTRA_PROMPT, VoiceUi.t(this,"Intention cockpit (aucune commande automatique)"));
         try {
             awaiting = true;
             CockpitAndroidEvents.get(this).voice("listening", "");
             startActivityForResult(intent, RECOGNIZE);
         } catch (ActivityNotFoundException unavailable) {
-            CockpitAndroidEvents.get(this).voice("unavailable", "Reconnaissance vocale indisponible");
+            CockpitAndroidEvents.get(this).voice("unavailable", VoiceUi.t(this,"Reconnaissance vocale indisponible"));
             finish();
         } catch (SecurityException denied) {
-            CockpitAndroidEvents.get(this).voice("unavailable", "Reconnaissance vocale non autorisée");
+            CockpitAndroidEvents.get(this).voice("unavailable", VoiceUi.t(this,"Reconnaissance vocale non autorisée"));
             finish();
         }
     }

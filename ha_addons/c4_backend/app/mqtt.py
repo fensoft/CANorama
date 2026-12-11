@@ -9,17 +9,19 @@ import paho.mqtt.client as mqtt
 LOG = logging.getLogger(__name__)
 AVAILABILITY = "c4_vts/backend/availability"
 SENSORS = {
-    "distance_km": ("Distance du dernier trajet", "km", "distance"),
-    "fuel_litres": ("Carburant du dernier trajet", "L", "volume"),
-    "duration_seconds": ("Durée du dernier trajet", "s", "duration"),
-    "average_speed_kmh": ("Vitesse moyenne du dernier trajet", "km/h", "speed"),
-    "consumption_l_per_100km": ("Consommation du dernier trajet", "L/100 km", None),
-    "last_trip_end": ("Fin du dernier trajet", None, "timestamp"),
-    "source": ("Source du dernier trajet", None, None),
+    "distance_km": ("Last trip distance", "km", "distance"),
+    "fuel_litres": ("Last trip fuel", "L", "volume"),
+    "duration_seconds": ("Last trip duration", "s", "duration"),
+    "average_speed_kmh": ("Last trip average speed", "km/h", "speed"),
+    "consumption_l_per_100km": ("Last trip consumption", "L/100 km", None),
+    "last_trip_end": ("Last trip end", None, "timestamp"),
+    "source": ("Last trip source", None, None),
 }
 
 
 def discovery_messages(device):
+    # MQTT discovery has no per-viewer locale. Keep metadata invariant; browser
+    # language must never rename retained entities or change identifiers/topics.
     for key, (name, unit, device_class) in SENSORS.items():
         config = {"name": name, "unique_id": f"c4_vts_{device}_{key}",
                   "state_topic": f"c4_vts/{device}/last_trip",
@@ -27,7 +29,7 @@ def discovery_messages(device):
                   "availability_topic": AVAILABILITY,
                   "device": {"identifiers": [f"c4_vts_{device}"],
                              "name": f"C4 VTS — {device}", "manufacturer": "fensoft",
-                             "model": "Trajets Android (source déclarée)"}}
+                             "model": "Android trips (declared source)"}}
         if unit:
             config["unit_of_measurement"] = unit
         if device_class:

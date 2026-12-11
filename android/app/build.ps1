@@ -48,7 +48,7 @@ $d8Inputs=@('--min-api','23','--lib',$platform,'--output',"$build/dex") + @($cla
 if($LASTEXITCODE -ne 0){throw 'd8 failed'}
 # Keep the retired web simulator and design reference in source, out of the APK.
 # Preserve aapt's default exclusions as well as licenses/provenance used by the app.
-$assetExclusions='!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!app.js:!index.html:!style.css:!car-reference.png'
+$assetExclusions='!.svn:!.git:!.ds_store:!*.scc:.*:<dir>_*:!CVS:!thumbs.db:!picasa.ini:!*~:!app.js:!index.html:!style.css:!legacy-i18n*:!car-reference.png'
 & "$buildTools\aapt.exe" package -f --ignore-assets $assetExclusions -M "$project\AndroidManifest.xml" -S "$project\res" -A "$project\assets" -I $platform -F "$build\unsigned.apk"
 if($LASTEXITCODE -ne 0){throw 'aapt failed'}
 Push-Location "$build\dex"

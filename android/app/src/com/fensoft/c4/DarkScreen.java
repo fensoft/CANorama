@@ -23,7 +23,7 @@ final class DarkScreen {
         return c.getSharedPreferences("rt3_cockpit", 0);
     }
     private static String time() {
-        return new java.text.SimpleDateFormat("HH:mm", Locale.FRANCE).format(new Date()) + "\nToucher pour revenir";
+        return new java.text.SimpleDateFormat("HH:mm", I18n.locale()).format(new Date()) + I18n.t("\nToucher pour revenir");
     }
     void toggle() {
         prefs(context).edit().putBoolean("dark", !ThemeUi.dark(context)).apply();

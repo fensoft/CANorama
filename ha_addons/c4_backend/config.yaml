@@ -1,7 +1,7 @@
 name: CANorama
 version: "0.11.8"
 slug: c4_vts_backend
-description: Trajets Android, captures CAN et capteurs MQTT locaux
+description: Android trips, CAN captures and local MQTT sensors
 arch:
   - aarch64
   - amd64
@@ -15,7 +15,7 @@ panel_title: CANorama
 ports:
   8099/tcp: null
 ports_description:
-  8099/tcp: API HTTP interne — utiliser un reverse proxy HTTPS
+  8099/tcp: Internal HTTP API — use an HTTPS reverse proxy
 hassio_api: true
 hassio_role: default
 services:

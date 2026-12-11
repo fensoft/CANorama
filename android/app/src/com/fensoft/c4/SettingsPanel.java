@@ -51,7 +51,7 @@ final class SettingsPanel extends LinearLayout {
 
     SettingsPanel(Activity a,State s,Renderer r){
         super(a);activity=a;state=s;renderer=r;state.normalize();setOrientation(VERTICAL);setTag("settings-panel");
-        TextView heading=SettingsUi.label(a,"Réglages",27,ThemeUi.current(a).text);heading.setTypeface(null,Typeface.BOLD);heading.setPadding(dp(20),dp(10),dp(20),dp(10));addView(heading,new LayoutParams(-1,-2));
+        TextView heading=SettingsUi.label(a,I18n.t("Réglages"),27,ThemeUi.current(a).text);heading.setTypeface(null,Typeface.BOLD);heading.setPadding(dp(20),dp(10),dp(20),dp(10));addView(heading,new LayoutParams(-1,-2));
         LinearLayout columns=new LinearLayout(a);columns.setPadding(dp(12),0,dp(12),dp(8));addView(columns,new LayoutParams(-1,0,1));
         ScrollView navigation=new ScrollView(a);navigation.setFillViewport(false);navigation.setVerticalScrollBarEnabled(false);navigation.setBackground(SettingsUi.surface(a,ThemeUi.current(a).surface,12));
         float widthDp=a.getResources().getDisplayMetrics().widthPixels/a.getResources().getDisplayMetrics().density;
@@ -59,10 +59,10 @@ final class SettingsPanel extends LinearLayout {
         LinearLayout rail=new LinearLayout(a);rail.setOrientation(VERTICAL);rail.setPadding(dp(6),dp(6),dp(6),dp(6));navigation.addView(rail,new ScrollView.LayoutParams(-1,-2));
         for(String[] category:CATEGORIES){
             final String id=category[0];LinearLayout tab=new LinearLayout(a);tab.setGravity(Gravity.CENTER_VERTICAL);tab.setPadding(dp(10),0,dp(7),0);
-            tab.setContentDescription("Catégorie : "+category[1]);tab.setFocusable(true);tab.setOnClickListener(v->select(id));
+            tab.setContentDescription(I18n.t("Catégorie : ")+I18n.t(category[1]));tab.setFocusable(true);tab.setOnClickListener(v->select(id));
             int icon=a.getResources().getIdentifier(category[2],"drawable",a.getPackageName());
             if(icon!=0){ImageView image=new ImageView(a);image.setImageResource(icon);image.setColorFilter(ThemeUi.current(a).accent);image.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);LayoutParams ip=new LayoutParams(dp(20),dp(20));ip.setMargins(0,0,dp(10),0);tab.addView(image,ip);}
-            TextView label=SettingsUi.label(a,category[1],15,ThemeUi.current(a).text);label.setMaxLines(2);label.setGravity(Gravity.CENTER_VERTICAL);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(label,new LayoutParams(0,-1,1));
+            TextView label=SettingsUi.label(a,I18n.t(category[1]),15,ThemeUi.current(a).text);label.setMaxLines(2);label.setGravity(Gravity.CENTER_VERTICAL);label.setImportantForAccessibility(IMPORTANT_FOR_ACCESSIBILITY_NO);tab.addView(label,new LayoutParams(0,-1,1));
             LayoutParams tp=new LayoutParams(-1,dp(48));tp.setMargins(0,dp(2),0,dp(2));rail.addView(tab,tp);tabs.put(id,tab);
         }
         scroll=new ScrollView(a);scroll.setTag("settings-content-scroll");scroll.setFillViewport(true);scroll.setClipToPadding(false);scroll.setPadding(dp(14),0,0,0);scroll.setDescendantFocusability(FOCUS_BEFORE_DESCENDANTS);scroll.setFocusable(true);

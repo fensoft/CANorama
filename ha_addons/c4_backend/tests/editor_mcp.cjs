@@ -25,8 +25,8 @@ async function run(){
   const vueContext=vm.createContext({console,document:{createElement:()=>({})}});
   vm.runInContext(fs.readFileSync(path.join(__dirname,'../app/static/vendor/vue.global.prod.js'),'utf8'),vueContext);
   assert.equal(typeof vueContext.Vue.compile(definition.template,{decodeEntities:value=>value}),'function');
-  assert.ok(definition.template.includes('<h2>1. Activer l’accès</h2>'));
-  assert.ok(definition.template.includes('<h2>2. Connecter Codex</h2>'));
+  assert.ok(definition.template.includes('<h2>{{ tr("1. Activer l’accès" ) }}</h2>'));
+  assert.ok(definition.template.includes('<h2>{{ tr("2. Connecter Codex" ) }}</h2>'));
   assert.ok(advancedContent.includes('v-show="section===\'advanced\'"'),'advanced content hidden by default');
   assert.ok(definition.template.includes('role="tablist"'));assert.equal(definition.template.split('v-model="form.public_url"').length,2);
   assert.ok(definition.template.includes(':value="endpoint" readonly'),'client connection URL remains visible');
@@ -69,7 +69,7 @@ async function run(){
   m.form.public_url='https://draft.test';await m.reload(true);assert.equal(m.form.public_url,'https://draft.test');
   await m.saveSettings();assert.equal(JSON.parse(calls.find(c=>c[1]?.method==='PUT')[1].body).public_url,'https://draft.test');
   m.tokenLabel='Test';await m.createToken();assert.equal(m.newToken,'once-only-secret');
-  assert.ok(m.windowsTokenSetup.includes("Read-Host 'Collez la clé CANorama'"));
+  assert.ok(m.windowsTokenSetup.includes("Read-Host 'Paste the CANorama key'"));
   assert.ok(m.windowsTokenSetup.includes("[Environment]::SetEnvironmentVariable('CANORAMA_MCP_TOKEN',$env:CANORAMA_MCP_TOKEN,'User')"));
   assert.ok(!m.windowsTokenSetup.includes(m.newToken));assert.ok(!m.tokenConfig.includes(m.newToken));assert.ok(m.tokenConfig.includes('bearer_token_env_var = "CANORAMA_MCP_TOKEN"'));
   assert.ok(definition.template.includes('pas une clé API OpenAI'));assert.ok(definition.template.includes('Redémarrez complètement Codex et toutes les fenêtres VS Code'));

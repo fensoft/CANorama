@@ -1,7 +1,15 @@
 {
   "title": "CANorama",
   "config": {
-    "step": {"user": {"title": "CANorama", "description": "Relier l’app CANorama locale. URL Android : /api/c4_vts/trips. Utiliser le même jeton C4 que le backend."}},
-    "abort": {"already_configured": "CANorama est déjà configuré.", "invalid_discovery": "Cette découverte ne correspond pas à l’app CANorama."}
+    "step": {
+      "user": {
+        "title": "CANorama",
+        "description": "Connectez l’application locale CANorama. URL d’envoi Android : /api/c4_vts/trips. Utilisez le même jeton C4 que le backend."
+      }
+    },
+    "abort": {
+      "already_configured": "CANorama est déjà configuré.",
+      "invalid_discovery": "Cette découverte ne correspond pas à l’application CANorama."
+    }
   }
 }

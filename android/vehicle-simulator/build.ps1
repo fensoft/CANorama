@@ -1,3 +1,4 @@
+param([switch]$BuildOnly)
 $ErrorActionPreference='Stop'
 $project=$PSScriptRoot
 $workspace=Split-Path (Split-Path $project -Parent) -Parent
@@ -7,7 +8,7 @@ $buildTools=Join-Path $workspace 'tools\android-build-tools\android-15'
 $env:JAVA_HOME=$jdk
 $env:Path=(Join-Path $jdk 'bin')+';'+$env:Path
 $build=Join-Path $project 'build'; New-Item -ItemType Directory -Force "$build\classes", "$build\dex" | Out-Null
-& "$jdk\bin\javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath ($platform+";"+(Join-Path $buildTools "core-lambda-stubs.jar")) -d "$build\classes" "$project\src\com\fensoft\vehiclesim\MainActivity.java" "$project\src\com\qf\vehicle\entity\RadarState.java"
+& "$jdk\bin\javac.exe" -encoding UTF-8 -source 8 -target 8 -bootclasspath ($platform+";"+(Join-Path $buildTools "core-lambda-stubs.jar")) -d "$build\classes" "$project\src\com\fensoft\vehiclesim\MainActivity.java" "$project\src\com\fensoft\vehiclesim\SecondaryStrings.java" "$project\src\com\fensoft\vehiclesim\SecondaryI18n.java" "$project\src\com\qf\vehicle\entity\RadarState.java"
 if($LASTEXITCODE -ne 0){throw 'javac failed'}
 $classFiles = @(Get-ChildItem "$build\classes" -Filter *.class -Recurse | ForEach-Object { $_.FullName })
 & "$buildTools\d8.bat" --min-api 23 --lib $platform --output "$build\dex" $classFiles

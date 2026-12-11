@@ -1,5 +1,6 @@
 (function (global) {
   'use strict';
+  const tr = value => globalThis.C4I18n ? globalThis.C4I18n.t(value) : value;
   class C4Accounts {
     constructor({token, update}) { this.token = token; this.update = update; this.epoch = 0; this.controllers = new Set(); }
     invalidate() { this.epoch++; for (const c of this.controllers) c.abort(); this.controllers.clear(); }
@@ -14,7 +15,7 @@
         if (response.status === 401) return null;
         const data = await response.json();
         if (epoch !== this.epoch || token !== this.token()) throw new DOMException('Session remplacée', 'AbortError');
-        if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : 'Erreur d’appairage (' + response.status + ')');
+        if (!response.ok) throw Error(typeof data.detail === 'string' ? data.detail : tr('Erreur d’appairage (') + response.status + ')');
         return data;
       } finally { this.controllers.delete(controller); }
     }
@@ -24,13 +25,13 @@
     }
     async select(account_id) {
       const result = await this.request('/login', {account_id});
-      if (!result?.token) throw Error('Ouvrez l’application depuis Home Assistant pour sélectionner un compte.');
+      if (!result?.token) throw Error(tr('Ouvrez l’application depuis Home Assistant pour sélectionner un compte.'));
       return result.token;
     }
     async decide(id, decision) {
-      if (!['accept','reject'].includes(decision)) throw Error('Décision invalide');
+      if (!['accept','reject'].includes(decision)) throw Error(tr('Décision invalide'));
       const result = await this.request('/requests/' + encodeURIComponent(id) + '/' + decision, {});
-      if (!result) throw Error('Accès administrateur requis pour valider cette demande.');
+      if (!result) throw Error(tr('Accès administrateur requis pour valider cette demande.'));
       return result;
     }
   }

@@ -30,26 +30,30 @@ public class MainActivity extends Activity {
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
 
+        SecondaryI18n.init(this); render();
+        clients = Executors.newFixedThreadPool(4);
+        new Thread(() -> { try { server = new ServerSocket(PORT); while (!server.isClosed()) { Socket socket=server.accept(); clients.execute(() -> handle(socket)); } } catch(IOException ignored) {} }).start();
+    }
+    private void render() {
         TextView screen = new TextView(this);
         screen.setPadding(30,30,30,30); screen.setTextSize(20); screen.setGravity(Gravity.CENTER);
         WifiManager wifi = (WifiManager)getApplicationContext().getSystemService(Context.WIFI_SERVICE);
         String ip = Formatter.formatIpAddress(wifi.getConnectionInfo().getIpAddress());
-        screen.setText("Vehicle Simulator\n\nOpen on the same Wi-Fi:\nhttp://" + ip + ":" + PORT + "/" + "\n\nRadar broadcasts are sent to QF Vehicle.\nKeep this screen open.");
+        screen.setText(SecondaryI18n.t("Vehicle Simulator")+SecondaryI18n.t("\n\nOpen on the same Wi-Fi:\nhttp://")+ip+":"+PORT+"/"+SecondaryI18n.t("\n\nRadar broadcasts are sent to QF Vehicle.\nKeep this screen open."));
         screen.setGravity(Gravity.START);
         screen.setTextSize(16);
         eventLog = new TextView(this);
         eventLog.setPadding(30, 12, 30, 30);
         eventLog.setTextSize(15);
-        eventLog.setText("Received events: none yet");
+        eventLog.setText(SecondaryI18n.t("Received events: none yet"));
         ScrollView scroll = new ScrollView(this);
         LinearLayout layout = new LinearLayout(this);
         layout.setOrientation(LinearLayout.VERTICAL);
-        layout.addView(screen);
+        android.widget.Button language=new android.widget.Button(this);language.setText(SecondaryI18n.t("Language"));language.setOnClickListener(v->SecondaryI18n.choose(this,this::render));layout.addView(language);layout.addView(screen);
         layout.addView(eventLog);
         scroll.addView(layout);
         setContentView(scroll);
-        clients = Executors.newFixedThreadPool(4);
-        new Thread(() -> { try { server = new ServerSocket(PORT); while (!server.isClosed()) { Socket socket=server.accept(); clients.execute(() -> handle(socket)); } } catch(IOException ignored) {} }).start();
+        if(!events.isEmpty())refreshLog();
     }
     private void handle(Socket socket) {
         try (Socket s=socket) {
@@ -86,14 +90,14 @@ public class MainActivity extends Activity {
                 synchronized(events){ events.add(saved); if(events.size()>200) events.remove(0); }
                 uiHandler.post(() -> refreshLog());
                 reply(s,200,"application/json",saved.toString());
-            } else if(parts[0].equals("GET") && path.equals("/")) {
-                ByteArrayOutputStream b=new ByteArrayOutputStream(); try(InputStream asset=getAssets().open("index.html")){ byte[] buf=new byte[4096]; int n; while((n=asset.read(buf))!=-1)b.write(buf,0,n); }
-                reply(s,200,"text/html; charset=utf-8",b.toString("UTF-8"));
+            } else if(parts[0].equals("GET") && (path.equals("/")||path.equals("/legacy-i18n.js"))) {
+                ByteArrayOutputStream b=new ByteArrayOutputStream(); try(InputStream asset=getAssets().open(path.equals("/")?"index.html":"legacy-i18n.js")){ byte[] buf=new byte[4096]; int n; while((n=asset.read(buf))!=-1)b.write(buf,0,n); }
+                reply(s,200,path.equals("/")?"text/html; charset=utf-8":"text/javascript; charset=utf-8",b.toString("UTF-8"));
             } else reply(s,404,"text/plain","Not found");
         } catch(Exception ignored) {}
     }
     private void refreshLog() {
-        StringBuilder text = new StringBuilder("Received simulated events:\n");
+        StringBuilder text = new StringBuilder(SecondaryI18n.t("Received simulated events:\n"));
         synchronized (events) {
             for (int i = events.size() - 1; i >= 0; i--) {
                 JSONObject e = events.get(i);

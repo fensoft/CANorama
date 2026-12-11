@@ -50,7 +50,7 @@ final class CanBridge implements Closeable {
   final CanWire.Session token;final Link link;final CanWire.Cursor cursor;boolean hello,captureSupported,captureStarted,pluginSupported,pluginStarted,pluginCollections,pluginLogs;
   Connection(CanWire.Session token,Link link,CanWire.Cursor cursor){this.token=token;this.link=link;this.cursor=cursor;}
  }
- String summary(){return status+(dbcStatus.isEmpty()?"":"\n"+dbcStatus)+(captureStatus.isEmpty()?"":"\n"+captureStatus)+(lastError.isEmpty()?"":"\n"+lastError);}
+ String summary(){return I18n.message(status+(dbcStatus.isEmpty()?"":"\n"+dbcStatus)+(captureStatus.isEmpty()?"":"\n"+captureStatus)+(lastError.isEmpty()?"":"\n"+lastError));}
  private void state(boolean up,String text){connected=up;status=text;if(!up)dbcStatus="";listener.state(up,text);}
  private void dbcState(CanWire.Session session,String text)throws IOException{synchronized(lifecycle){sessions.require(session);dbcStatus=text;}}
  void restart(){
@@ -169,7 +169,7 @@ final class CanBridge implements Closeable {
   }};
  }
  private byte[] activeRaw()throws Exception {return reference.bytes();}
- String pluginSummary(){return pluginStatus;}
+ String pluginSummary(){return I18n.message(pluginStatus);}
  interface PluginTask {String run(EspPluginTransfer.Peer peer)throws Exception;}
  interface PluginResult {void done(String value,String error);}
  private EspPluginTransfer.Peer pluginTarget(final CanWire.Session token)throws IOException {
@@ -311,12 +311,12 @@ final class CanBridge implements Closeable {
   public void close(){closed=true;connection.releaseInterface(data);connection.close();}}
  void settings(Activity activity,LinearLayout parent,Runnable refresh){
   SettingsUi.status(activity,parent,summary());
-  button(activity,parent,"Configurer USB / TCP",()->configure(activity,refresh));
-  button(activity,parent,prefs.getBoolean("enabled",false)?"Déconnecter":"Connecter",()->{prefs.edit().putBoolean("enabled",!prefs.getBoolean("enabled",false)).commit();permissionRequested="";restart();refresh.run();});
-  SettingsUi.status(activity,parent,"Synchronisation DBC automatique à la connexion").setTag(null);
-  button(activity,parent,"Tester les sorties KEY",()->{if(keyTestOverlay==null)keyTestOverlay=new KeyTestOverlay(context,this);keyTestOverlay.show(activity);});
-  SettingsUi.status(activity,parent,"Archives autonomes récupérées : "+CanCaptureArchive.completed(captureDirectory()).length);
-  button(activity,parent,"Exporter les archives autonomes gzip (ZIP)",()->activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703));
+  button(activity,parent,I18n.t("Configurer USB / TCP"),()->configure(activity,refresh));
+  button(activity,parent,prefs.getBoolean("enabled",false)?I18n.t("Déconnecter"):I18n.t("Connecter"),()->{prefs.edit().putBoolean("enabled",!prefs.getBoolean("enabled",false)).commit();permissionRequested="";restart();refresh.run();});
+  SettingsUi.status(activity,parent,I18n.t("Synchronisation DBC automatique à la connexion")).setTag(null);
+  button(activity,parent,I18n.t("Tester les sorties KEY"),()->{if(keyTestOverlay==null)keyTestOverlay=new KeyTestOverlay(context,this);keyTestOverlay.show(activity);});
+  SettingsUi.status(activity,parent,I18n.t("Archives autonomes récupérées : ")+CanCaptureArchive.completed(captureDirectory()).length);
+  button(activity,parent,I18n.t("Exporter les archives autonomes gzip (ZIP)"),()->activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703));
  }
  private void stopCurrent(){
   Thread oldThread;CanWire.Session old;
@@ -324,6 +324,6 @@ final class CanBridge implements Closeable {
   if(oldThread!=null)oldThread.interrupt();disconnect(old);
  }
  private static void button(Activity a,LinearLayout p,String label,Runnable task){SettingsUi.action(a,p,label,task);}
- private void configure(Activity a,Runnable refresh){LinearLayout fields=new LinearLayout(a);fields.setOrientation(1);Spinner mode=new Spinner(a);mode.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,new String[]{"TCP IP:port","USB ESP32-C5 natif"}));mode.setSelection(prefs.getString("mode","tcp").equals("usb")?1:0);fields.addView(mode);EditText host=new EditText(a);host.setSingleLine();host.setHint("Adresse IP Windows");host.setText(prefs.getString("host","192.168.1.10"));fields.addView(host);EditText port=new EditText(a);port.setInputType(2);port.setText(Integer.toString(prefs.getInt("port",29500)));fields.addView(port);ArrayList<String> devices=new ArrayList<>();for(UsbDevice d:((UsbManager)context.getSystemService(Context.USB_SERVICE)).getDeviceList().values())if(compatible(d))devices.add(d.getDeviceName());Spinner usb=new Spinner(a);usb.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,devices));int pos=devices.indexOf(prefs.getString("usb",""));if(pos>=0)usb.setSelection(pos);fields.addView(usb);new AlertDialog.Builder(a).setTitle("Transport CAN").setView(fields).setNegativeButton("Annuler",null).setPositiveButton("Enregistrer",(d,w)->{try{int n=Integer.parseInt(port.getText().toString());if(n<1||n>65535||host.getText().toString().trim().isEmpty())throw new IllegalArgumentException();stopCurrent();prefs.edit().putString("mode",mode.getSelectedItemPosition()==1?"usb":"tcp").putString("host",host.getText().toString().trim()).putInt("port",n).putString("usb",usb.getSelectedItem()==null?"":usb.getSelectedItem().toString()).putString("boot","").putLong("seq",0).commit();permissionRequested="";restart();refresh.run();}catch(Exception e){Toast.makeText(a,"Adresse ou port invalide",1).show();}}).show();}
+ private void configure(Activity a,Runnable refresh){LinearLayout fields=new LinearLayout(a);fields.setOrientation(1);Spinner mode=new Spinner(a);mode.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,I18n.labels(new String[]{"TCP IP:port","USB ESP32-C5 natif"})));mode.setSelection(prefs.getString("mode","tcp").equals("usb")?1:0);fields.addView(mode);EditText host=new EditText(a);host.setSingleLine();host.setHint(I18n.t("Adresse IP Windows"));host.setText(prefs.getString("host","192.168.1.10"));fields.addView(host);EditText port=new EditText(a);port.setInputType(2);port.setText(Integer.toString(prefs.getInt("port",29500)));fields.addView(port);ArrayList<String> devices=new ArrayList<>();for(UsbDevice d:((UsbManager)context.getSystemService(Context.USB_SERVICE)).getDeviceList().values())if(compatible(d))devices.add(d.getDeviceName());Spinner usb=new Spinner(a);usb.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,devices));int pos=devices.indexOf(prefs.getString("usb",""));if(pos>=0)usb.setSelection(pos);fields.addView(usb);new AlertDialog.Builder(a).setTitle(I18n.t("Transport CAN")).setView(fields).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Enregistrer"),(d,w)->{try{int n=Integer.parseInt(port.getText().toString());if(n<1||n>65535||host.getText().toString().trim().isEmpty())throw new IllegalArgumentException();stopCurrent();prefs.edit().putString("mode",mode.getSelectedItemPosition()==1?"usb":"tcp").putString("host",host.getText().toString().trim()).putInt("port",n).putString("usb",usb.getSelectedItem()==null?"":usb.getSelectedItem().toString()).putString("boot","").putLong("seq",0).commit();permissionRequested="";restart();refresh.run();}catch(Exception e){Toast.makeText(a,I18n.t("Adresse ou port invalide"),1).show();}}).show();}
  public void close(){synchronized(lifecycle){stopped=true;}stopCurrent();if(keyTestOverlay!=null)keyTestOverlay.shutdown();dbc.shutdownNow();captures.shutdownNow();plugins.shutdownNow();context.unregisterReceiver(receiver);state(false,"Arrêté");}
 }

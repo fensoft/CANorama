@@ -12,6 +12,9 @@ $files += Get-ChildItem -LiteralPath (Join-Path $packageRoot 'app') -File -Recur
 $files += Get-ChildItem -LiteralPath (Join-Path $packageRoot 'integration') -File -Recurse |
     Where-Object { $_.Extension -in @('.py', '.json') } |
     ForEach-Object { $_.FullName.Substring($packageRoot.Length + 1) }
+$files += Get-ChildItem -LiteralPath (Join-Path $packageRoot 'translations') -File -Recurse |
+    Where-Object { $_.Extension -in @('.yaml', '.json') } |
+    ForEach-Object { $_.FullName.Substring($packageRoot.Length + 1) }
 $stream = [IO.File]::Open($archivePath, [IO.FileMode]::Create)
 $archive = [IO.Compression.ZipArchive]::new($stream, [IO.Compression.ZipArchiveMode]::Create)
 try {

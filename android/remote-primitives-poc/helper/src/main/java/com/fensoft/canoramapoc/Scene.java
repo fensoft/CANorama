@@ -28,11 +28,11 @@ final class Scene {
     }
     private static List<RemoteAction> parseActions(JSONArray array) throws JSONException {
         // The fixed application icon occupies the fourth slot in Android Auto.
-        if(array.length()>3)throw new JSONException("Maximum 3 actions distantes");
+        if(array.length()>3)throw new JSONException(SecondaryI18n.t("Maximum 3 actions distantes"));
         ArrayList<RemoteAction> result=new ArrayList<>(); HashSet<String> ids=new HashSet<>();
         for(int i=0;i<array.length();i++) {
             JSONObject o=array.getJSONObject(i); String id=o.getString("id"),title=o.getString("title");
-            if(!validAction(id)||title.trim().isEmpty()||title.length()>32||!ids.add(id))throw new JSONException("Action invalide");
+            if(!validAction(id)||title.trim().isEmpty()||title.length()>32||!ids.add(id))throw new JSONException(SecondaryI18n.t("Action invalide"));
             result.add(new RemoteAction(id,title));
         }
         return result;
@@ -40,29 +40,29 @@ final class Scene {
     static boolean validAction(String id) { return id.matches("[A-Za-z0-9_.-]{1,48}"); }
     Scene apply(String line) throws JSONException {
         JSONObject packet=new JSONObject(line);
-        if(packet.getInt("v")!=1) throw new JSONException("Version inconnue");
+        if(packet.getInt("v")!=1) throw new JSONException(SecondaryI18n.t("Version inconnue"));
         String op=packet.getString("op");
         boolean reset="scene".equals(op);
-        if(!reset&&!"patch".equals(op)&&!"actions".equals(op)) throw new JSONException("Opération inconnue");
+        if(!reset&&!"patch".equals(op)&&!"actions".equals(op)) throw new JSONException(SecondaryI18n.t("Opération inconnue"));
         long nextSeq=packet.getLong("seq");
-        if(!reset && (seq<0 || nextSeq!=seq+1)) throw new JSONException("Séquence interrompue : reconnecter");
+        if(!reset && (seq<0 || nextSeq!=seq+1)) throw new JSONException(SecondaryI18n.t("Séquence interrompue : reconnecter"));
         int nextWidth=reset?packet.optInt("width",800):width,nextHeight=reset?packet.optInt("height",400):height;
         long nextViewport=packet.optLong("viewportId",reset?0:viewportId);
         try { new UiViewport(nextViewport,nextWidth,nextHeight); }catch(IllegalArgumentException e){throw new JSONException(e.getMessage());}
-        if(!reset&&nextViewport!=viewportId)throw new JSONException("Patch d'une autre UI");
+        if(!reset&&nextViewport!=viewportId)throw new JSONException(SecondaryI18n.t("Patch d'une autre UI"));
         if("actions".equals(op))return new Scene(items,nextSeq,parseActions(packet.getJSONArray("items")),width,height,viewportId);
         List<RemoteAction> nextActions=packet.has("actions")?parseActions(packet.getJSONArray("actions")):(reset?Collections.emptyList():actions);
         LinkedHashMap<String, JSONObject> next=new LinkedHashMap<>();
         if(!reset) for(Map.Entry<String,JSONObject> e:items.entrySet()) next.put(e.getKey(), new JSONObject(e.getValue().toString()));
         JSONArray changes=packet.getJSONArray("items");
-        if(changes.length()>64) throw new JSONException("Trop de primitives");
+        if(changes.length()>64) throw new JSONException(SecondaryI18n.t("Trop de primitives"));
         for(int i=0;i<changes.length();i++) {
             JSONObject change=changes.getJSONObject(i);
             String id=change.getString("id");
-            if(id.length()>64) throw new JSONException("ID trop long");
+            if(id.length()>64) throw new JSONException(SecondaryI18n.t("ID trop long"));
             JSONObject merged=next.get(id);
             if(merged==null) {
-                if(!reset) throw new JSONException("Objet absent : "+id);
+                if(!reset) throw new JSONException(SecondaryI18n.t("Objet absent : ")+id);
                 merged=new JSONObject();
             }
             Iterator<String> keys=change.keys();
@@ -77,29 +77,29 @@ final class Scene {
             validate(merged);
             next.put(id,merged);
         }
-        if(next.size()>64) throw new JSONException("Scène trop grande");
+        if(next.size()>64) throw new JSONException(SecondaryI18n.t("Scène trop grande"));
         return new Scene(next,nextSeq,nextActions,nextWidth,nextHeight,nextViewport);
     }
     private static void validate(JSONObject o) throws JSONException {
         if(o.has("compact")) {
             JSONObject compact=o.getJSONObject("compact");
-            if(compact.has("compact")||compact.has("id")||compact.has("type")||compact.has("action"))throw new JSONException("Disposition compacte invalide");
+            if(compact.has("compact")||compact.has("id")||compact.has("type")||compact.has("action"))throw new JSONException(SecondaryI18n.t("Disposition compacte invalide"));
             validate(withLayout(o,true));
         }
         String type=o.getString("type");
-        if(o.has("action")&&(!"rect".equals(type)||!validAction(o.getString("action"))))throw new JSONException("Zone cliquable invalide");
+        if(o.has("action")&&(!"rect".equals(type)||!validAction(o.getString("action"))))throw new JSONException(SecondaryI18n.t("Zone cliquable invalide"));
         String[] fields;
         switch(type) {
             case "rect": fields=new String[]{"x","y","w","h"}; break;
             case "text": fields=new String[]{"x","y","size"};
-                if(o.getString("text").length()>256) throw new JSONException("Texte trop long"); break;
+                if(o.getString("text").length()>256) throw new JSONException(SecondaryI18n.t("Texte trop long")); break;
             case "line": fields=new String[]{"x","y","x2","y2","stroke"}; break;
             case "arc": fields=new String[]{"x","y","w","h","start","sweep","stroke"}; break;
-            default: throw new JSONException("Primitive inconnue : "+type);
+            default: throw new JSONException(SecondaryI18n.t("Primitive inconnue : ")+type);
         }
-        for(String key:fields) { double n=o.getDouble(key); if(Double.isNaN(n)||Double.isInfinite(n)||Math.abs(n)>10000) throw new JSONException("Coordonnée invalide"); }
-        if((o.has("w")&&o.getDouble("w")<0)||(o.has("h")&&o.getDouble("h")<0)||(o.has("stroke")&&o.getDouble("stroke")<=0)||(o.has("size")&&o.getDouble("size")<=0)) throw new JSONException("Dimension invalide");
-        try { Color.parseColor(o.getString("color")); } catch(IllegalArgumentException e) { throw new JSONException("Couleur invalide"); }
+        for(String key:fields) { double n=o.getDouble(key); if(Double.isNaN(n)||Double.isInfinite(n)||Math.abs(n)>10000) throw new JSONException(SecondaryI18n.t("Coordonnée invalide")); }
+        if((o.has("w")&&o.getDouble("w")<0)||(o.has("h")&&o.getDouble("h")<0)||(o.has("stroke")&&o.getDouble("stroke")<=0)||(o.has("size")&&o.getDouble("size")<=0)) throw new JSONException(SecondaryI18n.t("Dimension invalide"));
+        try { Color.parseColor(o.getString("color")); } catch(IllegalArgumentException e) { throw new JSONException(SecondaryI18n.t("Couleur invalide")); }
     }
     static boolean compact(Rect viewport) { return viewport.width()<viewport.height()*1.15f; }
     private static JSONObject withLayout(JSONObject original,boolean compact) throws JSONException {
@@ -151,7 +151,7 @@ final class Scene {
             }
         }
         p.setStyle(Paint.Style.FILL); p.setTextSize(15); p.setColor(stale?Color.rgb(255,130,100):Color.LTGRAY);
-        canvas.drawText((stale?"PERIME / ":"")+(narrow?"COMPACT / seq "+seq:status),20,worldH-12,p);
+        canvas.drawText((stale?SecondaryI18n.t("PERIME / "):"")+(narrow?"COMPACT / seq "+seq:status),20,worldH-12,p);
         canvas.restoreToCount(save);
     }
 }

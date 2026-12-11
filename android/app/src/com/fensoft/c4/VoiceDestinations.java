@@ -4,12 +4,13 @@ import java.util.*;
 
 /** Official navigation links only; a favorite is a user-provided address or Waze shared link. */
 final class VoiceDestinations {
+    private static final String[] FAVORITE_PREFIXES={"mon favori","le favori","favori","my favorite","my favourite","the favorite","the favourite","favorite","favourite","meinem favoriten","meinen favoriten","mein favorit","favoriten","favorit","mi favorito","el favorito","favorito","mio preferito","il mio preferito","preferito"};
     private static String encode(String text){try{return URLEncoder.encode(text,"UTF-8").replace("+","%20");}catch(java.io.UnsupportedEncodingException e){throw new AssertionError(e);}}
     static String favorite(String text,Map<String,String> favorites){
-        String query=VoiceCommands.normalize(text);for(String prefix:new String[]{"mon favori ","le favori ","favori "})if(query.startsWith(prefix)){query=query.substring(prefix.length());break;}
+        String query=VoiceCommands.normalize(text);for(String prefix:FAVORITE_PREFIXES)if(query.startsWith(prefix+" ")){query=query.substring(prefix.length()+1);break;}
         for(Map.Entry<String,String> f:favorites.entrySet())if(VoiceCommands.normalize(f.getKey()).equals(query))return f.getValue();return null;
     }
-    static boolean explicitFavorite(String text){String query=VoiceCommands.normalize(text);return query.equals("mon favori")||query.equals("le favori")||query.equals("favori")||query.startsWith("mon favori ")||query.startsWith("le favori ")||query.startsWith("favori ");}
+    static boolean explicitFavorite(String text){String query=VoiceCommands.normalize(text);for(String prefix:FAVORITE_PREFIXES)if(query.equals(prefix)||query.startsWith(prefix+" "))return true;return false;}
     static void validateTarget(String text){if(text==null||text.trim().isEmpty()||text.length()>2048)throw new IllegalArgumentException("Adresse ou lien requis (2048 caractères maximum)");if(text.contains("://")||text.startsWith("http:"))shared(text.trim());}
     private static String shared(String text){
         try{

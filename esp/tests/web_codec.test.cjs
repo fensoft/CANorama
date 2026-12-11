@@ -5,6 +5,8 @@ const path = require('node:path');
 const vm = require('node:vm');
 const source = path.join(__dirname, '../web/dbc.js');
 assert.ok(fs.existsSync(source), 'browser DBC codec must exist');
+vm.runInThisContext(fs.readFileSync(path.join(__dirname,'../web/i18n.js'),'utf8'));
+CANI18n.setLanguage('fr');
 vm.runInThisContext(fs.readFileSync(source, 'utf8'));
 let passed = 0;
 function test(name, fn) { fn(); console.log('PASS', name); passed++; }
