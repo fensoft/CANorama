@@ -1,167 +1,169 @@
-# Confidentialité de CANorama 0.1.1
+# CANorama 0.1.1 privacy
 
-État du code au 9 décembre 2026. Cette notice décrit le fonctionnement actuel,
-y compris ses limites ; elle ne décrit pas des protections seulement prévues.
+Code status as of December 9, 2026. This notice describes current behavior,
+including its limitations; it does not describe safeguards that are merely planned.
+French UI labels are retained below to identify the current application's controls.
 
-## Données traitées
+## Data processed
 
-CANorama reçoit les trames du serveur CAN USB ou TCP configuré par l'utilisateur.
-Le décodage DBC et les associations permettent d'afficher les mesures et de
-déclencher les actions configurées. Le stockage privé Android conserve notamment :
+CANorama receives frames from the user-configured USB or TCP CAN server.
+DBC decoding and mappings display measurements and trigger configured actions.
+Private Android storage notably retains:
 
-- les réglages, adresses réseau, associations, DBC et préférences d'affichage ;
-- les horaires de début/fin, distances et consommation des trajets ;
-- les trames enregistrées et leurs horodatages, bus et marqueurs saisis librement ;
-- les copies préparées pour synchronisation, y compris les DBC générées ;
-- le jeton du serveur HTTPS et un identifiant client aléatoire créé pour l'envoi.
+- settings, network addresses, mappings, DBCs, and display preferences;
+- trip start/end times, distances, and consumption;
+- recorded frames and their timestamps, buses, and freely entered markers;
+- copies prepared for synchronization, including generated DBCs;
+- the HTTPS server token and a random client identifier created for uploads.
 
-Les bases SQLite, fichiers internes et préférences restent dans l'espace privé
-de l'application. Le jeton n'a pas de chiffrement applicatif spécifique. Les
-sauvegardes Android Auto Backup sont désactivées ; le comportement de transfert
-entre appareils peut néanmoins dépendre du constructeur.
+SQLite databases, internal files, and preferences remain in the application's
+private space. The token has no specific application-level encryption. Android
+Auto Backup is disabled; device-to-device transfer behavior may nevertheless
+depend on the manufacturer.
 
-L'application ne demande pas l'accès au GPS, aux contacts ou aux SMS. Le microphone
-est demandé pour l'assistant vocal déclenché volontairement, décrit ci-dessous.
-Cela n'exclut pas la présence d'informations identifiantes dans des trames
-CAN brutes : selon le véhicule, elles peuvent contenir un VIN ou des informations
-multimédia. Les marqueurs et DBC peuvent aussi contenir du texte personnel.
+The application does not request GPS, contacts, or SMS access. The microphone is
+requested for the voluntarily triggered voice assistant described below.
+This does not rule out identifying information in raw CAN frames: depending on
+the vehicle, they may contain a VIN or multimedia information. Markers and DBCs
+may also contain personal text.
 
-## Assistant vocal volontaire
+## Voluntary voice assistant
 
-Le microphone reste fermé au repos. Un appui explicite ouvre une carte d'écoute ;
-annuler ou fermer la carte coupe la session. Pas d'écoute continue ni de wake-word.
-La reconnaissance est confiée au service Google installé, qui peut transmettre
-l'audio pour son traitement. La politique de ce fournisseur s'applique à ce traitement.
-CANorama n'enregistre pas de fichier audio ni d'historique de transcription sur disque.
-Les canaux vocaux Android existants peuvent exposer en mémoire le dernier état/résultat
-pendant leur courte durée de validité, pour les affichages configurés par l'utilisateur.
+The microphone remains closed when idle. An explicit press opens a listening
+card; canceling or closing the card ends the session. No continuous listening
+or wake word. Recognition is delegated to the installed Google service, which
+may transmit audio for processing. That provider's policy applies to this processing.
+CANorama does not save audio files or transcription history to disk. Existing
+Android voice channels may expose the latest state/result in memory during their
+short validity period, for user-configured displays.
 
-Les expressions personnalisées, actions activées, applications cibles, choix TTS,
-sources DBC, destinations maison/travail et favoris nommés (adresse ou lien partagé
-Waze saisi par l'utilisateur) sont conservés en préférences privées.
-Les voix Google TTS annoncées réseau peuvent transmettre le texte d'une réponse
-(notamment une information véhicule). Les destinations demandées sont transmises à
-l'application GPS choisie. Les favoris personnels de Waze ne sont pas lus ni
-importés automatiquement ; ses favoris Maison et Travail sont appelés par lien
-officiel. Aucun compte de facturation ni clé d'API Cloud ajouté.
+Custom phrases, enabled actions, target applications, TTS choices, DBC sources,
+home/work destinations, and named favorites (user-entered address or Waze shared
+link) are retained in private preferences.
+Google TTS voices marked as network-based may transmit response text (including
+vehicle information). Requested destinations are passed to the chosen navigation
+application. Personal Waze favorites are not read or imported automatically;
+its Home and Work favorites are invoked through official links. No billing
+account or Cloud API key is added.
 
-L'autorisation caméra sert à afficher l'entrée vidéo de l'autoradio compatible.
-Le code actuel ne sauvegarde ni n'envoie les images de cette prévisualisation.
-Les raccourcis affichent les applications accessibles par le lanceur Android.
+Camera permission is used to display the compatible head unit's video input.
+The current code neither saves nor sends images from this preview.
+Shortcuts display applications accessible through the Android launcher.
 
-## Adresses favorites Home Assistant
+## Home Assistant favorite addresses
 
-Après configuration de Home Assistant, la liste du compte C4 appairé est lue par
-HTTPS avec le jeton et l'identifiant déjà configurés. Ajouter, modifier, activer,
-désactiver ou supprimer depuis Android prépare aussi un envoi vers ce même compte.
-Les routes sont `GET /api/c4_vts/favorite-addresses?device_id=…` et
-`POST /api/c4_vts/favorite-addresses/sync`. Les requêtes contiennent l'identifiant
-d'appareil, les UUID d'adresse/opération et, pour les ajouts/éditions, le nom,
-l'adresse et l'état d'activation. Aucun nouveau compte ni secret n'est créé.
+After Home Assistant is configured, the paired C4 account's list is read over
+HTTPS using the existing token and identifier. Adding, editing, enabling,
+disabling, or deleting from Android also prepares an upload to that same account.
+The routes are `GET /api/c4_vts/favorite-addresses?device_id=…` and
+`POST /api/c4_vts/favorite-addresses/sync`. Requests contain the device identifier,
+address/operation UUIDs, and, for additions/edits, the name, address, and enabled
+state. No new account or secret is created.
 
-Le stockage privé garde la liste HA confirmée et une file FIFO persistante des
-modifications Android, sans copie du jeton dans la file. Cache et file sont liés
-au serveur normalisé, à l'appareil et à une empreinte du jeton. Les changements en
-attente sont visibles comme aperçu local et utilisables pour les noms vocaux ;
-ils ne sont pas présentés comme déjà confirmés par HA. Les noms/adresses et le
-jeton ne sont pas écrits par ce module dans les journaux techniques.
+Private storage keeps the confirmed HA list and a persistent FIFO queue of
+Android changes, without copying the token into the queue. Cache and queue are
+bound to the normalized server, device, and a token fingerprint. Pending changes
+are visible as a local preview and usable for voice names; they are not presented
+as already confirmed by HA. This module does not write names/addresses or the
+token to technical logs.
 
-Les échanges ont lieu à l'ouverture/reprise de l'écran, après les modifications,
-sur demande et environ toutes les 20 secondes pendant son affichage. Si le service
-CANorama fonctionne déjà, son cycle existant réessaie aussi environ toutes les
-30 secondes, après ses autres envois, au plus une mutation favorite par passage.
-Il n'y a pas de nouveau service permanent. Une erreur conserve la tête et bloque
-les mutations suivantes ; les réessais gardent les mêmes UUID/corps pour éviter
-une double application après perte d'accusé de réception.
+Exchanges occur when opening/resuming the screen, after changes, on request,
+and approximately every 20 seconds while it is displayed. If the CANorama service
+is already running, its existing cycle also retries approximately every 30 seconds,
+after its other uploads, with at most one favorite mutation per pass.
+There is no new permanent service. An error retains the head of the queue and
+blocks subsequent mutations; retries keep the same UUIDs/bodies to prevent double
+application after an acknowledgment is lost.
 
-L'abandon de la file exige une confirmation dans l'écran des favoris. Il retire
-les changements locaux encore en attente, mais n'annule pas ce que HA a déjà
-reçu. Changer de compte ne transfère ni ne supprime automatiquement l'ancienne
-file privée. Les anciennes préférences Waze sont conservées et servent seulement
-lorsque HA n'est pas configuré ; les favoris personnels Waze ne sont pas lus.
-Un appui sur une adresse activée transmet cette destination au GPS choisi, sans
-ouvrir le microphone. La désinstallation/effacement des données Android supprime
-le cache et les files locales, pas les copies déjà reçues par HA.
+Discarding the queue requires confirmation on the favorites screen. It removes
+still-pending local changes but does not undo what HA has already received.
+Changing accounts neither transfers nor automatically deletes the old private
+queue. Old Waze preferences are retained and used only when HA is not configured;
+personal Waze favorites are not read. Tapping an enabled address passes that
+destination to the chosen navigation application without opening the microphone.
+Uninstalling/clearing Android data deletes local caches and queues, not copies
+already received by HA.
 
-## Destinations et déclenchement des échanges
+## Destinations and exchange triggers
 
-Aucun serveur HTTPS ni jeton n'est préconfiguré sur une installation neuve.
-Sans les deux valeurs, la synchronisation reste inactive. Une mise à jour conserve
-les réglages antérieurs ; elle ne retire pas un serveur déjà choisi.
+No HTTPS server or token is preconfigured on a fresh installation. Without both
+values, synchronization remains inactive. An update preserves earlier settings;
+it does not remove a previously chosen server.
 
-Après configuration, l'application envoie au serveur choisi, par HTTPS avec jeton
-Bearer et identifiant client, les trajets terminés, captures préparées et DBC en
-attente. Les envois sont repris automatiquement en cas d'échec. Les routes utilisées
-sont `/api/c4_vts/trips`, `/api/c4_vts/captures` et `/api/c4_vts/dbcs`.
-Le serveur reçoit également les informations normales d'une connexion réseau,
-comme l'adresse IP d'origine ; son stockage dépend de l'exploitant de ce serveur.
+Once configured, the application sends completed trips, prepared captures, and
+pending DBCs to the chosen server over HTTPS with a Bearer token and client
+identifier. Failed uploads are retried automatically. The routes used are
+`/api/c4_vts/trips`, `/api/c4_vts/captures`, and `/api/c4_vts/dbcs`.
+The server also receives the normal information of a network connection, such as
+the originating IP address; its storage depends on that server's operator.
 
-Le choix du projet est l'envoi automatique après configuration du serveur et du
-jeton. Le dialogue de synchronisation l'explique ; le logger propose « Arrêter et
-envoyer la capture » et « Enregistrer et envoyer au serveur ». Le choix d'un
-véhicule peut aussi préparer et envoyer sa DBC. Il n'y a pas de confirmation à
-chaque lot ni de réglage séparé par catégorie. Le champ technique `raw_consent=true`
-décrit le mode d'envoi des captures ; il n'est pas une preuve indépendante d'accord.
+The project's chosen behavior is automatic uploading after server and token
+configuration. The synchronization dialog explains this; the logger offers
+“Arrêter et envoyer la capture” (Stop and send capture) and “Enregistrer et envoyer
+au serveur” (Save and send to server). Selecting a vehicle may also prepare and
+send its DBC. There is no per-batch confirmation or separate per-category setting.
+The technical field `raw_consent=true` describes the capture upload mode; it is
+not independent proof of agreement.
 
-La liaison CAN TCP communique directement avec le serveur choisi, sans TLS ni
-authentification applicative ; la réserver à un réseau de confiance. USB n'utilise
-pas le réseau IP. La liaison échange des trames, commandes et références DBC.
-Les références PSA-RE embarquées peuvent être utilisées hors ligne.
+The CAN TCP connection communicates directly with the chosen server, without TLS
+or application authentication; restrict it to a trusted network. USB does not
+use the IP network. The connection exchanges frames, commands, and DBC references.
+Bundled PSA-RE references can be used offline.
 
-## Vérification des mises à jour GitHub
+## GitHub update checks
 
-Au lancement, CANorama vérifie au plus une fois par 24 heures si une version plus
-récente est disponible sur les releases publiques de `fensoft/CANorama`. Cette
-requête HTTPS existe même sans serveur de synchronisation configuré. Le bouton
-Réglages → Applications → Rechercher une mise à jour permet une vérification manuelle.
-GitHub et ses serveurs d'assets reçoivent les informations normales d'une connexion
-réseau, notamment l'adresse IP et le User-Agent `CANorama-updater`. Aucun jeton de
-synchronisation, identifiant client, trajet ou capture n'est joint à ces requêtes.
+At startup, CANorama checks at most once per 24 hours for a newer version in the
+public releases of `fensoft/CANorama`. This HTTPS request occurs even without a
+configured synchronization server. Réglages → Applications → Rechercher une mise
+à jour (Settings → Applications → Check for updates) allows a manual check.
+GitHub and its asset servers receive normal network-connection information,
+including the IP address and `CANorama-updater` User-Agent. No synchronization
+token, client identifier, trip, or capture is attached to these requests.
 
-Le téléchargement commence après sélection de « Télécharger ». L'application
-vérifie l'origine, la taille et le SHA-256, puis le paquet, sa version, sa version
-Android minimale et sa signature par rapport à CANorama installé. Le fichier reste
-dans le cache privé et n'est partagé qu'en lecture avec l'installateur Android.
-L'installation exige toujours une confirmation Android ; à partir d'Android 8,
-une autorisation pour installer depuis CANorama peut aussi être demandée.
+Downloading starts after selecting “Télécharger” (Download). The application
+checks origin, size, and SHA-256, then the package, its version, minimum Android
+version, and signature against installed CANorama. The file remains in the private
+cache and is shared read-only with the Android installer. Installation always
+requires Android confirmation; from Android 8 onward, permission to install from
+CANorama may also be requested.
 
-Les préférences de vérification/report et les métadonnées du dernier APK vérifié
-sont stockées localement. Un nouveau téléchargement remplace l'ancien fichier
-vérifié. Le cache peut être effacé depuis les réglages Android. « Plus tard »
-reporte la version proposée ; la recherche manuelle reste disponible.
+Check/deferral preferences and metadata for the last verified APK are stored
+locally. A new download replaces the previous verified file. The cache can be
+cleared through Android settings. “Plus tard” (Later) defers the offered version;
+manual checking remains available.
 
-Les exports CSV et DBC écrivent vers l'emplacement choisi dans le sélecteur Android.
-Un fournisseur cloud sélectionné à cet endroit peut recevoir l'export selon ses
-propres règles. Les exports ne sont pas effacés en désinstallant CANorama.
+CSV and DBC exports write to the location chosen in the Android picker. A cloud
+provider selected there may receive the export under its own rules. Exports are
+not deleted when CANorama is uninstalled.
 
-## Conservation, arrêt et suppression
+## Retention, stopping, and deletion
 
-Le code n'applique pas encore de durée maximale automatique de conservation.
-Les données synchronisées peuvent rester sur le téléphone. Les bases de l'application
-et les copies sur le serveur ont des cycles de vie distincts.
+The code does not yet enforce an automatic maximum retention period.
+Synchronized data may remain on the phone. Application databases and server
+copies have separate lifecycles.
 
-- Pour arrêter la synchronisation, vider l'adresse du serveur et le jeton dans
-  Réglages → Synchronisation. Le cycle de synchronisation déjà commencé peut
-  toutefois poursuivre plusieurs lots en attente avec l'ancienne configuration.
-- Dans le logger, « Gérer les captures et leurs envois → Tout supprimer » arrête la
-  capture et supprime les trames, marqueurs, sessions et copies de captures préparées,
-  y compris les copies locales déjà envoyées. Les trajets et références DBC ne sont
-  pas supprimés par cette action.
-- « Annuler les envois » retire seulement les lots CAN encore en attente et conserve
-  les trames locales. Ces lots annulés ne sont pas automatiquement remis en file ;
-  les nouveaux enregistrements continuent à être envoyés selon la configuration.
-- Ces deux actions bloquent les nouveaux envois de captures pendant l'opération et
-  interrompent la connexion de capture active, puis attendent sa sortie avant de
-  confirmer. Une requête déjà reçue par le serveur peut néanmoins y avoir laissé
-  une copie. Une erreur de suppression est signalée, sans annoncer la réussite.
-- Pour supprimer toutes les données locales de l'application, utiliser les réglages
-  Android → Applications → CANorama → Stockage → Effacer les données, ou désinstaller
-  l'application. Les paramètres et associations seront aussi perdus.
-- Les données déjà reçues par un serveur et les exports doivent être supprimés
-  séparément sur ces destinations. Désinstaller CANorama ne les retire pas.
+- To stop synchronization, clear the server address and token in Réglages →
+  Synchronisation (Settings → Synchronization). An already-started synchronization
+  cycle may nevertheless continue processing several pending batches with the old configuration.
+- In the logger, “Gérer les captures et leurs envois → Tout supprimer” (Manage
+  captures and uploads → Delete all) stops capture and deletes frames, markers,
+  sessions, and prepared capture copies, including local copies already uploaded.
+  This action does not delete trips or DBC references.
+- “Annuler les envois” (Cancel uploads) removes only pending CAN batches and retains
+  local frames. Canceled batches are not automatically requeued; new recordings
+  continue to be uploaded according to the configuration.
+- Both actions block new capture uploads during the operation, interrupt the active
+  capture connection, and wait for it to exit before confirming. A request already
+  received by the server may nevertheless have left a copy there. Deletion errors
+  are reported without claiming success.
+- To delete all local application data, use Android settings → Applications →
+  CANorama → Storage → Clear data, or uninstall the application. Settings and
+  mappings will also be lost.
+- Data already received by a server and exports must be deleted separately at
+  those destinations. Uninstalling CANorama does not remove them.
 
-## Incidents et contact
+## Incidents and contact
 
-Pour signaler un problème, utiliser les issues du [projet CANorama](https://github.com/fensoft/CANorama).
-Ne pas y joindre de jetons, bases personnelles, captures non anonymisées, VIN,
-adresses de serveurs privés ou copies d'écran contenant des informations personnelles.
+To report a problem, use the [CANorama project](https://github.com/fensoft/CANorama) issues.
+Do not attach tokens, personal databases, non-anonymized captures, VINs, private
+server addresses, or screenshots containing personal information.

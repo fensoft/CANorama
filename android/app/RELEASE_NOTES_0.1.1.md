@@ -1,32 +1,32 @@
 # CANorama 0.1.1
 
-Version interne 2, paquet `com.fensoft.c4`. Première version publiée avec
-construction GitHub Actions et recherche de mises à jour dans l'application.
+Internal version 2, package `com.fensoft.c4`. First published version with
+GitHub Actions builds and in-application update checks.
 
-- Vérification des mises à jour publiques au lancement, au plus une fois par jour,
-  et bouton manuel dans Réglages → Applications.
-- Téléchargement HTTPS depuis le dépôt CANorama avec vérifications d'origine,
-  taille, SHA-256, paquet, version Android, version applicative et signature.
-- Installation via un fichier privé partagé uniquement en lecture et confirmation
-  de l'installateur Android ; autorisation de source d'installation si nécessaire.
-- Possibilité de différer la version proposée sans rappel automatique répété.
-- Construction et signature dans GitHub Actions, clé privée limitée aux secrets
-  chiffrés et release publiée après vérification des assets complets.
-- Gestion des captures, annulation des envois et protection caméra de la 0.1.0 conservées.
+- Public update checks at startup, at most once per day, and a manual button in
+  Réglages → Applications (Settings → Applications, the current French UI path).
+- HTTPS downloading from the CANorama repository with origin, size, SHA-256,
+  package, Android version, application version, and signature verification.
+- Installation through a private file shared read-only and Android installer
+  confirmation; installation-source permission if required.
+- Ability to defer the offered version without repeated automatic reminders.
+- Building and signing in GitHub Actions, private key restricted to encrypted
+  secrets, and release published after checking the complete assets.
+- Capture management, upload cancellation, and camera protection from 0.1.0 retained.
 
-La version 0.1.0 locale doit être remplacée une première fois manuellement pour
-disposer de l'updater. Les mises à jour de diffusion utilisent la même clé durable ;
-les installations debug d'une autre signature ne peuvent pas les recevoir.
+The local 0.1.0 version must first be replaced manually to obtain the updater.
+Release updates use the same long-term key; debug installations with another
+signature cannot receive them.
 
-Le SHA-256 propre au build publié se trouve dans l'asset `.apk.sha256` et dans
-`update.json`. Certificat de diffusion CN=CANorama, RSA3072, empreinte SHA-256 :
+The published build's SHA-256 is available in the `.apk.sha256` asset and
+`update.json`. Release certificate CN=CANorama, RSA3072, SHA-256 fingerprint:
 
 ```text
 18f9e8ccebcabc014d2e78d5359c7f736021afd3e85863f8296c4424054c6438
 ```
 
-Les essais matériels sur autoradio/ESP physiques restent écartés. Version
-expérimentale, références principalement PSA, vidéo spécifique QF 7862, TCP CAN
-réservé à un réseau de confiance. Voir [installation](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/INSTALL.md) et
-[confidentialité](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/PRIVACY.md), notamment les requêtes GitHub indépendantes de la
-synchronisation des données véhicule.
+Physical head-unit/ESP testing remains excluded. Experimental version, mainly
+PSA references, QF 7862-specific video, CAN TCP restricted to a trusted network.
+See [installation](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/INSTALL.md)
+and [privacy](https://github.com/fensoft/CANorama/blob/v0.1.1/android/app/PRIVACY.md),
+particularly the GitHub requests independent of vehicle-data synchronization.

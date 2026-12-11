@@ -1,28 +1,28 @@
-# Licences et provenance
+# Licenses and provenance
 
-Le code original de CANorama est placé sous [licence MIT](../../LICENSE), selon
-le choix du propriétaire du projet. Les licences et attributions préexistantes
-des composants tiers restent applicables à ces composants.
+CANorama's original code is released under the [MIT license](../../LICENSE), as
+chosen by the project owner. Existing third-party licenses and attributions
+continue to apply to their respective components.
 
-| Composant | Origine et état | Licence ou vérification restante |
+| Component | Origin and status | License or outstanding verification |
 | --- | --- | --- |
-| Code original Android et icône Panorama en XML | Sources du projet ; icône dérivée de la piste choisie dans une planche générée par ImageGen | MIT pour le code original |
-| Références et DBC PSA-RE | Archive communautaire figée et DBC dérivées ; [provenance et hashes](assets/psa-re-provenance.json) | Apache-2.0 ; licence originale dans l'archive |
-| SnakeYAML 2.7 | JAR Maven inchangé ; SHA-256 vérifié | Apache-2.0 ; [texte embarqué](assets/licenses/snakeyaml-Apache-2.0.txt) |
-| Lucide et Feather | SVG sélectionnés et adaptations en VectorDrawable | [ISC et attribution Feather](assets/lucide/LICENSE), conservées |
-| Fonds d'écran | 31 fonds HD générés individuellement avec ImageGen, décrits dans le README ; planche initiale conservée comme référence | Provenance documentée ; aucune licence tierce identifiée dans les sources examinées |
-| Image radar `car-transparent.png` | Variante ImageGen validée : carrosserie grise, trois portes, toit panoramique ; [copie source](../artwork/car-grey-3door-panorama.png) et [prompt](../artwork/car-grey-3door-panorama.prompt.txt) conservés | Provenance de génération documentée ; la référence antérieure utilisée pour l'adaptation n'a pas d'origine amont attestée |
+| Original Android code and Panorama XML icon | Project sources; icon derived from the selected option in an ImageGen-generated contact sheet | MIT for original code |
+| PSA-RE references and DBCs | Pinned community archive and derived DBCs; [provenance and hashes](assets/psa-re-provenance.json) | Apache-2.0; original license in the archive |
+| SnakeYAML 2.7 | Unchanged Maven JAR; SHA-256 verified | Apache-2.0; [bundled text](assets/licenses/snakeyaml-Apache-2.0.txt) |
+| Lucide and Feather | Selected SVGs and VectorDrawable adaptations | [ISC and Feather attribution](assets/lucide/LICENSE), preserved |
+| Wallpapers | 31 HD backgrounds generated individually with ImageGen, described in the README; initial contact sheet retained as a reference | Documented provenance; no third-party license identified in the sources reviewed |
+| Radar image `car-transparent.png` | Approved ImageGen variant: grey body, three doors, panoramic roof; [source copy](../artwork/car-grey-3door-panorama.png) and [prompt](../artwork/car-grey-3door-panorama.prompt.txt) retained | Generation provenance documented; the earlier reference used for adaptation has no attested upstream origin |
 
-La licence MIT du code n'est pas une preuve de droits sur les images et ne
-remplace pas les autorisations relatives à d'éventuels contenus tiers utilisés
-comme références. Les autres composants du dépôt (backend et passerelle) conservent
-aussi leurs avis de licence tiers ; leur inclusion ne permet pas de supprimer ces avis.
+The code's MIT license is not evidence of image rights and does not replace
+permissions for any third-party content used as references. Other repository
+components (backend and gateway) also retain their third-party license notices;
+including them does not permit those notices to be removed.
 
-L'ancien simulateur web et l'image `car-reference.png` ne sont pas embarqués dans
-l'APK. L'image de référence antérieure reste seulement dans la copie de travail
-locale et est exclue de Git. La génération d'une adaptation ne constitue pas à
-elle seule une attestation des droits sur cette référence.
+The old web simulator and `car-reference.png` image are not bundled in the APK.
+The earlier reference image remains only in the local working copy and is
+excluded from Git. Generating an adaptation does not, by itself, establish rights
+to that reference.
 
-Les avis destinés à l'APK sont regroupés dans
-[THIRD_PARTY_NOTICES](assets/THIRD_PARTY_NOTICES.txt). La copie de la licence originale
-du projet est également embarquée sous `assets/licenses/CANorama-MIT.txt`.
+APK notices are collected in
+[THIRD_PARTY_NOTICES](assets/THIRD_PARTY_NOTICES.txt). A copy of the project's
+original license is also bundled as `assets/licenses/CANorama-MIT.txt`.

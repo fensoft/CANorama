@@ -90,7 +90,7 @@ remote deletion. Failed/interrupted transfers remain on the ESP; a completed
 local copy is reused if a deletion reply was lost. Transfers belong to the
 connection generation and never migrate to another device.
 
-The transport settings offer **Exporter les archives autonomes gzip (ZIP)**.
+The transport settings offer **Exporter les archives autonomes gzip (ZIP)** (export autonomous gzip archives as ZIP).
 The ZIP preserves each original gzip, including boots/sequences/timestamps;
 archives are not fed to live actions or the RAM cursor. They remain independent
 of the regular CAN-session CSV export. Previous-boot wall dates are unknown:
@@ -180,7 +180,7 @@ Backend changes or TX errors stop execution and persist a stopped/error state;
 an uncertain TX stops every enabled plugin, including those visited earlier in
 the tick, so another plugin cannot retry on the same faulty physical backend.
 explicit start is required again. If persisting that emergency stop fails,
-the error explicitly reports `arret non persiste` (reboot cannot guarantee the
+the error explicitly reports `arret non persiste` (stop not persisted; reboot cannot guarantee the
 stop then). No periodic flash writes: save on commit/run/fault transition only.
 
 Storage uses atomic index `esp-plugins.json` and one versioned envelope per ID,

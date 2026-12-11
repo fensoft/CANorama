@@ -1,99 +1,102 @@
-# Installer et construire CANorama 0.1.1
+# Installing and building CANorama 0.1.1
 
-La version préparée est **0.1.1**, `versionCode=2`, paquet `com.fensoft.c4`.
-Une signature de diffusion distincte du mode développement est disponible.
-Voir le [bilan de préparation](RELEASE_0.1_REVIEW.md) et la
-[notice de confidentialité](PRIVACY.md). Les essais matériels ont été écartés
-de cette préparation : cette version reste expérimentale.
+The prepared version is **0.1.1**, `versionCode=2`, package `com.fensoft.c4`.
+A release signature separate from development mode is available.
+See the [readiness review](RELEASE_0.1_REVIEW.md) and
+[privacy notice](PRIVACY.md). Hardware testing was excluded from this preparation:
+this version remains experimental.
 
-## Compatibilité et limites
+## Compatibility and limitations
 
-| Fonction | Périmètre du code | Validation disponible |
+| Feature | Code scope | Available validation |
 | --- | --- | --- |
-| Interface Android native | Minimum déclaré Android 6 / API 23, cible API 28 | Émulateur Android 10 / API 29 et tests JVM ; Android 6 non validé physiquement |
-| CAN par TCP | Protocole v1 de la passerelle Windows/ESP, port 29500 par défaut | Tests du protocole ; utiliser un réseau de confiance |
-| CAN par USB | Hôte USB/OTG ; ESP32-C5 Serial/JTAG natif VID:PID 303A:1001 | Code et tests de transport ; essai Android physique restant |
-| Adaptateurs USB série CH340/CP210x | Non pris en charge par le sélecteur actuel | Non compatible dans ce périmètre |
-| DBC et associations | CAN classique standard/étendu ; références PSA-RE embarquées | Génération des 77 variantes et comparaison indépendante B5 |
-| Radar en superposition | Niveaux en barres, échelles min/max DBC par capteur ; permission de superposition | Tests logiciels ; essais véhicule restants |
-| Vidéo CVBS/AUX | Interfaces système spécifiques au QF 7862 | Validation sur cet autoradio restant nécessaire ; pas une compatibilité caméra universelle |
-| Synchronisation HTTPS | Serveur et jeton configurés par l'utilisateur ; backend HA optionnel | Tests locaux du backend ; aucune preuve de déploiement HA réel donnée ici |
+| Native Android interface | Declared minimum Android 6 / API 23, target API 28 | Android 10 / API 29 emulator and JVM tests; Android 6 not physically validated |
+| CAN over TCP | Windows/ESP gateway protocol v1, default port 29500 | Protocol tests; use a trusted network |
+| CAN over USB | USB/OTG host; native ESP32-C5 Serial/JTAG VID:PID 303A:1001 | Transport code and tests; physical Android testing outstanding |
+| CH340/CP210x USB serial adapters | Not supported by the current selector | Not compatible within this scope |
+| DBCs and mappings | Standard/extended classic CAN; bundled PSA-RE references | Generation of all 77 variants and independent B5 comparison |
+| Radar overlay | Bar levels, per-sensor DBC min/max scales; overlay permission | Software tests; vehicle testing outstanding |
+| CVBS/AUX video | QF 7862-specific system interfaces | Validation on this head unit still required; not universal camera compatibility |
+| HTTPS synchronization | User-configured server and token; optional HA backend | Local backend tests; no evidence of an actual HA deployment provided here |
 
-Le nom multimarque désigne la configuration par DBC et associations. Les références
-fournies sont principalement PSA ; aucune compatibilité universelle véhicule n'est
-annoncée. Les significations des signaux doivent être validées sur le véhicule cible.
-Ne pas utiliser les indications expérimentales pour remplacer les instruments du véhicule.
+The multi-brand name refers to configuration through DBCs and mappings. The
+provided references are mainly PSA; no universal vehicle compatibility is claimed.
+Signal meanings must be validated on the target vehicle. Do not use experimental
+readings as a replacement for the vehicle's instruments.
 
-## Installation d'un APK
+## Installing an APK
 
-1. Utiliser uniquement un APK identifié et sa somme SHA-256 fournie avec la version.
-   L'APK de diffusion est `canorama-0.1.1.apk`, accompagné de son fichier `.sha256`.
-   Le mode debug produit toujours `c4-vts-simulation.apk`, avec une autre signature.
-2. Autoriser ponctuellement l'installation depuis la source choisie dans Android,
-   puis installer l'APK. Les noms des écrans varient suivant l'autoradio.
-3. Le rôle d'écran d'accueil est facultatif : conserver le lanceur existant tant
-   que la configuration et les essais ne sont pas terminés.
-4. Dans Réglages → Véhicule et DBC, choisir la référence ; créer les associations
-   adaptées avant d'attendre des mesures. Les jauges sans signal affichent un tiret.
-5. Dans Réglages → Liaison CAN, choisir TCP ou USB. En TCP, saisir l'adresse de la
-   passerelle, pas celle du serveur de synchronisation. Pour un émulateur standard,
-   `10.0.2.2` désigne la machine hôte ; ce n'est pas l'adresse d'un autoradio physique.
-6. La synchronisation est facultative. Avant de saisir un serveur et un jeton,
-   lire les déclenchements automatiques et limites d'effacement dans la notice.
+UI paths and button names below retain the application's current French labels.
 
-Une future clé de release différente de la clé de développement peut empêcher
-la mise à jour directe. Ne pas désinstaller ni effacer les données pour contourner
-cela sans avoir décidé quoi conserver : les réglages et files locales seraient perdus.
+1. Use only an identified APK and the SHA-256 checksum supplied with the release.
+   The release APK is `canorama-0.1.1.apk`, accompanied by its `.sha256` file.
+   Debug mode still produces `c4-vts-simulation.apk`, with a different signature.
+2. Temporarily allow installation from the chosen source in Android, then install
+   the APK. Screen names vary by head unit.
+3. The home-screen role is optional: keep the existing launcher until configuration
+   and testing are complete.
+4. In Réglages → Véhicule et DBC (Settings → Vehicle and DBC), choose the reference;
+   create suitable mappings before expecting measurements. Gauges without a
+   signal display a dash.
+5. In Réglages → Liaison CAN (Settings → CAN connection), choose TCP or USB. For TCP,
+   enter the gateway's address, not the synchronization server's. In a standard
+   emulator, `10.0.2.2` refers to the host machine, not a physical head unit's address.
+6. Synchronization is optional. Before entering a server and token, read the
+   automatic triggers and deletion limitations in the notice.
 
-## Autorisations
+A future release key different from the development key may prevent direct
+updating. Do not uninstall or clear data to bypass this without deciding what
+to preserve: settings and local queues would be lost.
 
-| Accès | Utilité | Si refusé ou non accordé |
+## Permissions
+
+| Access | Purpose | If refused or not granted |
 | --- | --- | --- |
-| Internet | TCP CAN et synchronisation HTTPS configurés | Pas de liaison réseau correspondante ; stockage local conservé |
-| USB hôte et permission du périphérique | Liaison ESP32-C5 par USB | USB indisponible ; TCP peut être configuré séparément |
-| Caméra | Prévisualisation CVBS/AUX compatible | Message d'autorisation nécessaire ; pas de prévisualisation |
-| Installation d'applications depuis CANorama | Installer un APK de mise à jour vérifié | Téléchargement possible, installation différée jusqu'à autorisation et confirmation Android |
-| Superposition | Popup radar au-dessus des autres applications | Superposition indisponible |
-| Modification des réglages système | Luminosité selon les actions associées | Réglage système indisponible ou limité |
-| Écran d'accueil HOME | Utilisation facultative comme lanceur | Lancement manuel depuis le lanceur existant |
-| Service de premier plan et démarrage | Maintien/reprise des fonctions de fond | Comportement dépendant des restrictions Android et du constructeur |
-| Arrêt de processus en arrière-plan | Action de nettoyage d'applications | Résultat limité selon les restrictions Android |
+| Internet | Configured CAN TCP and HTTPS synchronization | Corresponding network connection unavailable; local storage retained |
+| USB host and device permission | ESP32-C5 USB connection | USB unavailable; TCP can be configured separately |
+| Camera | Compatible CVBS/AUX preview | Permission-required message; no preview |
+| Installing applications from CANorama | Install a verified update APK | Download possible; installation deferred until Android permission and confirmation |
+| Overlay | Radar popup above other applications | Overlay unavailable |
+| Modifying system settings | Brightness according to mapped actions | System setting unavailable or limited |
+| HOME screen | Optional use as a launcher | Manual launch from the existing launcher |
+| Foreground service and startup | Maintain/resume background functions | Behavior depends on Android and manufacturer restrictions |
+| Stopping background processes | Application cleanup action | Results limited by Android restrictions |
 
-GPS, microphone, contacts et SMS ne sont pas demandés par le manifeste actuel.
+GPS, microphone, contacts, and SMS are not requested by the current manifest.
 
-## Mises à jour de l'application
+## Application updates
 
-Une vérification HTTPS des releases publiques a lieu au lancement, au plus une
-fois par 24 heures. Le bouton **Réglages → Applications → Rechercher une mise à jour**
-permet une recherche immédiate. Une erreur de recherche automatique reste silencieuse ;
-une recherche manuelle explique l'absence de release ou l'erreur réseau.
+An HTTPS check of public releases runs at startup, at most once per 24 hours.
+The **Réglages → Applications → Rechercher une mise à jour** button (Settings →
+Applications → Check for updates) checks immediately. Automatic check errors remain
+silent; a manual check explains a missing release or network error.
 
-Si une version plus récente est proposée, choisir **Télécharger** ou **Plus tard**.
-Avant de proposer l'installation, CANorama vérifie le SHA-256, la taille, l'identité,
-la version et la signature du fichier. Une ancienne version, une autre application
-ou une signature différente est refusée. La confirmation finale appartient toujours
-à l'installateur Android ; aucune installation silencieuse n'est effectuée.
+If a newer version is offered, choose **Télécharger** (Download) or **Plus tard**
+(Later). Before offering installation, CANorama checks the file's SHA-256, size,
+identity, version, and signature. Older versions, other applications, or different
+signatures are rejected. Final confirmation always belongs to the Android
+installer; there is no silent installation.
 
-Sous Android 8 et suivants, autoriser ponctuellement CANorama comme source
-d'installation si demandé, puis reprendre l'installation au retour dans l'application.
-Une première installation de la version 0.1.1 reste nécessaire pour disposer de
-l'updater : l'ancien APK 0.1.0 ne possède pas ce mécanisme. Les builds debug utilisent
-une autre clé et ne peuvent pas recevoir les APK publics de diffusion par cet updater.
+On Android 8 and later, temporarily authorize CANorama as an installation source
+if requested, then resume installation when returning to the application.
+An initial installation of version 0.1.1 is still required to obtain the updater:
+the old 0.1.0 APK does not have this mechanism. Debug builds use a different key
+and cannot receive public release APKs through this updater.
 
-Les publications sont construites et signées par le
-[workflow GitHub Actions](../../.github/workflows/release.yml), avec la clé stockée
-uniquement en secrets chiffrés. Voir la [procédure de publication](GITHUB_RELEASES.md).
+Releases are built and signed by the
+[GitHub Actions workflow](../../.github/workflows/release.yml), with the key stored
+only in encrypted secrets. See the [publishing procedure](GITHUB_RELEASES.md).
 
-## Construire depuis les sources sous Windows
+## Building from source on Windows
 
-Prérequis de la configuration vérifiée : PowerShell 5.1 ou ultérieur, Git,
-JDK Temurin 17.0.21.1+2, plateforme SDK **android-29 revision 5**, Build Tools
-**35.0.0**, et Platform Tools si un déploiement ADB est souhaité. La cible de
-publication reste API 28 ; compiler avec API 29 n'est pas une migration Google Play.
-Le JAR SnakeYAML 2.7 et les références figées sont déjà dans les sources.
+Prerequisites for the verified configuration: PowerShell 5.1 or later, Git,
+Temurin JDK 17.0.21.1+2, SDK platform **android-29 revision 5**, Build Tools
+**35.0.0**, and Platform Tools if ADB deployment is wanted. The release target
+remains API 28; compiling with API 29 is not a Google Play migration.
+The SnakeYAML 2.7 JAR and pinned references are already in the sources.
 
-Installer ces outils séparément ; le dossier local `tools/` n'est pas distribué.
-Les installations SDK standard peuvent utiliser :
+Install these tools separately; the local `tools/` directory is not distributed.
+Standard SDK installations can use:
 
 ```powershell
 sdkmanager 'platforms;android-29' 'build-tools;35.0.0' 'platform-tools'
@@ -102,7 +105,7 @@ $env:ANDROID_SDK_ROOT = 'C:/Android/sdk'
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly
 ```
 
-Les chemins d'exemple sont à adapter. Pour une disposition différente des outils :
+Adapt the example paths. For a different tool layout:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly `
@@ -111,15 +114,15 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -Build
   -BuildToolsPath 'C:/Android/sdk/build-tools/35.0.0'
 ```
 
-L'APK de développement est produit sous `android/app/build/c4-vts-simulation.apk`.
-Le nom historique est conservé pour les scripts. Sans `-BuildOnly`, le script
-installe et lance l'application sur `emulator-5554` par défaut, ou la cible
-explicitement désignée par `C4_DEVICE`. Ne l'omettre que pour un déploiement voulu.
+The development APK is produced at `android/app/build/c4-vts-simulation.apk`.
+The historical name is retained for scripts. Without `-BuildOnly`, the script
+installs and launches the application on `emulator-5554` by default, or the target
+explicitly specified by `C4_DEVICE`. Omit it only for an intentional deployment.
 
-Pour vérifier l'indépendance vis-à-vis des fichiers de compilation existants,
-le test suivant crée un dépôt Git local jetable des entrées Android, le clone dans
-un dossier avec espace et accent, vérifie les empreintes des dépendances figées puis
-compile ce clone avec des outils externes. Il ne modifie pas le dépôt GitHub :
+To verify independence from existing build files, the following test creates a
+disposable local Git repository of Android inputs, clones it into a directory
+with a space and accented character, checks pinned dependency hashes, and builds
+that clone with external tools. It does not modify the GitHub repository:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-clean-build-tests.ps1 `
@@ -128,57 +131,56 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-clean-
   -BuildToolsPath 'C:/Android/sdk/build-tools/35.0.0'
 ```
 
-Ce contrôle valide une compilation depuis un clone propre avec les outils indiqués,
-pas une égalité bit à bit des APK : le test génère notamment une nouvelle clé debug.
-La construction vérifiée ici ne nécessite ni Gradle ni Android Studio.
+This check validates a build from a clean clone using the specified tools, not
+bit-for-bit APK equality: the test notably generates a new debug key.
+The build verified here requires neither Gradle nor Android Studio.
 
-## Numéros de version
+## Version numbers
 
-La version affichée est `versionName`, actuellement `0.1.1`. Le numéro interne
-`versionCode`, actuellement `2`, doit augmenter strictement pour chaque nouvelle
-version distribuée sous le même paquet et la même clé, y compris un correctif.
-Par exemple : `0.1.2` → `3`, `0.2.0` → `4`. Ne pas réutiliser un code déjà diffusé.
+The displayed version is `versionName`, currently `0.1.1`. The internal number
+`versionCode`, currently `2`, must strictly increase for every new version
+distributed under the same package and key, including patches.
+For example: `0.1.2` → `3`, `0.2.0` → `4`. Never reuse a distributed code.
 
-## Signature de diffusion
+## Release signing
 
-La clé durable est stockée hors du dépôt et de Dropbox, dans
-`%LOCALAPPDATA%/CANorama/signing/canorama-release.p12`. Son mot de passe aléatoire
-est protégé par Windows DPAPI dans `password.dpapi`, accessible au compte Windows
-courant ; le dossier est limité à ce compte et SYSTEM. Les mots de passe passent
-aux outils Java par variables d'environnement temporaires, sans valeur en argument.
+The long-term key is stored outside the repository and Dropbox, at
+`%LOCALAPPDATA%/CANorama/signing/canorama-release.p12`. Its random password is
+protected by Windows DPAPI in `password.dpapi`, accessible to the current Windows
+account; the directory is restricted to that account and SYSTEM. Passwords are
+passed to Java tools through temporary environment variables, not argument values.
 
-Pour une première identité sur un nouveau projet uniquement :
+For an initial identity on a new project only:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/initialize-release-signing.ps1
 ```
 
-Ce script refuse d'écraser une identité existante. Pour reconstruire avec la clé
-déjà créée, ne pas relancer l'initialisation :
+This script refuses to overwrite an existing identity. To rebuild with an
+already-created key, do not rerun initialization:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -Release -BuildOnly
 ```
 
-Le mode release vérifie l'accès à la clé avant compilation, signe en v1/v2/v3,
-vérifie l'APK et produit `build/canorama-0.1.1.apk.sha256`. Il n'installe jamais
-l'APK automatiquement, même si `-BuildOnly` est omis. Ne pas installer cette version
-par-dessus un debug avec une autre signature en effaçant les données sans préparation.
+Release mode checks key access before building, signs with v1/v2/v3, verifies the
+APK, and produces `build/canorama-0.1.1.apk.sha256`. It never installs the APK
+automatically, even if `-BuildOnly` is omitted. Do not install this version over
+a debug build with a different signature by clearing data without preparation.
 
-Pour restaurer une identité gérée ailleurs, fournir `CANORAMA_KEYSTORE`,
-`CANORAMA_KEY_ALIAS` et les secrets via `CANORAMA_STORE_PASSWORD` /
-`CANORAMA_KEY_PASSWORD`, ou `CANORAMA_PASSWORD_FILE` chiffré pour le compte Windows.
-Une clé PKCS12 utilise le même mot de passe pour le stockage et la clé privée.
-Ne jamais placer ces valeurs dans le dépôt, un ticket ou une commande enregistrée.
+To restore an identity managed elsewhere, provide `CANORAMA_KEYSTORE`,
+`CANORAMA_KEY_ALIAS`, and secrets through `CANORAMA_STORE_PASSWORD` /
+`CANORAMA_KEY_PASSWORD`, or `CANORAMA_PASSWORD_FILE` encrypted for the Windows account.
+A PKCS12 key uses the same password for the store and private key.
+Never put these values in the repository, an issue, or a recorded command.
 
-### Sauvegarde de la clé
+### Key backup
 
-La sauvegarde hors PC reste à effectuer par le propriétaire. Garder une copie
-protégée du fichier PKCS12 et conserver son mot de passe dans un gestionnaire de
-mots de passe ou un autre support sécurisé indépendant. Copier seulement
-`password.dpapi` sur une autre machine ne constitue pas une sauvegarde portable.
-Pour transférer manuellement le mot de passe au gestionnaire sans l'afficher dans
-la console, depuis une session Windows privée :
+The owner still needs to make an off-PC backup. Keep a protected copy of the
+PKCS12 file and store its password in a password manager or another independent
+secure medium. Copying only `password.dpapi` to another machine is not a portable
+backup. To transfer the password manually to the manager without displaying it
+in the console, from a private Windows session:
 
 ```powershell
 . ./android/app/release-signing.ps1
@@ -186,10 +188,10 @@ $configuration = Get-CanoramaSigningConfiguration
 Invoke-CanoramaSigningEnvironment $configuration {
     Set-Clipboard -Value $env:CANORAMA_SIGN_STORE_PASSWORD
 }
-# Coller dans le gestionnaire de mots de passe, puis vider le presse-papiers.
+# Paste into the password manager, then clear the clipboard.
 Set-Clipboard -Value ''
 ```
 
-Cette étape n'est pas exécutée automatiquement. Vérifier la restauration de la
-copie et du mot de passe avant de compter sur cette sauvegarde. Sans la même clé,
-les futures mises à jour directes du paquet existant peuvent devenir impossibles.
+This step is not performed automatically. Verify restoration of the copy and
+password before relying on this backup. Without the same key, future direct
+updates of the existing package may become impossible.

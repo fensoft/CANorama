@@ -1,39 +1,41 @@
 # CANorama
 
-## Lancement local dans VS Code
+## Running locally in VS Code
 
-- **Fenêtre Agents → Run Primary Task** : lance **Émulateur + simulateur CAN** (tâche marquée `inAgents`).
-- **F5 / Exécuter et déboguer** : choisir **Émulateur + simulateur CAN**.
-- **Terminal → Exécuter la tâche** : choisir **Émulateur + simulateur CAN**.
-- Chaque outil peut aussi se lancer seul avec son entrée dédiée.
+- **Agents window → Run Primary Task**: starts **Émulateur + simulateur CAN** (the task marked `inAgents`).
+- **F5 / Run and Debug**: select **Émulateur + simulateur CAN**.
+- **Terminal → Run Task**: select **Émulateur + simulateur CAN**.
+- Each tool can also be started separately using its dedicated entry.
 
-F5 ouvre les outils dans des terminaux distincts ; la tâche principale les lance
-en parallèle depuis une seule commande Windows, avec les journaux dans
-`tools/dev-launch/` (sans attacher de débogueur Java/C++).
-Ces entrées réutilisent l'AVD **C4_Autoradio** et le simulateur déjà
-compilé, et évitent de relancer une instance détectée. Interface web :
-[Atelier CAN](http://localhost:8888/), port TCP Android **29500**.
+The current task label **Émulateur + simulateur CAN** means **Emulator + CAN simulator**.
 
-Tableau de bord Android configurable par DBC et associations de signaux CAN,
-avec liaison USB/TCP vers une passerelle ESP32/Windows et synchronisation HTTPS
-facultative vers un backend Home Assistant.
+F5 opens the tools in separate terminals; the primary task starts them
+in parallel from a single Windows command, with logs stored in
+`tools/dev-launch/` (without attaching a Java/C++ debugger).
+These entries reuse the **C4_Autoradio** AVD and the existing simulator
+build, and avoid restarting a detected instance. Web interface:
+[CAN Workshop](http://localhost:8888/), Android TCP port **29500**.
 
-La version Android préparée est **0.1.1**, avec signature de diffusion distincte,
-envoi automatique configuré et gestion des captures/envois. Elle reste expérimentale :
-les essais matériels ont été écartés de cette préparation. Consulter le
-[bilan de version](android/app/RELEASE_0.1_REVIEW.md).
+An Android dashboard configurable through DBC files and CAN signal mappings,
+with a USB/TCP connection to an ESP32/Windows gateway and optional HTTPS
+synchronization with a Home Assistant backend.
 
-- [Application Android](android/app/README.md) et [installation/compilation](android/app/INSTALL.md).
-- [Confidentialité et données transmises](android/app/PRIVACY.md).
-- [Passerelle CAN ESP32 et Windows](esp/README.md).
-- [Backend Home Assistant facultatif](ha_addons/c4_backend/README.md).
-- [Licence MIT du code original](LICENSE) et [composants/visuels tiers](android/app/LICENSING.md).
+The prepared Android version is **0.1.1**, with a separate release signing identity,
+configured automatic uploads, and capture/upload management. It remains experimental:
+hardware testing was excluded from this preparation. See the
+[release review](android/app/RELEASE_0.1_REVIEW.md).
 
-Les références embarquées sont principalement PSA. Une configuration DBC ne
-constitue pas une validation universelle ni une preuve de décodage correct sur
-un véhicule. Les fonctions matérielles expérimentales doivent être validées sur
-le matériel cible ; elles ne remplacent pas les instruments d'origine.
+- [Android application](android/app/README.md) and [installation/build instructions](android/app/INSTALL.md).
+- [Privacy and uploaded data](android/app/PRIVACY.md).
+- [ESP32 and Windows CAN gateway](esp/README.md).
+- [Optional Home Assistant backend](ha_addons/c4_backend/README.md).
+- [MIT license for original code](LICENSE) and [third-party components/artwork](android/app/LICENSING.md).
 
-Les outils locaux, données utilisateur, clés de signature et travaux privés sont
-exclus de Git. Les APK doivent être distribués comme pièces de version identifiées,
-avec leur signature et leur SHA-256, une fois les points bloquants résolus.
+The bundled references primarily cover PSA vehicles. A DBC configuration is
+neither universal validation nor evidence of correct decoding on a particular
+vehicle. Experimental hardware features must be validated on the target
+hardware; they do not replace the vehicle's original instruments.
+
+Local tools, user data, signing keys, and private work are excluded from Git.
+APKs must be distributed as identified release assets, with their signature
+and SHA-256 checksum, once the blocking issues have been resolved.

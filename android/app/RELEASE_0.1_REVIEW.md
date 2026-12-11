@@ -1,121 +1,124 @@
-# Bilan Android avant diffusion 0.1
+# Android pre-release 0.1 review
 
-Ce bilan décrit la préparation locale de 0.1.0. La version suivante **0.1.1 (2)**
-ajoute l'updater et la publication GitHub Actions : voir ses
-[notes de version](RELEASE_NOTES_0.1.1.md) et la [procédure CI](GITHUB_RELEASES.md).
+This review describes local preparation of 0.1.0. The next version, **0.1.1 (2)**,
+adds the updater and GitHub Actions publishing: see its
+[release notes](RELEASE_NOTES_0.1.1.md) and the [CI procedure](GITHUB_RELEASES.md).
 
-Date : 4 décembre 2026. **Les corrections et la préparation demandées sont réalisées
-pour une distribution APK expérimentale 0.1.0 (1).** Aucun code ni APK n'a été publié
-sur GitHub dans cette passe. Les essais physiques ont été explicitement écartés ;
-les validations JVM/émulateur ne constituent pas une validation sur véhicule.
+Date: December 4, 2026. **The requested fixes and preparation are complete for
+an experimental 0.1.0 (1) APK distribution.** No code or APK was published to
+GitHub during this pass. Physical testing was explicitly excluded;
+JVM/emulator validation is not vehicle validation.
+French control names below identify the application's current UI labels.
 
-## Comportement retenu
+## Selected behavior
 
-- [x] Envoi automatique conservé après configuration du serveur HTTPS et du jeton,
-  avec explication dans le dialogue de synchronisation. Les trajets terminés,
-  captures arrêtées/enregistrées et références DBC sont concernés ; aucune
-  confirmation par lot n'est ajoutée. Le bouton indique « Arrêter et envoyer ».
-- [x] « Gérer les captures et leurs envois → Tout supprimer » arrête la capture,
-  efface trames, marqueurs, sessions et copies de captures de la file SQLite.
-  Les trajets et références DBC sont préservés.
-- [x] « Annuler les envois » retire les lots CAN en attente, en conservant les trames
-  locales et le watermark pour ne pas remettre les anciens lots en file. Les
-  nouveaux enregistrements continuent à être envoyés automatiquement.
-- [x] Un verrou partagé bloque les nouveaux transferts pendant ces opérations,
-  invalide le transfert en cours, déconnecte HTTP et attend sa sortie avant de
-  confirmer. Une copie déjà reçue sur le serveur ne peut pas être rappelée.
-- [x] La purge SQLite est transactionnelle ; un callback CAN tardif ne peut pas
-  recréer une session supprimée. L'état occupé survit à la recréation de l'activité.
-- [x] Les événements de fermeture/changement d'état caméra exigent une permission
-  d'émetteur de niveau signature. Une autre application non autorisée est refusée.
+- [x] Automatic uploading retained after HTTPS server and token configuration,
+  with an explanation in the synchronization dialog. This covers completed trips,
+  stopped/saved captures, and DBC references; no per-batch confirmation is added.
+  The button reads “Arrêter et envoyer” (Stop and send).
+- [x] “Gérer les captures et leurs envois → Tout supprimer” (Manage captures and
+  uploads → Delete all) stops capture and deletes frames, markers, sessions, and
+  capture copies from the SQLite queue. Trips and DBC references are preserved.
+- [x] “Annuler les envois” (Cancel uploads) removes pending CAN batches while
+  retaining local frames and the watermark to avoid requeuing old batches.
+  New recordings continue to be uploaded automatically.
+- [x] A shared lock blocks new transfers during these operations, invalidates the
+  current transfer, disconnects HTTP, and waits for it to exit before confirming.
+  A copy already received by the server cannot be recalled.
+- [x] SQLite purging is transactional; a late CAN callback cannot recreate a
+  deleted session. The busy state survives activity recreation.
+- [x] Camera close/state-change events require a signature-level sender
+  permission. Other unauthorized applications are rejected.
 
-## Confidentialité, sources et ressources
+## Privacy, sources, and resources
 
-- [x] Ancien serveur personnel retiré des valeurs par défaut Android et remplacé
-  par des exemples `example.org` dans la documentation backend. Aucune valeur
-  serveur/jeton n'est préconfigurée sur une installation neuve.
-- [x] Auto Backup explicitement désactivé. Les préférences et bases restent privées
-  à l'application ; le jeton n'a pas de chiffrement applicatif spécifique. Les
-  transferts entre appareils restent à vérifier selon le constructeur.
-- [x] Règles Git pour exclure outils locaux, compilations, données, clés, profils
-  navigateur/émulateur, notes privées, décompilations et prototypes hors projet.
-  Elles n'effacent pas d'éventuels secrets déjà présents dans un historique distant.
-- [x] Ancienne interface web et référence d'image inutilisées exclues de l'APK ;
-  l'ancienne référence du véhicule est aussi exclue du futur dépôt.
-- [x] Voiture grise trois portes/toit panoramique ImageGen intégrée au radar.
-  Sa provenance de génération est documentée ; celle de la référence antérieure
-  n'est pas attestée et la génération n'est pas une certification de droits tiers.
-- [x] Code original sous [MIT](../../LICENSE), copie embarquée et attributions
-  Apache-2.0/Lucide-Feather conservées. Voir [LICENSING](LICENSING.md).
-- [x] [Notice de confidentialité](PRIVACY.md) et [guide d'installation](INSTALL.md)
-  décrivent les données, destinations, déclenchements, purge et limites actuelles.
+- [x] Former personal server removed from Android defaults and replaced with
+  `example.org` examples in backend documentation. No server/token value is
+  preconfigured on a fresh installation.
+- [x] Auto Backup explicitly disabled. Preferences and databases remain private
+  to the application; the token has no specific application-level encryption.
+  Device-to-device transfers still need checking for each manufacturer.
+- [x] Git rules exclude local tools, builds, data, keys, browser/emulator profiles,
+  private notes, decompilations, and out-of-project prototypes. They do not erase
+  any secrets already present in remote history.
+- [x] Old unused web interface and reference image excluded from the APK; the
+  old vehicle reference is also excluded from the future repository.
+- [x] ImageGen grey three-door/panoramic-roof car integrated into the radar.
+  Its generation provenance is documented; that of the earlier reference is
+  unattested, and generation is not certification of third-party rights.
+- [x] Original code under [MIT](../../LICENSE), bundled copy and
+  Apache-2.0/Lucide-Feather attributions retained. See [LICENSING](LICENSING.md).
+- [x] [Privacy notice](PRIVACY.md) and [installation guide](INSTALL.md) describe
+  current data, destinations, triggers, purging, and limitations.
 
-Le scan des fichiers destinés à publication utilise un index Git temporaire, sans
-créer de dépôt à la racine ni envoyer de code. Il vérifie des motifs sensibles,
-pas l'absence de tout secret imaginable. Le contact public d'un mainteneur dans
-miniz est conservé. Les archives tierces/binaires ne sont pas déclarées intégralement
-auditées. Le paquet `com.fensoft.c4` est une identité technique publique conservée
-pour la continuité des données et des mises à jour.
+The scan of files intended for publication uses a temporary Git index, without
+creating a repository at the root or sending code. It checks sensitive patterns,
+not the absence of every conceivable secret. A maintainer's public contact in
+miniz is retained. Third-party archives/binaries are not claimed to have been
+fully audited. The `com.fensoft.c4` package is a public technical identity retained
+for data and update continuity.
 
-## Version et signature
+## Version and signing
 
-- [x] `versionName=0.1.0`, `versionCode=1`, évolution monotone documentée.
-- [x] Clé durable RSA3072, certificat CN=CANorama, créée hors dépôt/Dropbox dans
-  `%LOCALAPPDATA%/CANorama/signing`. Mot de passe aléatoire protégé par DPAPI et
-  dossier limité au compte Windows et SYSTEM. Les secrets ne sont pas en arguments.
-- [x] Mode `-Release` séparé du debug, prévalidation de la clé avant compilation,
-  signature v1/v2/v3, vérification et génération du SHA-256. Aucun déploiement
-  automatique, même sans `-BuildOnly`.
-- [x] Tests de signature confinés à leurs artefacts de fixture, sans écrasement du
-  livrable principal ni utilisation de la clé durable.
-- [x] APK `build/canorama-0.1.0.apk`, fichier `.sha256` et
-  [notes de version](RELEASE_NOTES_0.1.0.md) préparés.
-- [ ] **Sauvegarde hors PC de la clé et de son mot de passe à effectuer par le
-  propriétaire**, selon le guide. Le fichier DPAPI seul n'est pas portable.
+- [x] `versionName=0.1.0`, `versionCode=1`, monotonic progression documented.
+- [x] Long-term RSA3072 key, CN=CANorama certificate, created outside the
+  repository/Dropbox in `%LOCALAPPDATA%/CANorama/signing`. Random password
+  protected by DPAPI and directory restricted to the Windows account and SYSTEM.
+  Secrets are not passed as arguments.
+- [x] `-Release` mode separate from debug, key prevalidation before compilation,
+  v1/v2/v3 signing, verification, and SHA-256 generation. No automatic deployment,
+  even without `-BuildOnly`.
+- [x] Signing tests confined to fixture artifacts, without overwriting the main
+  deliverable or using the long-term key.
+- [x] APK `build/canorama-0.1.0.apk`, `.sha256` file, and
+  [release notes](RELEASE_NOTES_0.1.0.md) prepared.
+- [ ] **The owner still needs to back up the key and its password off-PC**,
+  following the guide. The DPAPI file alone is not portable.
 
-La nouvelle signature empêche une mise à jour directe d'un ancien APK debug sous
-une autre clé. Préserver les données utiles avant toute décision de désinstallation.
-Une installation de release n'a pas été imposée à l'émulateur ni à l'autoradio.
+The new signature prevents direct updating of an old debug APK signed with
+another key. Preserve useful data before deciding to uninstall.
+A release installation was not forced onto the emulator or head unit.
 
-## Vérifications
+## Checks
 
-- [x] Tests SQLite : sauvegarde/arrêt automatique, annulation, purge des copies,
-  rollback transactionnel en cas d'échec, callback tardif, réouverture et maintien
-  des identités stables ; les trajets ne sont pas supprimés avec les captures.
-- [x] Tests du verrou de transfert : déconnexion, invalidation de lease, ordre de
-  purge, absence d'ancien envoi après suppression, reprise après erreur.
-- [x] Vraie méthode `SimulationService.syncCaptures` avec HTTPS simulé sans réseau :
-  premier lot bloqué, annulation par disconnect avant timeout, deux lots purgés,
-  pas de second envoi puis nouvelle capture envoyée et acquittée avec le bon ID.
-- [x] Instrumentation caméra : RED avant correction puis quatre cas GREEN, deux
-  événements externes refusés et deux événements internes autorisés.
-- [x] Vraie recréation d'activité pendant purge : RED avant correction puis GREEN,
-  vrai clic de nouvelle capture refusé et suppression de la base isolée terminée.
-- [x] Tests de signature : refus d'absence/mauvaise clé avant compilation, DPAPI,
-  ACL, refus d'écrasement, signatures, checksum, identité distincte du debug et
-  absence de déploiement automatique. Le test ne remplace pas l'APK principal.
-- [x] Compilation depuis clone Git local propre avec SDK/JDK externes, espace et
-  accent dans le chemin et vérification des hashes figés. Entrées D8 en UTF-8.
-- [x] Contrôles précédents toujours applicables aux composants inchangés :
-  associations/mesures, pont CAN, apprentissage, décodage DBC, file DBC, six entrées,
-  interface de réglages et 77 conversions DBC ; comparaison cantools 45.3.0 B5
-  (298 trames, 2 745 signaux). Backend local : 146 tests passés.
-- [x] SHA-256 de SnakeYAML et PSA-RE conformes à la provenance ; requête OSV pour
-  25 versions Java/Vue/Python épinglées sans avis retourné au moment du contrôle.
-  Cette recherche n'est pas un audit exhaustif de sécurité ou du firmware.
-- [ ] Essais autoradio/ESP physiques : **écartés à la demande du propriétaire**.
-- [ ] Backend Home Assistant déployé, transfert entre appareils et historique
-  GitHub distant : non validés dans cette passe.
+- [x] SQLite tests: automatic save/stop, cancellation, copy purging, transactional
+  rollback on failure, late callback, reopening, and stable identity retention;
+  trips are not deleted along with captures.
+- [x] Transfer-lock tests: disconnection, lease invalidation, purge order, no old
+  uploads after deletion, recovery after an error.
+- [x] Real `SimulationService.syncCaptures` method with network-free simulated
+  HTTPS: first batch blocked, cancellation through disconnect before timeout,
+  two batches purged, no second upload, then a new capture uploaded and
+  acknowledged with the correct ID.
+- [x] Camera instrumentation: RED before the fix, then four GREEN cases, two
+  external events rejected and two internal events authorized.
+- [x] Real activity recreation during purging: RED before the fix, then GREEN;
+  an actual new-capture click rejected and isolated database deletion completed.
+- [x] Signing tests: missing/wrong key rejected before compilation, DPAPI, ACLs,
+  overwrite refusal, signatures, checksum, identity distinct from debug, and no
+  automatic deployment. The test does not replace the main APK.
+- [x] Build from a clean local Git clone with external SDK/JDK, a space and
+  accented character in the path, and pinned-hash verification. D8 inputs in UTF-8.
+- [x] Previous checks still applicable to unchanged components: mappings/measurements,
+  CAN bridge, learning, DBC decoding, DBC queue, six inputs, settings interface,
+  and 77 DBC conversions; cantools 45.3.0 B5 comparison (298 frames, 2,745 signals).
+  Local backend: 146 tests passed.
+- [x] SnakeYAML and PSA-RE SHA-256 match provenance; OSV query for 25 pinned
+  Java/Vue/Python versions returned no advisories at the time of checking.
+  This search is not an exhaustive security or firmware audit.
+- [ ] Physical head-unit/ESP testing: **excluded at the owner's request**.
+- [ ] Deployed Home Assistant backend, device-to-device transfer, and remote
+  GitHub history: not validated during this pass.
 
-## Limites de la 0.1
+## 0.1 limitations
 
-TCP CAN sans authentification/TLS, à réserver à USB ou un réseau de confiance ;
-CAN classique et références embarquées principalement PSA, sans compatibilité
-universelle validée ; vidéo CVBS spécifique à l'autoradio QF 7862. La durée de
-conservation n'est pas limitée automatiquement. Les captures déclarent encore
-`source=simulation` côté backend, même si une source CAN réelle est connectée.
+CAN TCP without authentication/TLS: use USB or a trusted network; classic CAN
+and mainly PSA bundled references, without validated universal compatibility;
+CVBS video specific to the QF 7862 head unit. Retention is not automatically
+limited. Captures still declare `source=simulation` to the backend, even when
+a real CAN source is connected.
 
-La cible API 28/compilation API 29 prépare un APK GitHub, pas une soumission Google
-Play actuelle : les [exigences Google Play](https://support.google.com/googleplay/android-developer/answer/11926878)
-nécessitent un chantier SDK et permissions distinct. Les permissions spéciales
-HOME, superposition et réglages système doivent être validées sur le matériel cible.
+Target API 28/build API 29 prepares a GitHub APK, not a current Google Play
+submission: [Google Play requirements](https://support.google.com/googleplay/android-developer/answer/11926878)
+require separate SDK and permission work. Special HOME, overlay, and system-settings
+permissions must be validated on the target hardware.

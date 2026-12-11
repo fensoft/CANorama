@@ -1,325 +1,320 @@
-# Instructions pour les prochaines sessions — passerelle CAN
+# Instructions for future sessions — CAN bridge
 
-Ces instructions s'appliquent au projet ESP/Windows dans ce dossier. Le cœur est
-commun aux deux plateformes ; le client Android se trouve dans le dossier voisin.
-Conserver ce fichier à jour lorsque l'architecture ou les commandes changent.
+These instructions apply to the ESP/Windows project in this directory. The core
+is shared by both platforms; the Android client is in the neighboring directory.
+Keep this file current when the architecture or commands change.
 
-## Avant de modifier
+## Before editing
 
-1. Lire [README.md](README.md) pour le fonctionnement et la mise en route.
-2. Lire [PROTOCOL.md](PROTOCOL.md) avant toute modification d'API ou de transport.
-3. Vérifier le code et l'état réel du matériel/processus : ne pas considérer une
-   ancienne compilation ou un numéro de port COM comme une preuve actuelle.
-4. Les décisions utilisateur récapitulées ici remplacent les propositions
-   historiques des documents de conception, notamment les anciennes partitions.
+1. Read [README.md](README.md) for operation and setup.
+2. Read [PROTOCOL.md](PROTOCOL.md) before any API or transport change.
+3. Check the code and actual hardware/process state: do not treat an old build
+   or a COM port number as current evidence.
+4. The user decisions summarized here supersede historical proposals in design
+   documents, especially old partition layouts.
 
-Cibler les recherches sur les sources utiles. Les dossiers de compilation,
-`managed_components/` et les SDK voisins sont volumineux ; éviter de les parcourir
-récursivement pour une simple recherche de code applicatif. Ne pas modifier les
-fichiers générés pour corriger un problème de source.
+Target searches at relevant sources. Build directories, `managed_components/`
+and neighboring SDKs are large; avoid recursively scanning them for a simple
+application-code search. Do not edit generated files to fix a source problem.
 
-## Architecture à préserver
+## Architecture to preserve
 
-- Sens RX/TX demandé : point de vue autoradio. En backend simulé, générateur et
-  bibliothèque (envoi unique, lecture, reset) injectent de vraies RX dans le cœur
-  et donc dans les conditions des plugins ; les plugins émettent des TX. Sur le
-  matériel, les émissions manuelles/bibliothèque/plugins restent des TX confirmés.
-  Ne pas inverser seulement les libellés, ni permettre de forcer RX physique par
-  un champ client. `Bridge::send(frame,true)` désigne le véhicule simulé, tandis
-  que le callback plugin utilise le chemin TX par défaut. Exemples CDC bruts dans
+- Requested RX/TX direction: head unit's perspective. On the simulated backend,
+  the generator and library (single send, playback, reset) inject real RX into
+  the core and therefore plugin conditions; plugins emit TX. On hardware,
+  manual/library/plugin transmissions remain confirmed TX.
+  Do not simply reverse labels or allow a client field to force physical RX.
+  `Bridge::send(frame,true)` denotes the simulated vehicle, while the plugin
+  callback uses the default TX path. Raw CDC examples are in
   [examples/cdcemu-vehicle-inputs.json](examples/cdcemu-vehicle-inputs.json).
-  Les deux modèles ont été ajoutés aux indices12/13 de la bibliothèque Windows
-  existante et laissés en lecture fixe500 ms ; anciens modèles/pauses conservés.
-  Moniteur réel vérifié : 0x036/0x131 RX et six réponses CDC TX. Pas de flash ESP
-  pour ce correctif de simulation ; compilation du cœur ESP validée.
-  Le modèle Radio active `0x131` utilise **DLC6, `800001000100`**, conforme à la
-  DBC active `AUDIO_SOURCE_COMMAND: 6` ; ne pas recopier le DLC8 du sous-ensemble
-  historique CDCEmu. Régression web : décoder le modèle d’exemple avec la DBC de
-  référence indépendante, sans assouplir la validation du décodeur. Bibliothèque
-  réelle corrigée en place et lecture500 ms conservée ; nouveaux RX à6 octets et
-  décodage des11 signaux vérifiés, anciennes trames historiques non réécrites.
-  Dernière clarification : Contact actif et Radio ON sont **uniquement des
-  modèles indépendants de la bibliothèque du simulateur**, sans préfixe CDCEmu et
-  sans lancement automatique avec le plugin. Ils doivent rester arrêtés tant que
-  l’utilisateur ne lance pas leur lecture. Le profil ESP déclare ces ID comme
-  entrées RX pour ses conditions, jamais comme sorties TX. L’ancien état de
-  démonstration « deux lectures actives500 ms » n’est plus l’état voulu.
-  La bibliothèque contient désormais quatre modèles fixes indépendants : Contact
-  ON/OFF (0x036, DLC8) et Radio ON/OFF (0x131, DLC6), indices12 à15 au moment de
-  l’ajout. Aucun n’est lancé automatiquement. Les deux états ne diffèrent que du
-  bit de contact ou d’activation radio ; le plugin et son JSON restent inchangés.
+  The two presets were added at indices 12/13 of the existing Windows library
+  and left playing at a fixed 500 ms; old presets/pauses were preserved.
+  Actual monitor verified: 0x036/0x131 RX and six CDC TX responses. No ESP flash
+  for this simulation fix; ESP core compilation validated.
+  The Radio active `0x131` preset uses **DLC6, `800001000100`**, matching the active
+  `AUDIO_SOURCE_COMMAND: 6` DBC; do not copy DLC8 from the historical CDCEmu subset.
+  Web regression: decode the example preset with the independent reference DBC,
+  without relaxing decoder validation. Actual library corrected in place and
+  500 ms playback preserved; new 6-byte RX and decoding of all 11 signals
+  verified, old historical frames not rewritten.
+  Latest clarification: Contact active and Radio ON are **only independent
+  simulator-library presets**, without a CDCEmu prefix or automatic startup
+  with the plugin. They must stay stopped until the user starts playback.
+  The ESP profile declares these IDs as RX condition inputs, never TX outputs.
+  The old “two active 500 ms playbacks” demonstration is no longer the desired state.
+  The library now contains four independent fixed presets: Contact ON/OFF
+  (0x036, DLC8) and Radio ON/OFF (0x131, DLC6), indices 12 to 15 when added.
+  None starts automatically. The two states differ only in the ignition or radio
+  activation bit; the plugin and its JSON remain unchanged.
 
-- Décision utilisateur la plus récente : **Android reste la source de vérité**.
-  Catalogue embarqué `android/app/assets/plugins/index.json`, plusieurs plugins
-  possibles, CDCEmu en premier. UI limitée à Lancer/Arrêter et Voir le log : ne pas
-  réintroduire ajout/édition/import/suppression/synchronisation manuelle. Anciennes
-  préférences éditables conservées mais ignorées ; Android réconcilie la copie ESP,
-  supprime les ID non répertoriés et applique les diminutions avant augmentations.
-  `plugin_log` fournit un journal RAM distinct par plugin (64 entrées/pages4,
-  curseur boot+seq, contrôle des lignes2048), sans écriture flash. Viewer Android
-  limité à200 lignes ; arrêter son polling à la fermeture et ne pas réécrire les
-  libellés inchangés à chaque requête. Bloquer les doubles appuis pendant commande.
-  Simplification déployée sur emulator-5554 et sur les moteurs Windows/ESP : UI
-  lancement/arrêt/log vérifiée en réel, définition CDCEmu inchangée, journal lu sur
-  l’ESP après reset. Pour remplacer un serveur Windows, utiliser
-  `$ErrorActionPreference='Stop'`, vérifier son chemin/PID, attendre `WaitForExit`
-  après arrêt puis copier/lancer ; ne pas continuer après un arrêt refusé, sous
-  peine de lancer deux anciennes instances sur les mêmes ports réutilisables.
+- Latest user decision: **Android remains the source of truth**.
+  Packaged catalogue `android/app/assets/plugins/index.json`, multiple plugins
+  supported, CDCEmu first. UI restricted to Run/Stop and View log: do not
+  reintroduce manual add/edit/import/delete/sync. Old editable preferences are
+  preserved but ignored; Android reconciles the ESP copy, deletes unlisted IDs
+  and applies shrinking updates before growing ones.
+  `plugin_log` provides a separate RAM journal per plugin (64 entries/pages of 4,
+  boot+seq cursor, 2048-byte line checks), with no flash writes. Android viewer
+  limited to 200 lines; stop polling when it closes and do not rewrite unchanged
+  labels on each request. Block double taps while a command is pending.
+  Simplification deployed on emulator-5554 and Windows/ESP engines: run/stop/log
+  UI verified live, CDCEmu definition unchanged, journal read on ESP after reset.
+  To replace a Windows server, use `$ErrorActionPreference='Stop'`, verify its
+  path/PID, wait for `WaitForExit` after stopping, then copy/start; do not continue
+  after a refused stop, or two old instances may run on the same reusable ports.
 
-- Plugins ESP : [core/plugin.cpp](core/plugin.cpp), JSON générique à bus numériques
-  0/1 (ne pas modifier les libellés du protocole existant). Validation bornée avant
-  parsing récursif, transfert 768 octets et hash, sauvegarde atomique LittleFS
-  collection `esp-plugins.json` + `esp-plugin-<id>.json` (ancien `default` conserve
-  `esp-plugin.json`), cache RX seul, conditions fraîches et reprise après période
-  complète sans rattrapage. Une erreur TX ou changement de backend arrête et
-  sauvegarde l’arrêt de tous les plugins ; aucun contournement du mode écoute seule. Ne pas réarmer
-  automatiquement une panne. Lire la section plugin du [protocole](PROTOCOL.md).
-  Tests dans [tests/plugin_tests.hpp](tests/plugin_tests.hpp), inclus au natif,
-  et test TCP dans [tests/integration.py](tests/integration.py).
-  Le test TCP est autonome dans ESP : scénario stable dans
-  [tests/fixtures/cdc-plugin.json](tests/fixtures/cdc-plugin.json), aucune lecture
-  des assets Android. Ce n’est pas une configuration de production ; Android
-  reste maître du vrai catalogue. Suite15 tests vérifiée dans un dossier jetable
-  ne contenant que les entrées ESP nécessaires et le binaire Windows compilé.
+- ESP plugins: [core/plugin.cpp](core/plugin.cpp), generic JSON with numeric buses
+  0/1 (do not change existing protocol labels). Bounded validation before recursive
+  parsing, 768-byte transfers and hash, atomic LittleFS persistence with collection
+  `esp-plugins.json` + `esp-plugin-<id>.json` (legacy `default` retains
+  `esp-plugin.json`), RX-only cache, fresh conditions and resumption after a full
+  period without catch-up. A TX error or backend change stops all plugins and
+  persists their stopped state; no listen-only bypass. Do not automatically
+  rearm a fault. Read the plugin section of the [protocol](PROTOCOL.md).
+  Tests in [tests/plugin_tests.hpp](tests/plugin_tests.hpp), included in native
+  tests, and TCP test in [tests/integration.py](tests/integration.py).
+  The TCP test is self-contained within ESP: stable scenario in
+  [tests/fixtures/cdc-plugin.json](tests/fixtures/cdc-plugin.json), no Android
+  asset reads. This is not a production configuration; Android remains the
+  authority for the real catalogue. The 15-test suite was verified in a disposable
+  directory containing only required ESP inputs and the compiled Windows binary.
 
-| Partie | Sources de référence |
+| Part | Reference sources |
 |---|---|
-| Trames brutes, tampon, sources CAN, commandes, API HTTP | [core/bridge.hpp](core/bridge.hpp), [core/bridge.cpp](core/bridge.cpp) |
-| JSON commun | [core/json.hpp](core/json.hpp) |
-| Persistance, archives gzip et activation atomique | [core/storage.cpp](core/storage.cpp), [core/sha256.cpp](core/sha256.cpp) |
-| Adaptateur ESP : USB, Wi-Fi, HTTP, LittleFS, GPIO et mémoire | [main/main.cpp](main/main.cpp) |
-| Serveur Windows : Winsock et boucle non bloquante | [native/main.cpp](native/main.cpp) |
-| Interface web et codec DBC dans le navigateur | [web/app.js](web/app.js), [web/dbc.js](web/dbc.js), [web/index.html](web/index.html), [web/style.css](web/style.css) |
-| Transport Android, reprise et compression DBC | [CanBridge.java](../android/app/src/com/fensoft/c4/CanBridge.java), [CanWire.java](../android/app/src/com/fensoft/c4/CanWire.java) |
+| Raw frames, buffer, CAN sources, commands, HTTP API | [core/bridge.hpp](core/bridge.hpp), [core/bridge.cpp](core/bridge.cpp) |
+| Shared JSON | [core/json.hpp](core/json.hpp) |
+| Persistence, gzip archives and atomic activation | [core/storage.cpp](core/storage.cpp), [core/sha256.cpp](core/sha256.cpp) |
+| ESP adapter: USB, Wi-Fi, HTTP, LittleFS, GPIO and memory | [main/main.cpp](main/main.cpp) |
+| Windows server: Winsock and nonblocking loop | [native/main.cpp](native/main.cpp) |
+| Web interface and browser DBC codec | [web/app.js](web/app.js), [web/dbc.js](web/dbc.js), [web/index.html](web/index.html), [web/style.css](web/style.css) |
+| Android transport, resumption and DBC compression | [CanBridge.java](../android/app/src/com/fensoft/c4/CanBridge.java), [CanWire.java](../android/app/src/com/fensoft/c4/CanWire.java) |
 
-- Deux implémentations de la même abstraction : CAN simulé et CAN physique TWAI
-  (activation explicitement demandée le 2026-12-10). ESP démarre en **physique**,
-  Windows en simulé ; aucun repli automatique en cas d'échec matériel.
-  `main/physical_can.cpp` utilise `esp_driver_twai` du snapshot v0.1 ; ne pas revenir au
-  pilote TWAI legacy, incompatible avec les contrôleurs CAN FD du C5.
-  Première voie Confort TX4/RX5 à 125000 bit/s par défaut ; voie Chargeur CD
-  désactivée (-1/-1) tant que son câblage n'est pas renseigné. GPIO/débits sont
-  configurables dans Kconfig. Écoute seule par défaut (aucun TX/ACK) ; désactiver
-  CAN_LISTEN_ONLY à la compilation uniquement avec matériel/SDK v1.x permettant
-  la confirmation TX. La v0.1 reste en écoute seule (ancienne API TX ambiguë).
-  Valider toutes les collisions CAN/KEY/mémoire/USB/UART/boot avant configuration.
-  Files et callbacks RX/TX en RAM interne, ISR en IRAM via TWAI_ISR_CACHE_SAFE,
-  alloués avant la mesure SPIRAM du ring. TX avec buffers stables, confirmation
-  bornée 20 ms, fail_retry_cnt=0 ; une échéance expirée n'est pas un succès et ne
-  doit pas provoquer de réémission automatique. Les échecs de rejeu le mettent
-  en pause, les changements de backend retirent les anciens rejeux. Un ancien
-  rejeu restauré ne doit jamais migrer vers le physique au démarrage.
-  Bus-off : diagnostic explicite, resélection du physique pour réinitialiser
-  et détruire les transactions ; disable/enable seul conserverait les pointeurs
-  TX dans le pilote IDF et pourrait les réémettre. Aucun flash/test électrique
-  implicite. État et pertes via can_hardware/backend_error dans /api/status.
-- Deux libellés de bus : `Confort` et `Chargeur CD`. CAN classique, DLC 0–8,
-  identifiants standard/étendus ; le drapeau étendu reste distinct même pour un
-  identifiant numérique inférieur à `0x800`. Pas de CAN FD dans ce périmètre.
-- La passerelle transporte du CAN **brut**, sans DBC requise pour lire/écrire.
-  L'interprétation DBC appartient au navigateur et, indépendamment, à Android.
-  L'ESP valide une archive mais ne conserve pas de copie décompressée en stockage.
-- Garder les règles communes dans le cœur C++, les accès système dans les
-  adaptateurs. Les mutations du cœur sont sérialisées ; un client lent ne doit
-  pas bloquer indéfiniment la capture ou l'interface Android.
+- Two implementations of the same abstraction: simulated CAN and physical TWAI
+  CAN (activation explicitly requested on 2026-12-10). ESP starts in **physical**
+  mode, Windows in simulated; no automatic fallback on hardware failure.
+  `main/physical_can.cpp` uses `esp_driver_twai` from the v0.1 snapshot; do not
+  revert to the legacy TWAI driver, incompatible with the C5's CAN FD controllers.
+  First channel Confort TX4/RX5 at 125000 bit/s by default; Chargeur CD channel
+  disabled (-1/-1) until its wiring is specified. GPIOs/bitrates are configurable
+  in Kconfig. Listen-only by default (no TX/ACK); disable CAN_LISTEN_ONLY at build
+  time only with v1.x hardware/SDK supporting TX confirmation. v0.1 stays
+  listen-only (ambiguous old TX API).
+  Validate all CAN/KEY/memory/USB/UART/boot collisions before configuration.
+  RX/TX queues and callbacks in internal RAM, ISR in IRAM via TWAI_ISR_CACHE_SAFE,
+  allocated before the ring's SPIRAM measurement. TX uses stable buffers, bounded
+  20 ms confirmation, fail_retry_cnt=0; a timeout is not success and must not
+  trigger automatic retransmission. Replay failures pause it; backend changes
+  remove old replays. A restored legacy replay must never migrate to physical
+  mode at startup.
+  Bus-off: explicit diagnostic, reselect physical mode to reset and destroy
+  transactions; disable/enable alone would retain TX pointers in the IDF driver
+  and could retransmit them. No implicit flashing/electrical testing.
+  Status and losses via can_hardware/backend_error in /api/status.
+- Two bus labels: `Confort` and `Chargeur CD`. Classic CAN, DLC 0–8,
+  standard/extended identifiers; the extended flag remains distinct even for
+  a numeric identifier below `0x800`. CAN FD is outside this scope.
+- The bridge carries **raw** CAN, with no DBC required to read/write.
+  DBC interpretation belongs to the browser and, independently, Android.
+  ESP validates an archive but retains no uncompressed copy in storage.
+- Keep shared rules in the C++ core and system access in adapters.
+  Core mutations are serialized; a slow client must not indefinitely block
+  capture or the Android interface.
 
-## Contrats de transport, tampon et dates
+## Transport, buffer and date contracts
 
-- Windows : serveur TCP Android `29500`, HTTP web `8888`. ESP : Android par
-  USB Serial/JTAG natif, HTTP sur Wi-Fi. Une session Android à la fois.
-- Protocole v1 : JSON UTF-8 délimité par LF, 2048 octets maximum par ligne,
-  blocs DBC de 768 octets. Les compteurs/horodatages 64 bits sont des chaînes
-  décimales. Voir le contrat complet dans [PROTOCOL.md](PROTOCOL.md).
-- Aucun log applicatif dans le flux USB. Les logs vont à l'UART. Android tolère
-  les bannières ROM avant le handshake et retente hello sans rouvrir sans cesse
-  le port : son ouverture peut redémarrer la carte.
-- Continuer à enregistrer les trames sans client. Sur ESP, **après** initialisation
-  des services, pilotes, files et piles permanentes, allouer **50 % de la SPIRAM
-  encore libre**, arrondis à un nombre entier de `Frame`. Utiliser `sizeof(Frame)`,
-  pas une taille codée en dur. Le repli actuel est de 256 trames en RAM interne,
-  avec diagnostic explicite. La version Windows a une capacité configurable.
-- Tampon circulaire volatil : écraser les plus anciennes trames à saturation,
-  compter/annoncer les pertes et reprendre avec `boot` + séquence. Un simple
-  envoi au socket n'est pas un accusé de consommation. Le tampon reste disponible
-  jusqu'à écrasement, y compris après accusé, pour permettre une reconnexion.
-- Capture autonome ESP : `core/capture.cpp` compresse les JSONL CAN en gzip
-  sur LittleFS par minute (1 Mio brut maximum par morceau). Écriture par blocs,
-  quota 10 Mio, aucune éviction de captures terminées. `usb_serial_jtag_is_connected`
-  (SOF d'un vrai hôte, pas `hello`/`received`) désactive immédiatement ce journal
-  et clôture le morceau partiel ; retour au mode RAM/transport antérieur même
-  sans lecteur. Une alimentation seule ne compte pas comme un hôte. Une coupure
-  peut perdre le `.part` courant, nettoyé au démarrage sans toucher aux `.gz`.
-  Échecs exposés par `capture_error`, sans casser le ring ni formater LittleFS.
-  `capture_next/get/delete` récupèrent les gzip par blocs <=768 octets, séparés
-  du flux direct. Android les sauvegarde/vérifie avant suppression distante et
-  propose l'export ZIP dans le panneau transport. Aucun rejeu d'actions depuis
-  ces fichiers, aucune date civile inventée pour les anciens boots. Tests :
-  `android/app/tests/run-can-capture-tests.ps1` et tests natifs habituels.
-- Archivage **physique uniquement** : `Bridge::captureEligible` exige la source
-  matérielle sélectionnée/démarrée, l'option autonome et aucun hôte USB. Les
-  trames du simulateur (générateur, send ou rejeux simulés) restent en RAM, sans
-  `.part` ni `.gz`. Clôturer la tranche réelle avant tout changement de source,
-  pour ne pas y mélanger des trames simulées. Ne pas supprimer les anciennes
-  archives physiques à cette occasion. `capture_autonomous` reflète cette garde.
-- Dates estimées côté Android, depuis une ancre échantillonnée avant le transfert :
+- Windows: Android TCP server `29500`, web HTTP `8888`. ESP: Android over native
+  USB Serial/JTAG, HTTP over Wi-Fi. One Android session at a time.
+- Protocol v1: LF-delimited UTF-8 JSON, maximum 2048 bytes per line,
+  768-byte DBC chunks. 64-bit counters/timestamps are decimal strings.
+  See the full contract in [PROTOCOL.md](PROTOCOL.md).
+- No application logs in the USB stream. Logs go to UART. Android tolerates
+  ROM banners before handshake and retries hello without constantly reopening
+  the port: opening it can restart the board.
+- Keep recording frames without a client. On ESP, **after** initializing services,
+  drivers, queues and permanent stacks, allocate **50% of still-free SPIRAM**,
+  rounded to a whole number of `Frame`. Use `sizeof(Frame)`, not a hardcoded size.
+  The current fallback is 256 frames in internal RAM, with an explicit diagnostic.
+  The Windows version has configurable capacity.
+- Volatile ring buffer: overwrite oldest frames when full, count/report losses
+  and resume with `boot` + sequence. Merely sending to a socket does not
+  acknowledge consumption. The buffer remains available until overwritten,
+  including after acknowledgment, to support reconnection.
+- ESP autonomous capture: `core/capture.cpp` compresses CAN JSONL to gzip on
+  LittleFS per minute (maximum 1 MiB raw per segment). Block writes, 10 MiB quota,
+  no eviction of completed captures. `usb_serial_jtag_is_connected` (SOF from a
+  real host, not `hello`/`received`) immediately disables this journal and seals
+  the partial segment; return to prior RAM/transport mode even without a reader.
+  Power alone does not count as a host. A power cut may lose the current `.part`,
+  cleaned at startup without touching `.gz` files.
+  Failures exposed through `capture_error`, without breaking the ring or formatting
+  LittleFS. `capture_next/get/delete` retrieve gzip files in chunks <=768 bytes,
+  separately from the live stream. Android saves/validates them before remote
+  deletion and offers ZIP export in the transport panel. No replay of actions
+  from these files, no invented wall-clock dates for earlier boots. Tests:
+  `android/app/tests/run-can-capture-tests.ps1` and the usual native tests.
+- **Physical-only** archiving: `Bridge::captureEligible` requires the hardware
+  source selected/started, the autonomous option and no USB host. Simulator frames
+  (generator, send or simulated replays) stay in RAM, without `.part` or `.gz`.
+  Seal the physical segment before any source change, to avoid mixing simulated
+  frames into it. Do not delete existing physical archives on this occasion.
+  `capture_autonomous` reflects this guard.
+- Dates estimated on Android from an anchor sampled before transfer:
   `date_trame_ms = date_ancre_ms - (horloge_source_us - timestamp_trame_us) / 1000`.
-  Soustraire l'âge, pas directement le temps depuis le démarrage. L'horloge source
-  conserve le délai écoulé même si le bus est silencieux depuis sa dernière trame.
-- Les trames historiques peuvent être décodées/journalisées, mais ne doivent
-  rejouer ni actions de boutons, ni KEY, ni apprentissage, ni superpositions.
-- Ne jamais réémettre automatiquement une commande `send`/`keys` sans accusé.
-  Android lie chaque opération et chaque transaction DBC à une génération de
-  connexion ; une ancienne commande ne doit pas migrer sur la suivante.
-  Ne pas tenir le verrou d'état pendant une écriture bloquante : la fermeture
-  doit pouvoir interrompre le transport. Le délai d'écriture actuel est de 5 s.
-- Le test KEY Android est flottant : délai local de 3 s puis unique `keys_pulse`
-  de 500 ms. Préserver la capacité `key_pulse:true`, l’échéance monotone côté
-  source, l’annulation par zéro/déconnexion et le refus de chevauchement/maintien
-  préalable. Aucun repli vers des KEY maintenues sur un ancien firmware. Ne pas
-  persister/rejouer une impulsion ; en cas d’échec GPIO au relâchement, conserver
-  l’état confirmé et retenter zéro aux ticks.
-- Ne pas réintroduire la génération CAN locale Android qui masquerait une panne
-  de liaison. Le simulateur CAN Windows/ESP fonctionne indépendamment du logger.
-- Simulation web : Start/Stop et compteur `simulation_sent` dédié (chaîne 64 bits),
-  remis à zéro au Start. `simulation_drift:true` annonce le nouveau moteur.
-  `drift_percent` est un pas maximal ±X % de la plage DBC depuis la valeur
-  précédente, pas une probabilité ni une variation autour d'une graine fixe.
-  À X > 0, au moins un pas représentable et une nouvelle valeur chaque cycle ;
-  à 0 %, valeurs fixes. Les énumérations passent à un autre état valide.
-  Le codec web compile les bornes exactes, signes, bits et variantes multiplexées
-  dans `definitions` ; le cœur ne parse pas de DBC et émet chaque définition
-  une fois par cycle. Ne pas rétablir les quatre ID tirés au hasard, les ID inconnus
-  supplémentaires ou la troncature silencieuse à 256. Stop ne dépend ni de la DBC
-  ni de champs de réglages valides. Une source ancienne est signalée explicitement.
+  Subtract age, not time since boot directly. The source clock retains elapsed
+  time even when the bus has been silent since its latest frame.
+- Historical frames may be decoded/logged, but must not replay button actions,
+  KEYs, learning or overlays.
+- Never automatically retransmit an unacknowledged `send`/`keys` command.
+  Android binds every operation and DBC transaction to a connection generation;
+  an old command must not migrate to the next one.
+  Do not hold the state lock during a blocking write: closing must be able to
+  interrupt transport. The current write timeout is 5 s.
+- Android's KEY test is floating: local 3 s delay, then a single 500 ms
+  `keys_pulse`. Preserve capability `key_pulse:true`, the source-side monotonic
+  deadline, cancellation by zero/disconnection and rejection of overlap/prior hold.
+  No fallback to held KEYs on old firmware. Do not persist/replay a pulse;
+  if GPIO release fails, retain confirmed state and retry zero on ticks.
+- Do not reintroduce local Android CAN generation that would hide a link failure.
+  The Windows/ESP CAN simulator runs independently of the logger.
+- Web simulation: Start/Stop and dedicated `simulation_sent` counter (64-bit
+  string), reset on Start. `simulation_drift:true` advertises the new engine.
+  `drift_percent` is a maximum step of ±X% of the DBC range from the previous
+  value, not a probability or variation around a fixed seed.
+  At X > 0, at least one representable step and a new value each cycle;
+  at 0%, fixed values. Enumerations switch to another valid state.
+  The web codec compiles exact bounds, signedness, bits and multiplexed variants
+  into `definitions`; the core does not parse DBCs and emits each definition
+  once per cycle. Do not restore four randomly selected IDs, extra unknown IDs
+  or silent truncation to 256. Stop depends on neither DBC nor valid settings
+  fields. An old source is explicitly reported.
 
-## DBC et données persistantes
+## DBC and persistent data
 
-- **Android produit le gzip.** Windows/ESP stockent cette archive inchangée.
-  SHA-256 compare les octets DBC UTF-8 **décompressés**, pas l'en-tête gzip.
-  À chaque connexion, un serveur vide ou de hash différent reçoit automatiquement
-  la DBC sélectionnée sur Android ; hash identique = aucun transfert. Android fait
-  référence à la connexion : l’ancien téléchargement automatique sur divergence
-  et le bouton Android de publication manuelle sont retirés. `dbc_get` reste
-  disponible dans le protocole. Charger la sélection locale mémorisée avant
-  comparaison/envoi et figer un instantané pour toute la transaction.
-- Vérifier tailles, gzip/CRC et hash avant activation. Limites actuelles :
-  1 Mio compressé / 2 Mio décompressés. Interruption ou erreur : garder la DBC
-  précédente. Le CAN et les commandes de contrôle doivent rester utilisables.
-- Les archives sont adressées aussi par leur contenu **compressé**, puis le
-  manifeste versionné est remplacé atomiquement. Important : deux gzip de tailles
-  différentes peuvent avoir le même hash DBC. Ne jamais écraser l'ancienne archive
-  avant la réussite de sauvegarde du nouveau manifeste.
-- Bibliothèque : instantanés bruts nommés, bus/ID/type/DLC/octets, rejouables sans
-  DBC. Un échec de sauvegarde ne doit pas remplacer l'état actif ni annoncer un
-  succès. Fichiers sur PC, LittleFS sur ESP. Ne pas écrire le journal en flash à
-  chaque trame. À la demande utilisateur, les lectures et pauses sont désormais
-  restaurées au redémarrage avec leurs réglages. `presets.json` version 1 inclut
-  `replay_state` optionnel : bibliothèque et lectures sauvegardées atomiquement
-  à chaque commande, jamais à chaque tick. Un ancien fichier sans ce champ
-  démarre sans rejeu ; un état de lecture invalide ne doit lancer aucun groupe.
-- Rejeu périodique : regrouper par bus/ID/type CAN et n'émettre qu'une trame par
-  période. `signal_bits` fusionne le signal même à 0 %, `context_bits` verrouille
-  le multiplexeur. Préserver les autres états/variations ; le dernier intervalle
-  choisi vaut pour tout le groupe. Sans masque, remplacer seulement ce groupe.
-  Toute incompatibilité doit laisser les envois actifs inchangés.
-  Chaque modèle dispose de Lecture/Pause : `replays` expose index/pause dans le
-  statut. Pause conserve sa dernière valeur et son compteur discret ; le groupe
-  n'émet plus si tous sont en pause. Les autres ID continuent. Réindexer les
-  modèles inchangés après sauvegarde ; retirer seulement les modèles modifiés.
-- Codec navigateur : Intel/Motorola, signe, facteur/décalage, énumérations,
-  multiplexage simple ; préserver les bits non modifiés du même bus/ID/type.
-  Garder les entiers 64 bits exacts avec BigInt et refuser les valeurs impossibles
-  plutôt que les arrondir silencieusement. La recherche doit porter sur chaque
-  couple `ID · Message > Signal` de la liste de composition.
+- **Android produces the gzip.** Windows/ESP store that archive unchanged.
+  SHA-256 compares the **uncompressed** UTF-8 DBC bytes, not the gzip header.
+  At each connection, an empty server or one with a different hash automatically
+  receives the DBC selected on Android; matching hash = no transfer. Android is
+  authoritative at connection: old automatic mismatch downloads and Android's
+  manual publication button are removed. `dbc_get` remains available in the
+  protocol. Load the remembered local selection before comparing/sending and
+  freeze a snapshot for the entire transaction.
+- Check sizes, gzip/CRC and hash before activation. Current limits:
+  1 MiB compressed / 2 MiB uncompressed. Interruption or error: retain the previous
+  DBC. CAN and control commands must remain usable.
+- Archives are also addressed by their **compressed** content, then the versioned
+  manifest is replaced atomically. Important: two gzip files of different sizes
+  can have the same DBC hash. Never overwrite the old archive before the new
+  manifest has been saved successfully.
+- Library: named raw snapshots, bus/ID/type/DLC/bytes, replayable without a DBC.
+  A save failure must not replace active state or report success. Files on PC,
+  LittleFS on ESP. Do not write the journal to flash on every frame. At the user's
+  request, playback and pauses are now restored at restart with their settings.
+  `presets.json` version 1 includes optional `replay_state`: library and playback
+  saved atomically on every command, never on every tick. A legacy file without
+  this field starts without replay; an invalid playback state must start no group.
+- Periodic replay: group by bus/ID/CAN type and emit only one frame per period.
+  `signal_bits` merges the signal even at 0%, `context_bits` locks the multiplexer.
+  Preserve other states/variations; the last selected interval applies to the
+  whole group. Without a mask, replace only that group.
+  Any incompatibility must leave active transmissions unchanged.
+  Each preset has Play/Pause: `replays` exposes index/pause in status. Pause
+  preserves its last value and discrete counter; the group stops emitting if
+  all are paused. Other IDs continue. Reindex unchanged presets after saving;
+  remove only modified presets.
+- Browser codec: Intel/Motorola, signedness, factor/offset, enumerations,
+  simple multiplexing; preserve unmodified bits of the same bus/ID/type.
+  Keep 64-bit integers exact with BigInt and reject impossible values instead
+  of silently rounding. Search must cover every `ID · Message > Signal` pair
+  in the composition list.
 
-## Carte, partitions et sorties KEY
+## Board, partitions and KEY outputs
 
-État de déploiement du 2026-12-11 : application Android installée sur le K706
-(`10.68.69.204:9876` au dernier contrôle, découverte mDNS à refaire), signature debug historique
-conservée et écran Plugin/esp/CDCEmu contrôlé. ESP COM6, MAC
-`60:55:f9:ff:fe:fc:74:58` : **nouveau firmware déployé et démarrage vérifié**,
-`esp_plugins:true`, hello/ping réussis. CDCEmu synchronisé sur LittleFS :
-1251 octets, 6 émissions, SHA-256
-`3cf7f7352e7bd2ad2c1e11dc4f678d73ec6fce3368db58aa3d7c0cf10b28fbbb` ; relecture
-identique et conservation après redémarrage USB confirmées. Profil arrêté,
-backend matériel toujours en écoute seule. Sauvegardes antérieures dans
-`build-idf-v01/deploy-backup/` ; seule l’application à `0x10000` a été flashée,
-sans effacement de LittleFS, NVS ou bootloader.
+Deployment status on 2026-12-11: Android application installed on the K706
+(`10.68.69.204:9876` at last check, repeat mDNS discovery), historical debug
+signature preserved and Plugin/esp/CDCEmu screen checked. ESP COM6, MAC
+`60:55:f9:ff:fe:fc:74:58`: **new firmware deployed and startup verified**,
+`esp_plugins:true`, hello/ping successful. CDCEmu synchronized on LittleFS:
+1251 bytes, 6 emissions, SHA-256
+`3cf7f7352e7bd2ad2c1e11dc4f678d73ec6fce3368db58aa3d7c0cf10b28fbbb`;
+identical readback and persistence after USB restart confirmed. Profile stopped,
+hardware backend still listen-only. Previous backups in
+`build-idf-v01/deploy-backup/`; only the application at `0x10000` was flashed,
+without erasing LittleFS, NVS or bootloader.
 
-Correctif collection déployé ensuite : `esp_plugins_version:2`, 16 plugins maximum,
-identifiants stables, index atomique et fichiers séparés. Migration réelle de
-CDCEmu vers l’entrée `default` sans changer son hash ; ajout puis suppression d’un
-second plugin temporaire et redémarrage validés, seul CDCEmu reste installé.
-Android affiche Ajouter un plugin et une liste dont CDCEmu est la première entrée,
-pas un écran réservé. Préférences anciennes migrées ; la suppression de toutes les
-entrées ne réinstalle pas CDCEmu. Tests : 986 contrôles natifs, 15 TCP, 22+8 JVM,
-7 contrôles Android isolés sur le K706 ; écran de collection installé vérifié.
+Collection fix deployed afterward: `esp_plugins_version:2`, maximum 16 plugins,
+stable identifiers, atomic index and separate files. Actual migration of CDCEmu
+to the `default` entry without changing its hash; adding then deleting a second
+temporary plugin and restarting were validated, only CDCEmu remains installed.
+Android displays Ajouter un plugin and a list with CDCEmu as its first entry,
+not a dedicated screen. Old preferences migrated; deleting all entries does not
+reinstall CDCEmu. Tests: 986 native checks, 15 TCP, 22+8 JVM,
+7 isolated Android checks on the K706; installed collection screen verified.
 
-### Apprentissage : redémarrage après flash du C5 v0.1
+### Lessons learned: restarting after flashing C5 v0.1
 
-Un flash avec stub suivi de reset a été suivi de boucles `TG0_WDT_HPSYS`, PC
-`0x400360fe`, également présentes après restauration de l’ancien binaire ; une
-coupure complète a rétabli l’ancien démarrage (cause précise non établie).
-Le nouveau déploiement a réussi avec esptool 4.8.1 `--no-stub --after soft_reset
-write_flash --no-compress ... 0x10000 RT3_CAN_bridge.bin`, puis ouverture pySerial
-avec DTR/RTS initialement faux et `esptool.reset.HardReset(port, True)()` : le
-soft_reset seul ne suffisait pas à lancer l’application. Ne pas répéter des
-flashs/effacements face à ces symptômes : vérifier hello après reset et conserver
-les données ; cette procédure a aussi permis le second redémarrage de contrôle.
+A stub flash followed by reset was followed by `TG0_WDT_HPSYS` loops, PC
+`0x400360fe`, also present after restoring the old binary; a full power cycle
+restored the old startup (precise cause not established).
+The new deployment succeeded with esptool 4.8.1 `--no-stub --after soft_reset
+write_flash --no-compress ... 0x10000 RT3_CAN_bridge.bin`, then opening pySerial
+with DTR/RTS initially false and `esptool.reset.HardReset(port, True)()`:
+soft_reset alone was not enough to start the application. Do not repeat
+flashes/erasures when facing these symptoms: check hello after reset and preserve
+data; this procedure also enabled the second verification restart.
 
-Carte interrogée le 2026-12-03 : **ESP32-C5NR4 v0.1, PSRAM 4 Mo, flash 16 Mo**,
-USB Serial/JTAG `303A:1001`, alors sur **COM6**. Réénumérer avant utilisation.
-Confirmé de nouveau sur COM6 le 2026-12-10. **ESP-IDF 5.5.2 ne supporte pas cette
-révision** : esptool refuse les images min v1.0, sans aucune écriture. L'ancien
-profil `esp/.vscode/settings.json` visait 5.4.0 et le compilateur 20241119 dans
-le profil utilisateur, mais ces dossiers avaient disparu. SDK compatible isolé :
-`tools/esp-idf-c5-v01`, commit exact `d930a386dae78cfab75f313af3df67921e748fc4`,
-dernier snapshot v0.1 indiqué par Espressif (issue14021), avec le nouveau TWAI.
-Outils/Python : `tools/espressif-c5-v01`, esptool4.8.1, contraintes locales
-`esp/requirements-idf-v01.txt`. Restaurer avec `esp/setup-sdk-v01.ps1`.
-Ne jamais forcer un firmware v1.x sur cette carte ni simplement changer son
-en-tête ; ne pas modifier le SDK pour supprimer les contrôles de révision.
-Le build par défaut utilise `build-idf-v01/` et `CONFIG_ESP32C5_REV_MIN_1=y`.
-Sur ce snapshot, callback TX = fin de tentative, pas succès confirmé. Garder
-la v0.1 en écoute seule ; adapter l'ancienne signature RX de receive_from_isr.
-Flash effectué le 2026-12-10 sur COM6 après sauvegarde de l'ancien firmware
-(`build-native-physical/com6-firmware-before.bin`, adresses 0..0x110000).
-L'ancienne table n'avait que NVS/PHY/factory (application 1 Mio), aucun LittleFS.
-Bootloader/table/application v0.1 écrits et empreintes vérifiées ; zone LittleFS
-vierge à 0x200000 initialisée une seule fois avec storage.bin (14 Mio), empreinte
-vérifiée. Ne plus lancer storage-flash pour les mises à jour suivantes.
-Contrôle USB réel réussi : hello/ready/ping, capture_next renvoie capture_info
-eof=true, capacité PSRAM 60120 trames. Cela valide démarrage/protocole/stockage,
-pas la réception électrique sur le CAN du véhicule (aucune trame observée).
-Configuration dans [sdkconfig.defaults](sdkconfig.defaults),
-[partitions.csv](partitions.csv) et [Kconfig.projbuild](main/Kconfig.projbuild).
+Board queried on 2026-12-03: **ESP32-C5NR4 v0.1, PSRAM 4 MB, flash 16 MB**,
+USB Serial/JTAG `303A:1001`, then on **COM6**. Re-enumerate before use.
+Confirmed again on COM6 on 2026-12-10. **ESP-IDF 5.5.2 does not support this
+revision**: esptool rejects min-v1.0 images without any write. The old
+`esp/.vscode/settings.json` profile targeted 5.4.0 and compiler 20241119 in the
+user profile, but those directories had disappeared. Isolated compatible SDK:
+`tools/esp-idf-c5-v01`, exact commit `d930a386dae78cfab75f313af3df67921e748fc4`,
+last v0.1 snapshot indicated by Espressif (issue14021), with the new TWAI.
+Tools/Python: `tools/espressif-c5-v01`, esptool4.8.1, local constraints
+`esp/requirements-idf-v01.txt`. Restore with `esp/setup-sdk-v01.ps1`.
+Never force v1.x firmware onto this board or simply change its header;
+do not modify the SDK to remove revision checks.
+The default build uses `build-idf-v01/` and `CONFIG_ESP32C5_REV_MIN_1=y`.
+On this snapshot, TX callback = attempt completion, not confirmed success.
+Keep v0.1 listen-only; adapt the old receive_from_isr RX signature.
+Flashed on 2026-12-10 on COM6 after backing up the old firmware
+(`build-native-physical/com6-firmware-before.bin`, addresses 0..0x110000).
+The old table had only NVS/PHY/factory (1 MiB application), no LittleFS.
+v0.1 bootloader/table/application written and hashes verified; blank LittleFS
+area at 0x200000 initialized once with storage.bin (14 MiB), hash verified.
+Do not run storage-flash again for subsequent updates.
+Actual USB check successful: hello/ready/ping, capture_next returns capture_info
+eof=true, PSRAM capacity 60120 frames. This validates startup/protocol/storage,
+not electrical reception on the vehicle CAN (no frames observed).
+Configuration in [sdkconfig.defaults](sdkconfig.defaults),
+[partitions.csv](partitions.csv) and [Kconfig.projbuild](main/Kconfig.projbuild).
 
-| Partition | Offset | Taille |
+| Partition | Offset | Size |
 |---|---:|---:|
 | NVS | `0x9000` | `0x6000` |
 | PHY | `0xF000` | `0x1000` |
-| Application factory | `0x10000` | `0x1F0000` |
-| LittleFS `storage` | `0x200000` | **`0xE00000` — exactement 14 Mio** |
+| Factory application | `0x10000` | `0x1F0000` |
+| LittleFS `storage` | `0x200000` | **`0xE00000` — exactly 14 MiB** |
 
-Bootloader à `0x2000`, table à `0x8000`, fin de flash à `0x1000000`, pas d'OTA.
-Vérifier la taille de l'application au build ; ne pas rétablir les anciennes
-propositions « 4 Mio application / 12 Mio LittleFS ».
+Bootloader at `0x2000`, table at `0x8000`, flash ends at `0x1000000`, no OTA.
+Check application size at build time; do not restore the old
+“4 MiB application / 12 MiB LittleFS” proposals.
 
-- Aucun formatage automatique de LittleFS. `storage-flash` initialise/écrase
-  explicitement les données ; il n'est pas inclus dans le flash normal. Ne pas
-  l'exécuter à chaque mise à jour. Voir la procédure du [README](README.md).
-- `keys` reçoit un entier **0–15**, un bit par sortie. Quatre GPIO configurables,
-  désactivés par défaut (`-1`), zéro au démarrage/à la déconnexion. Pas de durée
-  d'impulsion implicite ; Windows mémorise le masque simulé.
-- Vérifier les collisions **avant** tout appel GPIO. Réserver mémoire MSPI15–22,
-  USB13/14, boot27/28, UART console11/12 et futur CAN4/5. Ne pas se contenter du
-  masque « GPIO valide » du SoC : les broches flash/PSRAM y figurent aussi.
-- Wi-Fi actuel : point d'accès configurable, pas de mode station implémenté.
-  Les paramètres de démonstration sont décrits dans le [README](README.md).
+- No automatic LittleFS formatting. `storage-flash` explicitly initializes/overwrites
+  data; it is not included in normal flashing. Do not run it on every update.
+  See the [README](README.md) procedure.
+- `keys` receives an integer **0–15**, one bit per output. Four configurable GPIOs,
+  disabled by default (`-1`), zero at startup/disconnection. No implicit pulse
+  duration; Windows remembers the simulated mask.
+- Check collisions **before** any GPIO call. Reserve memory MSPI15–22,
+  USB13/14, boot27/28, console UART11/12 and future CAN4/5. Do not rely solely
+  on the SoC's “valid GPIO” mask: flash/PSRAM pins are also included in it.
+- Current Wi-Fi: configurable access point, no station mode implemented.
+  Demonstration settings are described in the [README](README.md).
 
-## Construire, tester et livrer
+## Building, testing and delivering
 
-Depuis la racine `RT3_to_android`, dans PowerShell :
+From the `RT3_to_android` root, in PowerShell:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-windows.ps1 -Test
@@ -328,69 +323,68 @@ py -3.10 esp/tests/integration.py
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
 ```
 
-- [build-windows.ps1](build-windows.ps1) utilise le Zig portable de `../tools/zig/`
-  ou g++. Sorties dans `build-native/`. Arrêter uniquement l'instance concernée
-  si Windows verrouille son exécutable pendant la reconstruction.
-  Pour conserver l'instance en cours, utiliser `-BuildDirectory` avec un dossier
-  de sortie distinct ; les tests réseau/navigateur acceptent `CAN_BRIDGE_EXE`.
-  `-Test` exécute les tests dans un dossier temporaire vierge hors Dropbox pour
-  ne pas restaurer l’état de rejeu d’un ancien test ni subir les verrous de synchronisation.
-- [build-esp.ps1](build-esp.ps1) choisit le snapshot v0.1 isolé par défaut,
-  restauré avec [setup-sdk-v01.ps1](setup-sdk-v01.ps1). `-SdkPath` permet de viser
-  un autre matériel explicitement. Il gère `subst R:` pour les chemins GCC longs
-  (`-ShortDrive S:` si occupé) et l'expansion de `%PATH%` exporté par IDF.
-  Garder Python/SDK/outils sur des chemins cohérents dans un même build.
-  Sorties dans `build-idf-v01/` ; les vieux `sdkconfig` Zigbee ne sont pas la nouvelle
-  configuration active. Ne pas modifier le SDK pour contourner ce problème.
-  En environnement restreint, placer `CCACHE_DIR` sous `build-idf-v01/` : le cache
-  externe par défaut peut bloquer la compilation faute d'accès en écriture.
-- Si Ninja échoue à supprimer un `.obj.d` avec `GetLastError() = 32` dans le
-  dossier synchronisé, garder les fichiers de dépendances avec
-  `-KeepDependencyFiles` (Ninja `-d keepdepfile`), dans le même environnement IDF
-  exporté et avec le mapping `subst` actif. C'est un verrou Windows de fichier
-  généré, pas une erreur à contourner en modifiant le SDK ou les sources.
-- Le snapshot d930a386 omet esp_memory_utils.h dans le pilote TWAI lorsque
-  cache-safe est activé : le CMake applicatif fournit `-include` à ce composant
-  uniquement pour v0.x, sans modifier le SDK. Pip doit utiliser un cache local
-  ou `--no-cache-dir`, y compris ses sous-processus de build LittleFS : un cache
-  utilisateur interdit peut boucler silencieusement dans NamedTemporaryFile.
-- Web : `node esp/tests/web_codec.test.cjs` et `node esp/tests/web_app.test.cjs`.
-  La disposition compacte replie les contrôles et les outils d'import/export :
-  ouvrir via le lien de navigation ou le résumé avant une action de test.
-  Le décodage s'ouvre automatiquement à la sélection d'une trame. Préserver les
-  noms accessibles des actions, y compris les boutons à icône sur mobile.
-  Tous les panneaux et modèles sont désormais repliables. Les actions compactes
-  et la dernière valeur restent visibles avec les modèles repliés par défaut.
-  Le polling met à jour les valeurs sans reconstruire ni refermer les cartes.
-  Le bouton ↺ remet réellement le signal CAN à zéro, l'émet et met ce seul rejeu
-  en pause, sans effacer seulement son affichage. Vérifier `replay_reset` dans le
-  statut et tester les trames communes : les autres signaux doivent rester intacts.
-  Les actions
-  restent en haut à droite hors du contenu replié. Un statut sans `replays` indique
-  une ancienne source incompatible : ne pas inventer d'état Lecture/Pause local.
-  Vérifier la version du processus Windows lancé : les fichiers web peuvent être
-  récents alors que son exécutable est ancien. Pour le remplacer, relever ses
-  paramètres et conserver les mêmes ports, dossier de données et racine web.
-  Thème : initialisation avant la feuille de style dans index.html ; préférence
-  locale `atelier-can-theme` (clair/sombre), sinon suivi du système. Le bouton
-  reste utilisable si localStorage est bloqué. Couvrir les surfaces via les
-  variables de couleur, sans modifier la logique CAN pour un changement visuel.
-  Tests navigateur supplémentaires : [web_browser.test.cjs](tests/web_browser.test.cjs)
-  et [web_native.test.cjs](tests/web_native.test.cjs), avec Playwright/Edge selon
-  le [README](README.md). À défaut de Node, `Code.exe` peut servir de runtime avec
-  `ELECTRON_RUN_AS_NODE=1` ; en PowerShell, utiliser un pipeline `| Out-Host` pour
-  attendre réellement la fin du processus GUI et vérifier son code de retour.
-- [package-windows.py](package-windows.py) produit l'archive autonome dans `dist/`.
-  Inclure les fichiers web et licences, pas uniquement l'exécutable.
-- Exécuter les vérifications liées aux changements et lire leurs résultats.
-  Les anciennes preuves de tests ne remplacent pas une validation du code actuel.
-  Distinguer compilation, simulation et validation matérielle. Le flash COM6,
-  le handshake USB PC et l'accès LittleFS ont été vérifiés (voir l'état ci-dessus),
-  pas la liaison Android physique ni la réception électrique sur le CAN du véhicule.
+- [build-windows.ps1](build-windows.ps1) uses portable Zig from `../tools/zig/`
+  or g++. Outputs in `build-native/`. Stop only the relevant instance if Windows
+  locks its executable during rebuilding.
+  To retain the running instance, use `-BuildDirectory` with a separate output
+  directory; network/browser tests accept `CAN_BRIDGE_EXE`.
+  `-Test` runs tests in a fresh temporary directory outside Dropbox to avoid
+  restoring replay state from an old test or encountering synchronization locks.
+- [build-esp.ps1](build-esp.ps1) selects the isolated v0.1 snapshot by default,
+  restored with [setup-sdk-v01.ps1](setup-sdk-v01.ps1). `-SdkPath` explicitly
+  targets different hardware. It handles `subst R:` for long GCC paths
+  (`-ShortDrive S:` if occupied) and expansion of `%PATH%` exported by IDF.
+  Keep Python/SDK/tools on consistent paths within a build.
+  Outputs in `build-idf-v01/`; old Zigbee `sdkconfig` files are not the new
+  active configuration. Do not modify the SDK to work around this issue.
+  In restricted environments, place `CCACHE_DIR` under `build-idf-v01/`: the
+  default external cache can block compilation due to lack of write access.
+- If Ninja fails to delete an `.obj.d` with `GetLastError() = 32` in the
+  synchronized directory, retain dependency files with `-KeepDependencyFiles`
+  (Ninja `-d keepdepfile`), in the same exported IDF environment and with the
+  `subst` mapping active. This is a Windows lock on a generated file, not an
+  error to work around by modifying the SDK or sources.
+- Snapshot d930a386 omits esp_memory_utils.h in the TWAI driver when cache-safe
+  is enabled: application CMake supplies `-include` to that component only for
+  v0.x, without modifying the SDK. Pip must use a local cache or `--no-cache-dir`,
+  including its LittleFS build subprocesses: a forbidden user cache can
+  silently loop in NamedTemporaryFile.
+- Web: `node esp/tests/web_codec.test.cjs` and `node esp/tests/web_app.test.cjs`.
+  The compact layout collapses controls and import/export tools: open them
+  through the navigation link or summary before a test action.
+  Decoding opens automatically when a frame is selected. Preserve accessible
+  action names, including mobile icon buttons.
+  All panels and presets are now collapsible. Compact actions and the latest
+  value stay visible with presets collapsed by default.
+  Polling updates values without rebuilding or closing cards.
+  The ↺ button really resets the CAN signal to zero, emits it and pauses only
+  that replay, rather than merely clearing its display. Check `replay_reset`
+  in status and test shared frames: other signals must remain intact.
+  Actions stay at the top right outside collapsed content. A status without
+  `replays` indicates an incompatible old source: do not invent local Play/Pause state.
+  Check the version of the running Windows process: web files can be current
+  while its executable is old. To replace it, record its parameters and retain
+  the same ports, data directory and web root.
+  Theme: initialization before the stylesheet in index.html; local preference
+  `atelier-can-theme` (light/dark), otherwise follows the system. The button
+  remains usable if localStorage is blocked. Cover surfaces through color
+  variables, without changing CAN logic for a visual change.
+  Additional browser tests: [web_browser.test.cjs](tests/web_browser.test.cjs)
+  and [web_native.test.cjs](tests/web_native.test.cjs), with Playwright/Edge per
+  the [README](README.md). Without Node, `Code.exe` can serve as runtime with
+  `ELECTRON_RUN_AS_NODE=1`; in PowerShell, use a `| Out-Host` pipeline to actually
+  wait for the GUI process to finish and check its exit code.
+- [package-windows.py](package-windows.py) produces the standalone archive in `dist/`.
+  Include web files and licenses, not just the executable.
+- Run checks related to the changes and read their results.
+  Old test evidence does not replace validation of current code.
+  Distinguish compilation, simulation and hardware validation. COM6 flashing,
+  PC USB handshake and LittleFS access were verified (see status above),
+  not the physical Android link or electrical reception on the vehicle CAN.
 
-## Intégration Android et pièges appris
+## Android integration and lessons learned
 
-Voir aussi le [guide Android](../android/app/README.md).
+See also the [Android guide](../android/app/README.md).
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-bridge-tests.ps1
@@ -398,19 +392,19 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-dbc-si
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly
 ```
 
-- **Toujours `-BuildOnly` pour simplement compiler Android.** Sans ce paramètre,
-  le script existant installe sur l'autoradio réel. Pour un déploiement demandé
-  dans l'émulateur, cibler explicitement `adb -s emulator-5554` et vérifier qu'il
-  s'agit toujours du bon appareil. Ne pas effacer l'AVD ou les données utilisateur.
-- L'émulateur utilise l'AVD `C4_Autoradio` du dossier `../tools/android-avd/` et
-  atteint Windows via `10.0.2.2:29500`. Le port web Windows8888 est distinct du
-  web Android8888. Les commandes de démarrage détaillées restent dans les guides.
-- Les réglages Android utilisent [SettingsPanel.java](../android/app/src/com/fensoft/c4/SettingsPanel.java)
-  et [SettingsUi.java](../android/app/src/com/fensoft/c4/SettingsUi.java). Conserver
-  le panneau et son ScrollView, les offsets par catégorie et la catégorie active.
-  Ne pas réintroduire `setContentView` pour une action locale ou un callback DBC.
-  La barre de raccourcis du bas se met à jour séparément si sa liste change.
-- Le test [run-settings-ui-tests.ps1](../android/app/tests/run-settings-ui-tests.ps1)
-  exerce ce comportement sur l'émulateur connecté au CAN Windows, avec une commande
-  KEY0, des changements de catégorie, des raccourcis et une recréation d'activité.
-  Il installe un APK de test dans l'émulateur et peut redémarrer l'application.
+- **Always use `-BuildOnly` just to compile Android.** Without this parameter,
+  the existing script installs on the real head unit. For a requested emulator
+  deployment, explicitly target `adb -s emulator-5554` and check that it is
+  still the correct device. Do not erase the AVD or user data.
+- The emulator uses AVD `C4_Autoradio` in `../tools/android-avd/` and reaches
+  Windows through `10.0.2.2:29500`. Windows web port 8888 is separate from
+  Android web port 8888. Detailed startup commands remain in the guides.
+- Android settings use [SettingsPanel.java](../android/app/src/com/fensoft/c4/SettingsPanel.java)
+  and [SettingsUi.java](../android/app/src/com/fensoft/c4/SettingsUi.java). Preserve
+  the panel and its ScrollView, per-category offsets and the active category.
+  Do not reintroduce `setContentView` for a local action or DBC callback.
+  The bottom shortcut bar updates separately if its list changes.
+- Test [run-settings-ui-tests.ps1](../android/app/tests/run-settings-ui-tests.ps1)
+  exercises this behavior on the emulator connected to Windows CAN, with a KEY0
+  command, category changes, shortcuts and activity recreation.
+  It installs a test APK in the emulator and may restart the application.

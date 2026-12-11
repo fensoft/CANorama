@@ -1,1078 +1,1037 @@
 # CANorama Android
 
-## Collection de plugins ESP
+UI labels quoted in French below identify the application's current controls.
+English explanations describe their behavior; protocol identifiers and literal
+commands retain their original spelling.
 
-**Réglages → Plugin** affiche les plugins fournis par Android, dont **CDCEmu**
-en première entrée. Chaque plugin propose seulement **Lancer** (qui devient
-**Arrêter** lorsqu’il est actif) et **Voir le log**, sans ligne de statut séparée.
-Aucun ajout, édition JSON, import, suppression ou synchronisation
-manuelle dans l’interface. Les définitions sont répertoriées dans
-[assets/plugins/index.json](assets/plugins/index.json) ; le profil CDC est dans
+## ESP plugin collection
+
+**Réglages → Plugin** (Settings → Plugin) displays Android-supplied plugins,
+with **CDCEmu** first. Each plugin offers only **Lancer** (Start, becoming
+**Arrêter**, Stop, when running) and **Voir le log** (View log), without a separate
+status line. No addition, JSON editing, import, deletion, or manual synchronization
+in the interface. Definitions are listed in
+[assets/plugins/index.json](assets/plugins/index.json); the CDC profile is in
 [assets/plugins/CDCEmu.jsonc](assets/plugins/CDCEmu.jsonc).
 
-À chaque connexion compatible et avant lancement, le catalogue Android fait foi :
-les ID distants hors catalogue sont retirés, les JSON différents sont remplacés
-par les définitions de l’application via SHA-256 et transfert par blocs. Les
-anciennes préférences éditables restent conservées mais ne sont plus utilisées.
-Une mise à jour validée est sauvegardée sur LittleFS et reste arrêtée jusqu’au
-lancement demandé. Un contenu
-identique conserve l’état d’exécution. Plusieurs plugins peuvent fonctionner sans
-Android. Une panne TX
-indéterminée suspend toutefois tous les plugins du même backend avant nouvel essai.
-La collection est limitée à 16 plugins, 32 Kio de JSON par entrée et 128 Kio au total.
-Le log est limité aux événements du plugin : chargement, synchronisation,
-lancement/arrêt, changements de conditions, trames réellement émises et erreurs.
-Il est lu en direct tant que la fenêtre reste ouverte. Les redémarrages et pertes
-de lignes sont signalés ; les temps sont ceux de l’ESP, pas des dates inventées.
-Journal volatil : 64 entrées par plugin sur l’ESP, 200 lignes dans la visionneuse,
-sans écriture flash à chaque événement.
+At each compatible connection and before starting, the Android catalog is
+authoritative: remote IDs outside the catalog are removed, and differing JSON
+is replaced with application definitions using SHA-256 and block transfer.
+Old editable preferences are retained but no longer used. A validated update is
+saved to LittleFS and stays stopped until explicitly started. Identical content
+retains its execution state. Several plugins can run without Android. An
+indeterminate TX failure, however, suspends all plugins on the same backend
+before another attempt. The collection is limited to 16 plugins, 32 KiB of JSON
+per entry, and 128 KiB overall. The log is limited to plugin events: loading,
+synchronization, start/stop, condition changes, frames actually transmitted, and
+errors. It is read live while the window remains open. Restarts and lost lines
+are reported; times come from the ESP, not invented dates. Volatile log: 64
+entries per plugin on the ESP, 200 lines in the viewer, with no flash write per event.
 
-Le moteur ne connaît pas le CDC : il répète des octets sous conditions RX
-masquées/fraîches. Il ne simule ni changement de piste ni temps de lecture.
-Les bus (0 Confort, 1 Chargeur CD) et les délais du profil fourni sont à vérifier
-sur la voiture. La carte ESP32-C5 v0.1 actuelle reste en écoute seule et sa voie
-CDC est désactivée tant que son câblage n’est pas défini : le démarrage TX est
-refusé explicitement, même si stockage et synchronisation sont disponibles.
+The engine knows nothing about CDC: it repeats bytes under masked/fresh RX
+conditions. It simulates neither track changes nor playback time. The buses
+(0 Comfort, 1 CD changer) and supplied profile timings need checking on the car.
+The current ESP32-C5 v0.1 board remains listen-only, and its CDC channel is disabled
+until its wiring is defined: TX startup is explicitly rejected even though
+storage and synchronization are available.
 
-Contrat : [protocole ESP](../../esp/PROTOCOL.md). Vérifications :
-`tests/run-esp-plugin-tests.ps1`, `tests/run-can-bridge-tests.ps1`, test Android isolé
-`tests/run-esp-plugins-device-tests.ps1 -Device <cible>`, compilation
-`build.ps1 -BuildOnly`, tests natifs et TCP de la passerelle. Aucun flash,
-formatage LittleFS ou déploiement sur l’autoradio réel n’est implicite.
+Contract: [ESP protocol](../../esp/PROTOCOL.md). Checks:
+`tests/run-esp-plugin-tests.ps1`, `tests/run-can-bridge-tests.ps1`, isolated Android
+test `tests/run-esp-plugins-device-tests.ps1 -Device <cible>`, build
+`build.ps1 -BuildOnly`, and gateway native/TCP tests. No flashing, LittleFS
+formatting, or deployment to the actual head unit is implicit.
 
-## Changement rapide de page
+## Quick page switching
 
-Un double appui sur l’icône voiture de la barre de menu ouvre les pages du
-dashboard sur trois colonnes. La page active est surlignée ; toucher une page
-l’active et ferme le sélecteur. Le clic simple ouvre toujours le dashboard et
-l’appui long conserve le mode Disposition.
+Double-tapping the menu bar's car icon opens dashboard pages in three columns.
+The active page is highlighted; tapping a page activates it and closes the picker.
+A single tap still opens the dashboard, and a long press retains Layout mode.
 
-Les widgets des pages déjà visitées conservent leur historique et leurs extrema
-lors des changements de page. Une modification de configuration recharge les
-widgets pour appliquer les nouvelles sources et dimensions.
+Widgets on previously visited pages retain their history and extrema when
+switching pages. A configuration change reloads widgets to apply new sources
+and dimensions.
 
-## Radar de recul : affichage sans commande dédiée
+## Parking radar: display without a dedicated command
 
-Pour un overlay **Radar de recul** déclenché par **Marche arrière**, si aucune
-source **Marche arrière** ni **Affichage radar** n'est configurée, un niveau
-connu non nul sur n'importe lequel des six capteurs peut déclencher l'affichage.
-Les sources et conversions propres à chaque capteur sont prises en compte.
-Les niveaux inconnus, invalides ou indisponibles (`-1`) ne déclenchent rien.
+For a **Radar de recul** (Parking radar) overlay triggered by **Marche arrière**
+(Reverse), if neither a **Marche arrière** nor **Affichage radar** (Radar display)
+source is configured, a known nonzero level on any of the six sensors can trigger
+display. Each sensor's own sources and conversions are taken into account.
+Unknown, invalid, or unavailable (`-1`) levels trigger nothing.
 
-Le filtre **Si valeur non nulle**, sans source de déclencheur dédiée, surveille
-lui aussi l'ensemble des six capteurs, pas la source principale du widget.
-L'overlay reste visible tant qu'au moins un capteur valide est non nul : la durée
-« Sur changement » ne limite pas cet affichage. Une source de déclencheur dédiée,
-si elle est choisie, conserve son rôle habituel.
+Without a dedicated trigger source, **Si valeur non nulle** (If nonzero) also
+monitors all six sensors, not the widget's main source. The overlay remains
+visible while at least one valid sensor is nonzero: the “Sur changement” (On
+change) duration does not limit this display. A dedicated trigger source, if
+chosen, retains its usual role.
 
-Une source de commande configurée garde la priorité, même si sa valeur est
-inactive ou indisponible : ce repli ne la remplace pas. Les conditions de
-l'overlay, son activation, la liaison CAN, les commandes explicites de masquage
-et le délai existant lorsque tous les niveaux sont nuls restent applicables.
+A configured command source retains priority even when inactive or unavailable:
+this fallback does not replace it. Overlay conditions, enabling, CAN connection,
+explicit hide commands, and the existing delay once all levels are zero still apply.
 
-Vérifications : `tests/run-dashboard-tests.ps1` et
-`tests/run-portable-runtime-tests.ps1` sur l'émulateur avec l'APK mis à jour.
-Le diagnostic optionnel `adb -s emulator-5554 shell am instrument -w -e liveRadar true com.fensoft.c4.portableruntime/.PortableRuntimeInstrumentation`
-observe pendant sept secondes la liaison, les niveaux et la présence réelle de
-l'overlay, sans modifier les réglages. Il nécessite le paquet de tests installé.
+Checks: `tests/run-dashboard-tests.ps1` and
+`tests/run-portable-runtime-tests.ps1` on the emulator with the updated APK.
+The optional diagnostic `adb -s emulator-5554 shell am instrument -w -e liveRadar true com.fensoft.c4.portableruntime/.PortableRuntimeInstrumentation`
+observes the connection, levels, and actual overlay presence for seven seconds
+without changing settings. It requires the test package to be installed.
 
-## Commandes vocales à la demande
+## On-demand voice commands
 
-La touche associée à **Assistant vocal** ouvre une petite carte temporaire, sans
-affichage ni écoute au repos. Reconnaissance Google en français, actions locales
-et expressions modifiables dans **Réglages → Vocal** ; Google TTS facultatif.
-Pas de wake-word, contrôle du volume ou moteur de reconnaissance local ajouté.
-Voir le [guide vocal](VOICE.md) pour les commandes, autorisations, sources DBC des
-réponses, destinations GPS et validations matérielles.
+The button mapped to **Assistant vocal** (Voice assistant) opens a small temporary
+card, with no display or listening when idle. French Google recognition, local
+actions, and editable phrases in **Réglages → Vocal** (Settings → Voice); optional
+Google TTS. No wake word, volume control, or added local recognition engine.
+See the [voice guide](VOICE.md) for commands, permissions, response DBC sources,
+navigation destinations, and hardware validation.
 
-## Volume et luminosité : Direct / Pourcentage
+## Volume and brightness: Direct / Percentage
 
-Dans l’éditeur d’un widget ou overlay **Volume** ou **Luminosité**, ouvrir
-**Valeurs → Affichage du niveau** :
+In a **Volume** or **Luminosité** (Brightness) widget/overlay editor, open
+**Valeurs → Affichage du niveau** (Values → Level display):
 
-- **Direct** conserve la valeur décodée et ses décimales, sans la limiter à 100.
-- **Pourcentage** convertit les bornes physiques DBC en 0–100 % : par exemple
-  `16` sur une plage `0–32` devient `50 %`. L’unité et la jauge suivent ce mode.
-  Les conversions facteur/décalage sont prises en compte ; une référence DBC
-  absente ou une plage constante ne produit pas de pourcentage inventé.
+- **Direct** retains the decoded value and decimal places, without limiting it to 100.
+- **Pourcentage** (Percentage) converts physical DBC bounds to 0–100%: for example,
+  `16` in a `0–32` range becomes `50 %`. The unit and gauge follow this mode.
+  Factor/offset conversions are included; a missing DBC reference or constant
+  range does not produce an invented percentage.
 
-Le choix est propre à chaque widget/overlay et conservé dans les sauvegardes.
-Les sources internes déjà en % ne sont pas normalisées une seconde fois.
-Ce réglage concerne l’affichage uniquement : il ne règle pas l’audio et ne
-modifie pas la commande de luminosité Android. Les configurations sans ce champ
-restent en mode Direct. Vérifications : tests de plages de jauges (JVM et UI),
-widgets et sauvegardes de disposition.
+The choice is per widget/overlay and retained in backups. Internal sources already
+in % are not normalized a second time. This setting affects display only: it
+neither adjusts audio nor changes Android brightness commands. Configurations
+without this field remain in Direct mode. Checks: gauge-range tests (JVM and UI),
+widgets, and layout backups.
 
-## Pages libres, modèles et retrait du Centre véhicule
+## Free-form pages, templates, and removal of the Vehicle Center
 
-Le **Centre véhicule** et ses fenêtres/onglets ont été retirés : aucun bandeau,
-menu, carte de catalogue ou ancien raccourci ne les rouvre. Les pages libres,
-les widgets configurables et les overlays individuels restent indépendants.
-**Historique**, **Entretien**, **Sources / intégrations** et **Apparence → DARK /
-écran noir** ne dépendent pas d’un contrôleur de Centre.
+The **Centre véhicule** (Vehicle Center) and its windows/tabs have been removed:
+no banner, menu, catalog card, or old shortcut reopens them. Free-form pages,
+configurable widgets, and individual overlays remain independent. **Historique**
+(History), **Entretien** (Maintenance), **Sources / intégrations** (Sources /
+integrations), and **Apparence → DARK / écran noir** (Appearance → DARK / black
+screen) do not depend on a Center controller.
 
-Avant la migration locale, l’application conserve une archive brute distincte de
-**Annuler la dernière restauration**. Les anciennes cartes/raccourcis supprimés ne
-sont pas remplacés par un autre écran global. Les autres widgets gardent leur
-position ; une page personnelle devenue vide est conservée. Les associations
-apprises visant une action supprimée sont signalées comme **Action à réaffecter**.
-Captures, trajets, favoris, DBC, pleins et rappels existants ne sont pas effacés.
-La conservation des anciens carnets ne promet pas une nouvelle interface dédiée.
-Une ancienne sauvegarde contenant ces cartes annonce leur retrait dans le
-récapitulatif d’import, avant confirmation.
+Before local migration, the application retains a raw archive separate from
+**Annuler la dernière restauration** (Undo last restore). Removed old cards/shortcuts
+are not replaced by another global screen. Other widgets retain their positions;
+a personal page that becomes empty is preserved. Learned mappings targeting a
+removed action are marked **Action à réaffecter** (Action to reassign). Existing
+captures, trips, favorites, DBCs, fill-ups, and reminders are not deleted.
+Preserving old logbooks does not promise a new dedicated interface. An old backup
+containing these cards announces their removal in the import summary before confirmation.
 
-Les modèles prêts à copier se trouvent uniquement dans **Réglages → Sauvegarde /
-restauration → Restaurer → Modèles**. Le modèle **Tableau de bord véhicule** réunit
-**38 pages** et **24 overlays**, tous facultatifs et disponibles hors connexion.
-Aucun élément n’est coché ou installé automatiquement ; **Essentielles** sélectionne
-les quatre synthèses **Conduite**, **Économie**, **Alertes**, **Confort et stationnement**.
-Les pages selon équipement sont identifiées sans présumer leur présence réelle.
-La capacité active est de **64 pages** et **64 overlays** ; un dépassement bloque
-l’opération entière, sans import partiel ni troncature d’un état ancien récupéré.
+Ready-to-copy templates are found only in **Réglages → Sauvegarde / restauration →
+Restaurer → Modèles** (Settings → Backup / restore → Restore → Templates).
+**Tableau de bord véhicule** (Vehicle dashboard) combines **38 pages** and
+**24 overlays**, all optional and available offline. Nothing is selected or
+installed automatically; **Essentielles** (Essentials) selects the four summaries
+**Conduite** (Driving), **Économie** (Economy), **Alertes** (Alerts), and **Confort
+et stationnement** (Comfort and parking). Equipment-specific pages are identified
+without assuming actual equipment presence. Active capacity is **64 pages** and
+**64 overlays**; exceeding it blocks the entire operation, without partial import
+or truncation of a recovered old state.
 
-Les modèles utilisent **197 widgets graphiques** : cadrans, arcs, courbes,
-voyants, silhouettes d’ouvrants et d’éclairage, boucles de ceinture, climatisation
-et pression des pneus autour d’une vue de dessus. Les informations regroupées
-utilisent des cartes compactes plutôt que des listes de texte. Les boucles
-**Ouverte / Bouclée** restent distinctes des rappels de ceinture du véhicule.
-Les modèles mis à jour se recopient par la restauration habituelle ; l’application
-ne remplace pas automatiquement les pages déjà personnalisées.
+Templates use **197 graphical widgets**: dials, arcs, charts, indicators, door
+and lighting silhouettes, belt buckles, climate control, and tire pressures
+around a top view. Grouped information uses compact cards rather than text lists.
+**Ouverte / Bouclée** (Open / Buckled) buckles remain distinct from vehicle seatbelt
+reminders. Updated templates are copied again through normal restore; the
+application does not automatically replace already customized pages.
 
-**Réglages → Overlay** garde uniquement le catalogue générique commun, les instances
-ajoutées et la permission Android de superposition. Les panneaux génériques couvrent
-ouvrants, climatisation, multivaleurs, alertes, trajet, média, appel, navigation,
-pneumatiques et liaison. Chaque instance peut recevoir des sources CAN/DBC, Android
-ou locales, avec libellés, unités, conversions et conditions propres. Les sources et
-interprétations préremplies d’un modèle restent éditables par instance ; les sources
-Android optionnelles ne remplacent pas implicitement les signaux OEM.
+**Réglages → Overlay** (Settings → Overlay) retains only the shared generic
+catalog, added instances, and Android overlay permission. Generic panels cover
+doors/openings, climate, multiple values, alerts, trip, media, call, navigation,
+tires, and connection. Each instance can use CAN/DBC, Android, or local sources,
+with its own labels, units, conversions, and conditions. A template's prefilled
+sources and interpretations remain editable per instance; optional Android
+sources do not implicitly replace OEM signals.
 
-Le modèle ne fournit aucune valeur opérationnelle de démonstration ni commande CAN.
-La présence d’une définition dans une DBC ne garantit ni l’équipement ni l’émission
-du signal. Une valeur absente, périmée ou invalide reste inconnue, distincte de zéro.
-Les alertes sur changement prennent une référence initiale sans toutes apparaître
-au démarrage ; répéter une valeur identique ne prolonge pas leur fenêtre. Les
-conditions persistantes et les sources inconnues restent distinctes. Les copies
-d’un overlay ont leurs propres durée, priorité, taille et position ; la priorité
-départage les instances qui se recouvrent, sans regroupement RT3 automatique.
+The template provides no operational demo values or CAN commands. A definition's
+presence in a DBC guarantees neither equipment nor signal transmission. A missing,
+stale, or invalid value remains unknown, distinct from zero. On-change alerts
+establish an initial reference without all appearing at startup; repeating an
+identical value does not extend their window. Persistent conditions and unknown
+sources remain distinct. Overlay copies have their own duration, priority, size,
+and position; priority resolves overlapping instances without automatic RT3 grouping.
 
-Les jauges d’overlay DBC respectent les bornes physiques et les conversions
-facteur/décalage, y compris les facteurs négatifs. Une référence absente ou une
-plage constante n’invente pas d’échelle 0–100. Les petites tuiles privilégient les
-titres lisibles sur deux lignes et conservent leur texte complet accessible.
+DBC overlay gauges respect physical bounds and factor/offset conversions,
+including negative factors. A missing reference or constant range does not invent
+a 0–100 scale. Small tiles prioritize readable two-line titles and keep their
+full text accessible.
 
-Vérifications : `tests/run-vehicle-dashboard-model-tests.ps1`,
+Checks: `tests/run-vehicle-dashboard-model-tests.ps1`,
 `tests/run-dashboard-backup-tests.ps1`, `../../tests/run-dashboard-backup-selection-tests.ps1`,
 `tests/run-portable-panels-tests.ps1`, `tests/run-portable-runtime-tests.ps1`,
-`tests/run-overlay-policy-tests.ps1` et `tests/run-overlay-relocation-ui-tests.ps1`.
-Les tests UI restent réservés à l’émulateur ; la validation sur véhicule est distincte.
+`tests/run-overlay-policy-tests.ps1`, and `tests/run-overlay-relocation-ui-tests.ps1`.
+UI tests remain emulator-only; vehicle validation is separate.
 
-## ADB au démarrage
+## ADB at startup
 
-L'accès aux notifications se règle dans **Réglages → Autorisations**. Les
-observations Android restent toujours activées côté CANorama, sans interrupteur
-supplémentaire ; elles ne lisent aucune notification tant que l'accès Android
-n'est pas accordé. Les préférences de navigation restent dans Sources / intégrations.
+Notification access is configured in **Réglages → Autorisations** (Settings →
+Permissions). Android observations always remain enabled within CANorama, without
+an additional switch; they read no notifications until Android access is granted.
+Navigation preferences remain in Sources / integrations.
 
-Dans **Réglages → Autorisations**, **ADB on au démarrage** réactive le débogage
-au démarrage Android et à l’ouverture de CANorama. L’option est désactivée par
-défaut. La décocher supprime uniquement la réactivation automatique : une session
-ADB déjà ouverte n’est pas coupée. L’application ne change ni le rôle USB, ni le
-port TCP, ni l’authentification ADB du firmware.
+In **Réglages → Autorisations**, **ADB on au démarrage** (ADB on at startup)
+reenables debugging at Android startup and when CANorama opens. The option is
+disabled by default. Unchecking it only removes automatic reenabling: an already
+open ADB session is not disconnected. The application changes neither USB role,
+TCP port, nor firmware ADB authentication.
 
-Une configuration initiale est nécessaire après installation : déclarée par
-l’APK, la permission système doit être accordée depuis une connexion ADB déjà
-autorisée (ou root selon le firmware) :
+Initial configuration is required after installation: the system permission
+declared by the APK must be granted through an already authorized ADB connection
+(or root, depending on firmware):
 
 ```text
 adb -s <appareil> shell pm grant com.fensoft.c4 android.permission.WRITE_SECURE_SETTINGS
 ```
 
-Cette autorisation survit normalement aux redémarrages et mises à jour conservant
-les données, pas à une désinstallation. Sans elle, l’activation est refusée avec
-un message explicite. L’application ne s’accorde pas elle-même les droits root.
-Sur le K706 examiné, le port réseau persistant est déjà configuré sur 9876 ; le
-réglage restaure `adb_enabled`, il ne configure pas à lui seul un nouveau serveur
-ADB réseau. Un firmware qui écrase le réglage après `BOOT_COMPLETED` ou un port
-USB exclusivement hôte peut nécessiter une configuration propre au poste.
+This permission normally survives restarts and data-preserving updates, not an
+uninstall. Without it, enabling is refused with an explicit message. The application
+does not grant itself root rights. On the examined K706, the persistent network
+port is already configured as 9876; this setting restores `adb_enabled`, it does
+not by itself configure a new network ADB server. Firmware that overwrites the
+setting after `BOOT_COMPLETED`, or a host-only USB port, may require head-unit-specific
+configuration.
 
-Tests émulateur : `tests/run-adb-startup-tests.ps1` (permission absente/accordée,
-récepteur de démarrage, lancement de l’activité, commutateur et conservation du
-choix, sans couper ADB). Un redémarrage physique complet reste à valider.
+Emulator tests: `tests/run-adb-startup-tests.ps1` (permission absent/granted, boot
+receiver, activity launch, switch, and choice retention without disconnecting ADB).
+A complete physical restart remains to be validated.
 
-Application Android native de tableau de bord et d'associations de signaux CAN.
-Android 6 minimum déclaré ; version expérimentale 0.1. Voir le
-[bilan de préparation](RELEASE_0.1_REVIEW.md) pour les données manipulées, les
-contrôles exécutés et les essais matériels explicitement écartés.
+Native Android dashboard and CAN signal-mapping application. Declared minimum
+Android 6; experimental version 0.1. See the [readiness review](RELEASE_0.1_REVIEW.md)
+for processed data, executed checks, and explicitly excluded hardware tests.
 
-Version préparée : **0.1.1**, code interne **2**. Consulter le
-[guide d'installation et de compilation](INSTALL.md), la
-[notice de confidentialité](PRIVACY.md) et les
-[licences et provenances](LICENSING.md). Le code original est sous
-[licence MIT](../../LICENSE) ; les composants tiers gardent leurs propres licences.
+Prepared version: **0.1.1**, internal code **2**. Consult the
+[installation and build guide](INSTALL.md), [privacy notice](PRIVACY.md), and
+[licenses and provenance](LICENSING.md). Original code is under the
+[MIT license](../../LICENSE); third-party components retain their own licenses.
 
-La synchronisation reste inactive tant qu'une adresse HTTPS et un jeton n'ont pas
-été renseignés. Les valeurs déjà configurées lors d'une mise à jour sont conservées.
-Les sauvegardes Android Auto Backup sont désactivées. Le script de compilation
-propose un mode debug et un mode de diffusion signé séparément (`-Release`).
-Les captures et leurs lots en attente peuvent être supprimés ou annulés depuis
-le logger. L'envoi automatique après configuration du serveur est conservé.
+Synchronization remains inactive until an HTTPS address and token are entered.
+Previously configured values are retained on update. Android Auto Backup is
+disabled. The build script offers debug mode and a separately signed release
+mode (`-Release`). Captures and their pending batches can be deleted or canceled
+from the logger. Automatic uploads after server configuration are retained.
 
-## Recherche et dernières valeurs CAN
+## CAN search and latest values
 
-Dans **CAN logger**, le champ de recherche filtre les captures du bus sélectionné
-par ID hexadécimal/décimal, octets avec ou sans espaces et noms de messages/signaux
-DBC, sans distinction de casse ni d’accents. Plusieurs mots affinent la recherche.
-Sans DBC, la recherche brute reste disponible.
+In **CAN logger**, the search field filters captures for the selected bus by
+hexadecimal/decimal ID, bytes with or without spaces, and DBC message/signal names,
+ignoring case and accents. Multiple words refine the search. Raw searching remains
+available without a DBC.
 
-Le bouton **Log / Dernières valeurs** bascule entre les 100 dernières entrées
-et la dernière trame enregistrée par ID et type CAN (standard/étendu), sans
-doublons, y compris les ID peu fréquents sortis du log. Les marqueurs restent
-dans le log uniquement. Ce filtre ne modifie ni les captures ni leurs exports.
-Recherche et changement de mode restent utilisables sur l’instantané en pause.
-Les deux vues dépendent des trames enregistrées : démarrer une capture pour
-les alimenter. La recherche et le mode sont conservés à la recréation de l’activité.
+**Log / Dernières valeurs** (Log / Latest values) switches between the last 100
+entries and the last recorded frame for each CAN ID and type (standard/extended),
+without duplicates, including infrequent IDs no longer in the log. Markers remain
+in the log only. This filter changes neither captures nor exports. Search and
+mode switching remain usable on a paused snapshot. Both views depend on recorded
+frames: start a capture to populate them. Search and mode survive activity recreation.
 
-Vérifications : `tests/run-dbc-signals-tests.ps1` et, après compilation et
-installation de l’APK courant sur l’émulateur, `tests/run-can-monitor-tests.ps1`.
-Ce dernier utilise une base de données de test isolée.
+Checks: `tests/run-dbc-signals-tests.ps1` and, after building and installing the
+current APK on the emulator, `tests/run-can-monitor-tests.ps1`.
+The latter uses an isolated test database.
 
-## Réglages par catégorie (2026-12-04)
+## Settings by category (2026-12-04)
 
-Les réglages utilisent une barre de catégories à gauche : Liaison CAN, Véhicule
-et DBC, Apparence, Overlay, Synchronisation, Autorisations et Applications. Le contenu
-défile indépendamment à droite ; chaque catégorie conserve sa position, y compris
-après une action, un chargement DBC ou une recréation de l'activité. Les boutons
-partagent le même style sombre, leur retour tactile et leurs libellés accessibles.
-Les raccourcis du bas restent modifiables depuis cet écran.
+Settings use a category bar on the left: CAN connection, Vehicle and DBC,
+Appearance, Overlay, Synchronization, Permissions, and Applications. Content scrolls
+independently on the right; each category retains its position, including after
+an action, DBC load, or activity recreation. Buttons share the same dark style,
+touch feedback, and accessible labels. Bottom shortcuts remain editable here.
 
-Test sur l'émulateur connecté au CAN Windows :
+Test on the emulator connected to Windows CAN:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-settings-ui-tests.ps1`.
-Le test vérifie les catégories, le test KEY flottant sans retour en haut, les positions
-par catégorie, l'ajout/suppression de raccourcis et la recréation de l'activité.
+The test checks categories, floating KEY test without returning to the top,
+per-category positions, shortcut addition/deletion, and activity recreation.
 
-## Mesures par associations DBC
+## Measurements through DBC mappings
 
-La génération automatique de vitesse, régime, température moteur, consommation
-et climatisation est supprimée, ainsi que la démo radar. Au démarrage, les mesures
-sont indisponibles et les jauges affichent un tiret jusqu'au premier signal associé.
-Une déconnexion CAN ou un changement de référence DBC les invalide.
+Automatic generation of speed, RPM, engine temperature, consumption, and climate
+values has been removed, as has the radar demo. At startup, measurements are
+unavailable and gauges show a dash until the first mapped signal. A CAN
+disconnection or DBC reference change invalidates them.
 
-Dans **Association → Rechercher / Apprendre → Fonction cible**, choisir
-**SET Vitesse (km/h)**, **SET Régime moteur (tr/min)**,
-**SET Température moteur (°C)**, **SET Consommation (L/100 km)**,
-**SET Consommation moyenne (L/100 km)** ou **SET Climatisation (°C)**.
-Les valeurs physiques décodées sont transmises sans conversion d'unité implicite.
-Les cibles **SET Contact**, **SET Marche arrière** et **SET Défaut moteur**
-interprètent zéro comme faux et toute valeur non nulle comme vrai.
-Les cibles volume, luminosité et les six niveaux radar en barres restent disponibles.
+In **Association → Rechercher / Apprendre → Fonction cible** (Mapping → Search /
+Learn → Target function), choose **SET Vitesse (km/h)** (Speed), **SET Régime moteur
+(tr/min)** (Engine RPM), **SET Température moteur (°C)** (Engine temperature),
+**SET Consommation (L/100 km)** (Consumption), **SET Consommation moyenne (L/100 km)**
+(Average consumption), or **SET Climatisation (°C)** (Climate).
+Decoded physical values are passed without implicit unit conversion.
+**SET Contact** (Ignition), **SET Marche arrière** (Reverse), and **SET Défaut
+moteur** (Engine fault) interpret zero as false and any nonzero value as true.
+Volume, brightness, and six radar bar-level targets remain available.
 
-La consommation moyenne associée alimente directement sa jauge. À défaut,
-elle est calculée à partir du trajet lorsque vitesse et consommation sont connues.
-Un trajet démarre après réception du contact actif et d'un régime supérieur à
-500 tr/min. Son intégration attend la vitesse et la consommation ; un contact
-inconnu après déconnexion ne vaut pas une coupure de contact reçue.
+Mapped average consumption directly feeds its gauge. Otherwise, it is calculated
+from the trip when speed and consumption are known. A trip starts after active
+ignition and RPM above 500 are received. Integration waits for speed and
+consumption; unknown ignition after disconnection is not equivalent to a received
+ignition-off state.
 
-## Liaison CAN externe (2026-12-03)
+## External CAN connection (2026-12-03)
 
-Dans Réglages → Liaison CAN ESP / Windows, choisir TCP (adresse IP Windows,
-port 29500 par défaut) ou USB ESP32-C5 natif. Le sélecteur USB liste uniquement
-les périphériques Espressif Serial/JTAG CDC-ACM (303A:1001), pas les adaptateurs
-CH340/CP210x. Brancher en mode hôte USB/OTG et accepter la permission Android,
-puis Connecter. La liaison appartient au service de premier plan et continue
-quand l’activité se ferme. Déconnecter ferme la session ; une liaison souhaitée
-se reconnecte avec délais de 1 à 30 secondes, ping toutes les 5 secondes et
-détection de silence après 15 secondes. Le firmware remet les quatre sorties
-KEY à zéro quand la liaison se ferme. **Tester les sorties KEY** ouvre un panneau
-flottant déplaçable (autorisation de superposition Android requise). Cocher KEY 1
-à 4 permet de tester une sortie ou une combinaison : **Tester** lance le compte
-à rebours **3–2–1**, puis une impulsion de **0,5 seconde**. La passerelle assure
-le relâchement, indépendamment du délai de son accusé Android. Le panneau reste
-visible au-dessus des autres applications. Retoucher pendant le compte à rebours
-l’annule ; fermer le panneau ou changer de liaison annule un test non envoyé.
-**Libérer les KEY** demande explicitement le masque zéro. Les tâches annulées ou
-expirées sont vérifiées dans le verrou d’écriture et ne peuvent pas repartir plus
-tard ni sur une nouvelle session. Ce panneau temporaire n’est pas sauvegardé.
+In Réglages → Liaison CAN ESP / Windows (Settings → ESP / Windows CAN connection),
+choose TCP (Windows IP address, default port 29500) or native ESP32-C5 USB. The
+USB selector lists only Espressif Serial/JTAG CDC-ACM devices (303A:1001), not
+CH340/CP210x adapters. Connect in USB/OTG host mode, accept Android permission,
+then Connect. The connection belongs to the foreground service and continues
+when the activity closes. Disconnect closes the session; a desired connection
+reconnects with delays from 1 to 30 seconds, pings every 5 seconds, and silence
+detection after 15 seconds. Firmware resets the four KEY outputs to zero when
+the connection closes. **Tester les sorties KEY** (Test KEY outputs) opens a movable
+floating panel (Android overlay permission required). Checking KEY 1 through 4
+tests an output or combination: **Tester** (Test) starts the **3–2–1** countdown,
+then a **0.5-second** pulse. The gateway ensures release independently of Android
+acknowledgment timing. The panel remains visible above other applications.
+Touching again during the countdown cancels it; closing the panel or changing
+connection cancels an unsent test. **Libérer les KEY** (Release KEYs) explicitly
+requests mask zero. Canceled or expired tasks are checked inside the write lock
+and cannot run later or on a new session. This temporary panel is not saved.
 
-Le firmware ESP / serveur Windows doit annoncer **`key_pulse: true`**. Une ancienne
-version est signalée sans repli vers des sorties maintenues : mettre à jour la
-passerelle pour le test temporisé. Les commandes manuelles `keys` restent
-disponibles pour les autres usages. Un masque déjà maintenu ou une impulsion en
-cours doit être libéré avant un nouveau test.
+ESP firmware / Windows server must advertise **`key_pulse: true`**. An old version
+is reported without falling back to held outputs: update the gateway for timed
+testing. Manual `keys` commands remain available for other uses. An already held
+mask or ongoing pulse must be released before a new test.
 
-La génération CAN locale Android est retirée. Avant le handshake seulement,
-les bannières ROM USB sont ignorées ;
-hello est retenté sans rouvrir le port pendant le démarrage (limite 15 secondes).
-Les mesures véhicule proviennent des associations DBC. L'état ESP reflète le transport.
-L'interface web Android et son serveur HTTP ont été retirés : aucun port 8888
-n'est ouvert par l'application. La composition et l'envoi de trames depuis une
-interface web sont gérés côté ESP / Windows. La liaison CAN USB/TCP et la
-synchronisation HTTPS Android sont conservées.
+Local Android CAN generation has been removed. Only before the handshake, USB
+ROM banners are ignored; hello is retried without reopening the port during
+startup (15-second limit). Vehicle measurements come from DBC mappings. ESP status
+reflects transport. The Android web interface and HTTP server have been removed:
+the application opens no port 8888. Frame composition and transmission from a web
+interface are handled on ESP / Windows. Android USB/TCP CAN and HTTPS
+synchronization are retained.
 
-Le curseur boot/séquence est persisté après consommation, avant l’accusé
-received. Les reconnexions dédupliquent et rattrapent le tampon disponible ;
-les lacunes sont signalées. Les dates proviennent de l’ancre source reçue avant
-le rattrapage. Les historiques passent dans le logger (si capture active) et
-le décodeur avec leur date d’origine estimée ; ils ne modifient pas les valeurs
-de direct et ne déclenchent ni association ni apprentissage ni superposition.
-Les commandes send/keys non acquittées ne sont jamais renvoyées automatiquement.
-Chaque commande (y compris les clics KEY différés) et chaque transaction DBC
-garde le jeton de sa session d’origine : une reconnexion les invalide.
-Les écritures sont sérialisées par session et bornées à cinq secondes ;
-Déconnecter ferme la liaison sans attendre le verrou d’écriture.
+The boot/sequence cursor is persisted after consumption, before the received
+acknowledgment. Reconnections deduplicate and catch up from the available buffer;
+gaps are reported. Dates come from the source anchor received before catch-up.
+Historical frames enter the logger (if capturing) and decoder with their estimated
+original date; they do not change live values or trigger mappings, learning, or
+overlays. Unacknowledged send/keys commands are never resent automatically.
+Each command (including delayed KEY clicks) and DBC transaction retains its
+original session token: reconnection invalidates them. Writes are serialized
+per session and bounded to five seconds; Disconnect closes the connection without
+waiting for the write lock.
 
-À chaque connexion USB/TCP, le handshake compare le SHA-256 du contenu DBC UTF-8
-sélectionné sur Android avec celui annoncé par ESP / Windows. **Même empreinte :
-aucun transfert. DBC absente ou différente sur la source : envoi automatique de la
-DBC Android**, par blocs gzip de 768 octets. Android fait désormais référence à
-la connexion : il ne télécharge plus automatiquement une DBC serveur différente.
-Le bouton « Publier la DBC » est supprimé des réglages ; l’état de synchronisation
-reste visible dans Liaison CAN. Pour envoyer une sélection changée pendant une
-liaison déjà ouverte, la reconnecter.
+At each USB/TCP connection, the handshake compares the SHA-256 of the UTF-8 DBC
+content selected on Android with that announced by ESP / Windows. **Same hash:
+no transfer. Source DBC missing or different: automatic upload of Android's DBC**,
+in 768-byte gzip blocks. Android is now authoritative at connection: it no longer
+automatically downloads a different server DBC. “Publier la DBC” (Publish DBC) has
+been removed from settings; synchronization status remains visible in CAN
+connection. To send a selection changed during an open connection, reconnect it.
 
-La référence mémorisée est chargée même sans activité ouverte ; l’envoi attend ce
-chargement et une sélection locale déjà acceptée. Une référence absente/corrompue
-est signalée, jamais remplacée silencieusement par la DBC par défaut. Comparaison
-et envoi utilisent le même instantané immuable. Le SHA porte sur les octets
-décompressés, pas sur l’en-tête gzip. L’archive est limitée à 1 Mio, le contenu à
-2 Mio ; CRC gzip, taille et hash sont vérifiés avant activation atomique côté
-source. Une coupure conserve la référence précédente ; la reconnexion revérifie
-le hash, y compris si un accusé de commit s’est perdu. Le CAN et les commandes
-KEY continuent pendant le transfert, sans rejouer d’ancienne commande sur une
-nouvelle session.
+The remembered reference is loaded even without an open activity; uploading waits
+for this load and an already accepted local selection. A missing/corrupt reference
+is reported, never silently replaced by the default DBC. Comparison and upload
+use the same immutable snapshot. SHA covers decompressed bytes, not the gzip
+header. The archive is limited to 1 MiB, content to 2 MiB; gzip CRC, size, and hash
+are checked before atomic activation at the source. Interruption preserves the
+previous reference; reconnection rechecks the hash, including when a commit
+acknowledgment was lost. CAN and KEY commands continue during transfer, without
+replaying an old command on a new session.
 
-Construction sans installation :
+Build without installation:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly`.
-Test JVM indépendant du matériel :
+Hardware-independent JVM test:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-bridge-tests.ps1`.
 
-### Archives autonomes de l'ESP
+### Standalone ESP archives
 
-Sur alimentation seule, le firmware mis à jour enregistre les trames en gzip
-sur LittleFS par minute. La détection d'un hôte USB (PC/autoradio), même sans
-lecteur actif, le ramène immédiatement au mode RAM/transfert normal.
+On power alone, updated firmware records frames to LittleFS as per-minute gzip
+files. Detecting a USB host (PC/head unit), even without an active reader,
+immediately returns it to normal RAM/transfer mode.
 
-Après connexion, l'appli récupère automatiquement les archives en arrière-plan,
-vérifie taille/SHA-256/intégrité gzip et rend leur copie locale durable avant
-d'autoriser leur suppression sur l'ESP. Une interruption conserve les archives
-distantes ; une reconnexion réutilise les copies locales déjà vérifiées.
-Le panneau du transport propose **Exporter les archives autonomes gzip (ZIP)**.
-Ce ZIP conserve les gzip JSONL originaux : boot, séquences et timestamps source.
-Il est distinct du CSV des sessions CAN ; aucune action n'est rejouée et les
-dates civiles des démarrages antérieurs ne sont pas inventées.
+After connecting, the app automatically retrieves archives in the background,
+checks size/SHA-256/gzip integrity, and makes its local copy durable before
+allowing deletion on the ESP. Interruption preserves remote archives; reconnection
+reuses already verified local copies. The transport panel offers **Exporter les
+archives autonomes gzip (ZIP)** (Export standalone gzip archives (ZIP)).
+This ZIP preserves original JSONL gzip files: boot, sequences, and source timestamps.
+It is separate from CAN-session CSV; no action is replayed, and calendar dates
+for previous boots are not invented.
 
-Test sans appareil :
+Device-free test:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-capture-tests.ps1`.
-Tests TCP isolés et démarrage sans activité, sans publication sur le vrai ESP :
+Isolated TCP tests and startup without activity, without publishing to the real ESP:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-can-dbc-sync-tests.ps1`.
-La compilation ne valide pas le câblage USB réel ni les GPIO de la carte.
-## Arrière-plans et transparence
+Compilation does not validate real USB wiring or board GPIOs.
 
-Dans **Réglages → Arrière-plan → Changer le fond**, toucher une miniature :
-Le catalogue comporte **31 fonds** : les six initiaux (Carbone, Bleu nuit,
-Lignes turquoise, Topographie, Métal brossé, Horizon), plus Obsidienne, Ardoise,
-Nid d’abeille, Carbone rouge, Bleu électrique, Maillage cuivre, Graphite diagonal,
-Circuit ambre, Vagues émeraude, Aurore boréale, Forêt brumeuse, Dunes noires,
-Horizon pourpre, Océan abyssal et Nébuleuse, ainsi que dix variantes claires :
-Perle satinée, Aluminium brossé, Marbre ivoire, Bleu glacier, Lin naturel,
-Vagues champagne, Dunes blanches, Brume alpine, Lignes sauge et Porcelaine hexagonale.
-La grille défile avec trois colonnes
-en paysage et deux en portrait, y compris la dernière rangée incomplète.
-Le choix s'applique immédiatement à tous les écrans de l'activité principale et
-reste enregistré après fermeture. Bleu nuit est le choix initial.
-Les cartes et boutons sont légèrement transparents (82 % d'opacité), les icônes
-à 90 %, et la barre de raccourcis à 63 %. Les textes et les mesures restent opaques.
-L'entrée vidéo CVBS conserve son affichage vidéo.
+## Backgrounds and transparency
 
-Les visuels sont générés individuellement avec ImageGen en HD (au moins 1600 px de large)
-dans [les fonds HD](assets/backgrounds/), et ne sont plus agrandis depuis les
-vignettes de [l'ancienne planche](assets/backgrounds/backgrounds-atlas.png).
-Le rendu recadre au centre sans déformation, puis réduit par étapes filtrées
-jusqu'à la taille réelle de la vue. Les miniatures sont décodées avec
-sous-échantillonnage et chaque vue conserve uniquement son image redimensionnée.
-La voiture du radar conserve sa source HD transparente (1402 × 1122 px) ;
-son détourage et sa rotation sont préparés une fois, puis sa réduction est
-recalculée seulement lorsque la taille du radar change. Le dessin final se fait
-pixel pour pixel, sans nouvelle interpolation à chaque rafraîchissement.
+In **Réglages → Arrière-plan → Changer le fond** (Settings → Background → Change
+background), tap a thumbnail. The catalog contains **31 backgrounds**: the six
+initial ones (Carbone, Bleu nuit, Lignes turquoise, Topographie, Métal brossé,
+Horizon), plus Obsidienne, Ardoise, Nid d’abeille, Carbone rouge, Bleu électrique,
+Maillage cuivre, Graphite diagonal, Circuit ambre, Vagues émeraude, Aurore boréale,
+Forêt brumeuse, Dunes noires, Horizon pourpre, Océan abyssal, and Nébuleuse, along
+with ten light variants: Perle satinée, Aluminium brossé, Marbre ivoire, Bleu
+glacier, Lin naturel, Vagues champagne, Dunes blanches, Brume alpine, Lignes sauge,
+and Porcelaine hexagonale. These are the literal catalog names. The grid scrolls
+with three columns in landscape and two in portrait, including the final
+incomplete row. The choice immediately applies to all main-activity screens
+and persists after closing. Bleu nuit is the initial choice. Cards and buttons
+are slightly transparent (82% opacity), icons 90%, and the shortcut bar 63%.
+Text and measurements remain opaque. CVBS input retains its video display.
 
-## Signaux favoris et associations DBC
+Visuals are individually generated with ImageGen in HD (at least 1600 px wide)
+in [HD backgrounds](assets/backgrounds/), no longer enlarged from thumbnails
+in the [old contact sheet](assets/backgrounds/backgrounds-atlas.png).
+Rendering center-crops without distortion, then downsizes in filtered steps
+to the actual view size. Thumbnails are decoded with subsampling and each view
+retains only its resized image. The radar car retains its transparent HD source
+(1402 × 1122 px); cutout and rotation are prepared once, then downsizing is
+recomputed only when radar size changes. Final drawing is pixel-for-pixel,
+without new interpolation on every refresh.
 
-**Réglages → Signaux favoris** centralise les signaux réutilisables :
-**Apprendre · exactement 5 réceptions** conserve la détection par cinq appuis ;
-**Ajouter depuis la DBC** permet de rechercher par identifiant, message ou nom,
-avec choix du bus. Chaque favori reçoit un nom personnalisé et peut être renommé
-ou retiré en touchant sa ligne. Sa valeur courante est affichée si disponible.
-Retirer un favori ne supprime aucune association ni aucun widget existant.
-L'identité inclut la DBC, le bus et le signal, jamais sa dernière valeur reçue.
-Les favoris d'une autre DBC sont conservés et signalés comme indisponibles.
+## Favorite signals and DBC mappings
 
-Dans **Réglages → Association**, **＋ Association** ouvre la sélection des favoris.
-Association n'est plus une destination du menu principal. Ses anciens liens
-ouvrent cette rubrique des réglages ; les commandes existantes sont conservées.
-La page Mesures instantanées est retirée, ainsi que ses anciens raccourcis.
-Les mesures restent disponibles dans les widgets. L'analyseur CAN utilise une
-police plus compacte (13 sp pour les trames), sans modifier son décodage.
-Les anciens boutons **Rechercher** et **Apprendre** sont déplacés dans les réglages.
-Le sélecteur commun aux associations, widgets, entrées composites et overlays
-présente à droite du bus le sélecteur **Tous / Récents / Favoris**, réglé sur
-**Favoris** par défaut, même sans réception CAN. **Tous** affiche toute la DBC ;
-**Récents** affiche les signaux reçus dans la session CAN en cours sur le bus choisi.
-La recherche et la sélection sont conservées en changeant de filtre ou de bus.
-Les noms personnalisés sont aussi recherchables.
-Le bouton de source ouvre directement la DBC, sans menu intermédiaire. Le bouton
-**Aucune** en bas permet de retirer la source sans sélectionner de signal.
-Le choix retourne directement à l'éditeur du widget / overlay ; l'onglet **Valeurs**
-regroupe la précision, l'unité et les conversions (facteur, décalage et min/max du signal).
-Ces réglages font partie du brouillon et sont
-validés lors de l'enregistrement du widget, pas dans une autre fenêtre.
-Les anciens raccourcis
-véhicule/radar et la reprise d'association ne sont plus proposés comme sources.
-Les sources déjà enregistrées continuent de fonctionner et restent configurables.
-Après le nom de l'association, l'éditeur permet de choisir filtre et cible.
-La liste utilise des **cases à cocher**, conservées entre recherches et changements
-de bus. Cocher un signal permet de créer une association simple ; cocher un ou plusieurs signaux
-permet de créer une **fonction toutes les entrées à zéro**, sans limite à six.
-Dans cette fonction, configurer le nom, **X** si toutes les valeurs physiques valent
-zéro, **Y** si au moins une est non nulle, et une cible SET. Les entrées inconnues
-ne valent pas zéro : aucune sortie avant réception de tous les signaux.
-Les dernières valeurs de chaque entrée sont conservées jusqu'à déconnexion ou
-changement de DBC. Tous les signaux d'une trame sont mis à jour ensemble avant
-l'évaluation, une fois par fonction et par trame pertinente. SET Volume reste
-strictement en affichage uniquement. Les fonctions se déplient, se modifient
-(nom, X, Y, cible) et se suppriment depuis Association ; pour changer leurs
-signaux, recréer une fonction avec la sélection souhaitée.
-Chaque ajout est indépendant : plusieurs associations peuvent utiliser le même
-signal avec des filtres différents (par exemple afficher sur 1 et cacher sur 0).
-Le bouton **Apprendre** dans les favoris conserve le parcours par observation.
-Il ouvre un écran dédié à la DBC, au décodage et à l'observation, sans demander de
-nom. L'écran principal garde uniquement les associations enregistrées.
-Chaque association occupe une ligne compacte (nom et cible), avec les icônes
-crayon et corbeille à droite. La description est masquée par défaut : toucher
-la ligne la déplie juste en dessous sur toute la largeur ; toucher à nouveau
-la replie. Plusieurs associations peuvent rester ouvertes. La suppression
-conserve sa confirmation et les icônes restent indépendantes du dépliage.
-Presser cinq fois le bouton à reconnaître : les candidats sont analysés et
-actualisés **automatiquement toutes les deux secondes**. Rechercher et cocher
-les signaux à garder, toucher **Ajouter aux favoris (N)**, puis nommer chaque signal.
-Aucune action n'est créée et aucune cible n'est demandée à ce stade. Le bouton **DBC et décodage**
-ouvre les détails complets. L'ancien **SET · marqueur simulé** reste compatible ;
-les nouvelles fonctions **SET Volume** et **SET Luminosité** transmettent la valeur
-décodée au réglage choisi.
+**Réglages → Signaux favoris** (Settings → Favorite signals) centralizes reusable
+signals: **Apprendre · exactement 5 réceptions** (Learn · exactly 5 receptions)
+retains five-press detection; **Ajouter depuis la DBC** (Add from DBC) allows
+searching by identifier, message, or name, with bus selection. Each favorite gets
+a custom name and can be renamed or removed by tapping its row. Its current value
+is displayed if available. Removing a favorite deletes no existing mapping or
+widget. Identity includes DBC, bus, and signal, never its latest received value.
+Favorites from another DBC are retained and marked unavailable.
 
-L'écran Apprendre propose un filtre numérique séparé de la recherche : toutes
-les valeurs, =, ≠, <, ≤, >, ≥ ou intervalle inclusif. Il compare la valeur physique
-après facteur et décalage DBC, sans arrondi de comparaison, y compris sur 64 bits.
-Ce filtre change uniquement l'affichage, sans effacer les coches ni le comptage.
+In **Réglages → Association** (Settings → Mapping), **＋ Association** opens the
+favorite picker. Mapping is no longer a main-menu destination. Old links open
+this settings section; existing commands are retained. The Instant measurements
+page and its old shortcuts are removed. Measurements remain available in widgets.
+The CAN analyzer uses a more compact font (13 sp for frames), without changing
+decoding. Old **Rechercher** (Search) and **Apprendre** (Learn) buttons have moved
+to settings. The picker shared by mappings, widgets, composite inputs, and
+overlays shows **Tous / Récents / Favoris** (All / Recent / Favorites) to the
+right of the bus, defaulting to **Favoris** even without CAN reception. **Tous**
+shows the entire DBC; **Récents** shows signals received in the current CAN session
+on the selected bus. Search and selection survive filter or bus changes.
+Custom names are searchable too.
 
-Le crayon d'une association et l'import ouvrent le même éditeur : filtre de
-valeur décodée et fonction cible. Passer à **SET Volume** ou **SET Luminosité**
-sélectionne par défaut toutes les valeurs ; il reste possible d'ajouter un seuil
-ou une plage. Chaque nouvelle valeur du même signal et de la même DBC qui passe
-ce filtre est transmise directement en pourcentage, arrondie puis bornée à 0–100.
-Il n'y a pas de conversion automatique de l'échelle DBC : un signal allant de
-0 à 30 envoie directement 0 à 30 %.
-**Le volume audio du poste doit rester à 100 % : il est géré par l'amplificateur
-de la voiture. SET Volume mémorise et affiche uniquement la valeur décodée.**
-L'application n'appelle aucun réglage audio Android ni commande de volume MCU.
-La permission MODIFY_AUDIO_SETTINGS n'est plus demandée. Les commandes VOL +/−
-restent elles aussi des mises à jour de la valeur affichée.
-SET Luminosité utilise le réglage système avec son autorisation habituelle.
+The source button directly opens the DBC without an intermediate menu. **Aucune**
+(None) at the bottom removes the source without selecting a signal. Selection
+returns directly to the widget/overlay editor; **Valeurs** (Values) groups precision,
+unit, and conversions (factor, offset, and signal min/max). These settings belong
+to the draft and are validated when saving the widget, not in another window.
+Old vehicle/radar shortcuts and mapping reuse are no longer offered as sources.
+Already saved sources continue working and remain configurable. After the mapping
+name, the editor allows filter and target selection.
 
-Les cibles **Parking · afficher** et **Parking · cacher** pilotent le radar de
-stationnement existant. Cacher est prioritaire sur marche arrière et démo ;
-Afficher permet de l'ouvrir sans marche arrière. Le forçage reste en mémoire
-pendant la vie du service. L'autorisation de superposition et les états de
-connexion restent nécessaires.
-Les six cibles **SET Parking avant/arrière gauche/centre/droite** utilisent les
-**barres**, pas des centimètres. Les bornes min/max du signal DBC associé déclarent
-son échelle : minimum = zéro barre, maximum = toutes les barres. Exemple 0…7 :
-valeur 3 = **trois segments sur sept**, valeur 7 = sept segments allumés. Chaque
-capteur conserve sa propre capacité ; les segments non allumés restent visibles
-en gris. Le radar n'affiche aucun libellé ni compteur : les segments espacés
-suivent les coins arrondis des pare-chocs, avec des rangées alignées entre les
-secteurs gauche, centre et droit. Les couleurs passent du vert au
-jaune puis au rouge selon le remplissage, sans seuil de distance fixe.
-Les valeurs hors plage/non entières et les bornes invalides restent indisponibles
-(tiret). Une échelle doit comporter 1 à 64 barres entières pour être exploitable
-sur la superposition. Un changement de DBC ou une déconnexion invalide les
-anciennes valeurs et leurs échelles. Les identifiants des associations existantes
-ne changent pas. Une fonction multi-entrées destinée au radar déduit sa plage de
-ses deux sorties configurées, plutôt que d'une entrée choisie arbitrairement.
+The list uses **checkboxes**, preserved across searches and bus changes. Checking
+one signal creates a simple mapping; checking one or more creates an **all inputs
+zero function**, without a six-input limit. Configure its name, **X** if all physical
+values are zero, **Y** if at least one is nonzero, and a SET target. Unknown inputs
+are not zero: no output before all signals are received. Each input's latest value
+is retained until disconnection or DBC change. All signals from one frame update
+together before evaluation, once per function per relevant frame. SET Volume
+remains strictly display-only. Functions expand, can be edited (name, X, Y, target),
+and deleted from Mapping; to change their signals, recreate a function with the
+desired selection. Each addition is independent: several mappings can use the
+same signal with different filters (for example show on 1, hide on 0).
 
-Le radar se déplace au doigt. Au relâchement, il s'aligne sur les axes du centre
-s'il en est proche (jusqu'à environ 24 dp, réduit sur les petits écrans).
-Sa position relative est conservée après fermeture/réapparition du popup et
-redémarrage du service, et réadaptée à un changement de taille/orientation.
-Le déplacement reste dans les limites de l'écran ; les touches hors du radar
-continuent d'atteindre l'application sous-jacente. Une annulation du geste ne
-remplace pas la position enregistrée. Le masquage automatique des six valeurs à
-zéro attend la fin de l'interaction avant de reprendre son délai.
+**Apprendre** in favorites retains observation-based learning. It opens a dedicated
+DBC, decoding, and observation screen without asking for a name. The main screen
+retains only saved mappings. Each mapping occupies one compact row (name and
+target), with pencil and trash icons on the right. Description is hidden by default:
+tapping expands it immediately below across the full width; tapping again collapses
+it. Several mappings can stay open. Deletion retains confirmation and icons remain
+independent of expansion. Press the button to recognize five times: candidates
+are analyzed and refreshed **automatically every two seconds**. Search and check
+signals to keep, tap **Ajouter aux favoris (N)** (Add to favorites (N)), then name
+each signal. No action is created or target requested at this stage. **DBC et
+décodage** (DBC and decoding) opens full details. Old **SET · marqueur simulé**
+(SET · simulated marker) remains compatible; new **SET Volume** and **SET Luminosité**
+(Brightness) pass the decoded value to the chosen setting.
 
-Les candidats sont les couples signal / valeur brute reçus exactement cinq fois
-pendant l'observation, avec la DBC de début de session. Les autres octets peuvent
-changer sans empêcher la reconnaissance. Quatre ou six réceptions sont exclues.
-Ce comptage porte sur les réceptions, pas sur les changements d'état ni sur des
-appuis détectés : des valeurs périodiques ou constantes peuvent aussi être candidates.
-Le comptage reste cumulatif pendant la session ; l'analyse périodique ne le remet
-pas à zéro. Les coches et la recherche restent stables. Un signal coché conserve
-son instantané même si une sixième réception le retire des candidats courants.
-Ajouter aux favoris arrête l'observation. Chaque favori est enregistré après
-validation de son nom ; une annulation conserve les autres sélections non importées.
-Plusieurs valeurs sélectionnées d'un même signal sur le même bus ne créent qu'un favori.
-L'association mémorise le bus, la référence DBC, le signal, le filtre et sa cible.
-Une ancienne association garde son déclenchement par valeur brute exacte tant
-qu'elle n'est pas reconfigurée ; les nouvelles règles suivent les valeurs décodées
-autorisées par leur filtre, indépendamment de l'échantillon utilisé pour apprendre.
-Une autre référence DBC ne déclenche pas cette association. Les anciennes associations
-sur trames brutes sont conservées.
+The Learn screen offers a numeric filter separate from search: all values, =,
+≠, <, ≤, >, ≥, or inclusive range. It compares physical values after DBC factor
+and offset, without comparison rounding, including 64-bit values. This filter
+changes display only, without clearing checkmarks or counts.
 
-Les actions sont suspendues pendant l'apprentissage. Annuler, changer d'écran ou
-quitter l'activité annule l'observation. Plus de 16 384 couples distincts invalident
-la session plutôt que de proposer des résultats partiels.
+A mapping's pencil and import open the same editor: decoded-value filter and
+target function. Switching to **SET Volume** or **SET Luminosité** defaults to all
+values; a threshold or range can still be added. Each new value from the same
+signal and DBC passing this filter is directly passed as a percentage, rounded
+and clamped to 0–100. There is no automatic DBC-scale conversion: a signal from
+0 to 30 directly sends 0 to 30%.
+**Head-unit audio volume must remain at 100%: it is managed by the car's amplifier.
+SET Volume only remembers and displays the decoded value.** The application
+calls neither Android audio settings nor MCU volume commands. MODIFY_AUDIO_SETTINGS
+permission is no longer requested. VOL +/− commands also remain updates of the
+displayed value. SET Luminosité uses the system setting with its usual permission.
 
-Le décodage DBC, l'apprentissage et les associations utilisent les trames reçues
-par la liaison CAN ESP / Windows. L'apprentissage fonctionne sans capture du logger.
+**Parking · afficher** (Parking · show) and **Parking · cacher** (Parking · hide)
+control the existing parking radar. Hide takes priority over reverse and demo;
+Show opens it without reverse. The override remains in memory for the service's
+lifetime. Overlay permission and connection states remain necessary.
+The six **SET Parking avant/arrière gauche/centre/droite** targets (front/rear,
+left/center/right) use **bars**, not centimeters. The associated DBC signal's
+min/max bounds define its scale: minimum = zero bars, maximum = all bars.
+For example, 0…7: value 3 = **three of seven segments**, value 7 = seven lit
+segments. Each sensor retains its own capacity; unlit segments remain visible
+in grey. The radar displays no label or counter: spaced segments follow rounded
+bumper corners, with aligned rows across left, center, and right sectors.
+Colors progress from green to yellow then red according to fill, without fixed
+distance thresholds. Out-of-range/noninteger values and invalid bounds remain
+unavailable (dash). A scale must contain 1 to 64 integer bars to be usable on
+the overlay. A DBC change or disconnection invalidates old values and scales.
+Existing mapping identifiers do not change. A multi-input radar function derives
+its range from its two configured outputs rather than an arbitrarily selected input.
 
-Vérification :
+The radar can be dragged. On release, it snaps to center axes if nearby (up to
+about 24 dp, reduced on small screens). Its relative position is retained after
+popup closure/reappearance and service restart, and adapts to size/orientation
+changes. Movement stays within screen bounds; touches outside the radar still
+reach the underlying application. Canceling a gesture does not replace the saved
+position. Automatic hiding when all six values are zero waits for interaction
+to finish before resuming its delay.
+
+Candidates are signal / raw-value pairs received exactly five times during
+observation, using the DBC from session start. Other bytes may change without
+preventing recognition. Four or six receptions are excluded. This counts
+receptions, not state changes or detected presses: periodic or constant values
+can also be candidates. Counting remains cumulative during the session; periodic
+analysis does not reset it. Checkmarks and search remain stable. A checked signal
+retains its snapshot even if a sixth reception removes it from current candidates.
+Adding to favorites stops observation. Each favorite is saved after its name is
+validated; cancellation preserves other unimported selections. Several selected
+values of the same signal on the same bus create only one favorite.
+A mapping remembers bus, DBC reference, signal, filter, and target. An old mapping
+retains exact raw-value triggering until reconfigured; new rules follow decoded
+values allowed by their filter, independently of the learning sample. Another DBC
+reference does not trigger this mapping. Old raw-frame mappings are retained.
+
+Actions are suspended during learning. Canceling, changing screens, or leaving
+the activity cancels observation. More than 16,384 distinct pairs invalidate
+the session rather than offering partial results.
+
+DBC decoding, learning, and mappings use frames received through the ESP / Windows
+CAN connection. Learning works without logger capture.
+
+Check:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-dbc-signals-tests.ps1`.
-Les filtres et fonctions SET sont aussi vérifiés par
+Filters and SET functions are also checked by
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-association-rules-tests.ps1`.
-Les fonctions à nombre variable (1, 2, 5, 6, 9) et sorties booléennes sont vérifiées par
+Variable-input-count (1, 2, 5, 6, 9) functions and boolean outputs are checked by
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-six-input-tests.ps1`.
 
-## Choix du véhicule et génération DBC hors ligne
+## Vehicle selection and offline DBC generation
 
-Dans **Réglages → Véhicule et DBC → Choisir mon véhicule**, rechercher le modèle
-et sélectionner sa version. Pour la C4 I 2004–2011, choisir **citroen C4 I · c4**
-(fiche PSA-RE B5). La DBC du bus `LS.CONF` est générée en Java dans l'application,
-mise en cache et conservée après redémarrage. Le bouton **Utiliser la DBC confort
-embarquée** revient à la référence confort préparée précédemment. **Exporter la
-DBC sélectionnée** enregistre le fichier avec le sélecteur de documents Android.
+In **Réglages → Véhicule et DBC → Choisir mon véhicule** (Settings → Vehicle and
+DBC → Choose my vehicle), search for the model and select its version. For C4 I
+2004–2011, choose **citroen C4 I · c4** (PSA-RE B5 entry). The `LS.CONF` bus DBC
+is generated in Java within the application, cached, and retained after restart.
+**Utiliser la DBC confort embarquée** (Use bundled comfort DBC) returns to the
+previously prepared comfort reference. **Exporter la DBC sélectionnée** (Export
+selected DBC) saves the file through Android's document picker.
 
-Le [dépôt PSA-RE complet](assets/psa-re.zip) est embarqué comme archive source ZIP,
-sans historique Git, à la révision `67f7581e7622410efdbb29c7eda3b86982b9b450`.
-Le [manifeste](assets/psa-re-provenance.json) conserve les empreintes des assets
-et de SnakeYAML 2.7 (licence Apache 2.0 dans [libs](libs/)). Aucune connexion
-réseau n'est nécessaire pour lister les véhicules ou générer leur DBC.
+The [complete PSA-RE repository](assets/psa-re.zip) is bundled as a source ZIP
+archive without Git history, at revision `67f7581e7622410efdbb29c7eda3b86982b9b450`.
+The [manifest](assets/psa-re-provenance.json) retains asset and SnakeYAML 2.7 hashes
+(Apache 2.0 license in [libs](libs/)). No network connection is needed to list
+vehicles or generate their DBCs.
 
-Le catalogue propose les 77 versions disposant de `LS.CONF` dans cette révision.
+The catalog offers the 77 versions with `LS.CONF` in this revision.
 
-Chaque DBC de véhicule générée (ou reprise du cache) est aussi mise dans une
-file SQLite persistante puis envoyée automatiquement au backend, avec reprise
-après coupure réseau ou redémarrage. L'adresse HTTPS et le jeton des trajets
-sont réutilisés ; le chemin de réception est `/api/c4_vts/dbcs`. L'état d'envoi
-figure sous le véhicule dans les réglages, avec un bouton de nouvelle tentative.
-Le backend 0.5.0 et l'intégration HA 0.4.0 sont nécessaires ; voir les
-[instructions de mise à jour](../../ha_addons/c4_backend/DOCS.md).
-Le viewer propose les DBC reçues pour les dumps du même bus, sans doublons ni
-écrasement des modifications faites dans l'éditeur web.
+Each generated (or cached) vehicle DBC also enters a persistent SQLite queue and
+is automatically sent to the backend, resuming after network loss or restart.
+The trips HTTPS address and token are reused; the receiving path is
+`/api/c4_vts/dbcs`. Upload status appears below the vehicle in settings, with a
+retry button. Backend 0.5.0 and HA integration 0.4.0 are required; see the
+[update instructions](../../ha_addons/c4_backend/DOCS.md).
+The viewer offers received DBCs for dumps on the same bus, without duplicates
+or overwriting edits made in the web editor.
 
-Le [convertisseur](src/com/fensoft/c4/PsaDbcConverter.java) résout l'architecture,
-son héritage et les fichiers de trames du bus. Il conserve les positions
-Motorola/Intel, le signe, les facteurs, les valeurs énumérées et les périodes.
-Les identifiants ambigus sont exclus avec un avertissement visible dans
-**Détails de la référence**. B5/c4 produit 298 trames et 2 745 signaux.
-Les trames ISO-TP restent des transports bruts ; les variantes YAML non
-représentables en DBC restent dans l'archive.
+The [converter](src/com/fensoft/c4/PsaDbcConverter.java) resolves architecture,
+inheritance, and bus frame files. It retains Motorola/Intel positions, sign,
+factors, enumerations, and periods. Ambiguous identifiers are excluded with a
+warning visible in **Détails de la référence** (Reference details). B5/c4 produces
+298 frames and 2,745 signals. ISO-TP frames remain raw transports; YAML variants
+not representable in DBC remain in the archive.
 
-Le logger décode les valeurs, unités et libellés de signaux de la référence
-sélectionnée sur les deux points de capture. Les trames inconnues restent brutes.
-Les libellés historiques Confort et Chargeur CD désignent
-deux points d'accès au même réseau logique CAN confort ; ils ne correspondent pas
-à deux réseaux indépendants.
-Une source ESP / Windows peut encore fournir des trames synthétiques : une
-correspondance d'ID ne valide pas leur sens sur un véhicule réel.
-La DBC n'active aucune émission CAN.
+The logger decodes signal values, units, and labels from the selected reference
+at both capture points. Unknown frames remain raw. Historical labels Confort
+(Comfort) and Chargeur CD (CD changer) identify two access points to the same
+logical comfort CAN network; they are not two independent networks.
+An ESP / Windows source can still supply synthetic frames: matching IDs does
+not validate their meaning on an actual vehicle. The DBC enables no CAN transmission.
 
-Vérification locale :
+Local verification:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-dbc-tests.ps1 -AllVehicles
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly
 ```
 
-Après la génération de tous les véhicules, `python android/app/tests/verify-dbc-exports.py`
-vérifie indépendamment les sorties avec cantools 45.3.0 et compare chaque signal
-B5 à la référence Python figée.
+After generating all vehicles, `python android/app/tests/verify-dbc-exports.py`
+independently checks outputs with cantools 45.3.0 and compares every B5 signal
+to the pinned Python reference.
 
-`-BuildOnly` compile et signe l'APK sans déploiement. Sans ce paramètre, le script
-installe et lance l'application dans l'émulateur `emulator-5554` par défaut.
-La variable `C4_DEVICE` permet de choisir explicitement une autre cible.
+`-BuildOnly` builds and signs the APK without deployment. Without it, the script
+installs and launches the application in `emulator-5554` by default.
+`C4_DEVICE` explicitly selects another target.
 
-## Backend HAOS — mise à jour du 2 décembre 2026
+## HAOS backend — December 2, 2026 update
 
-Le service Android dispose désormais d'une file SQLite de trajets terminés et
-d'un envoi HTTPS avec jeton Bearer et clé d'idempotence. Le backend correspondant
-est dans [ha_addons/c4_backend](../../ha_addons/c4_backend/README.md) ; consulter
-[sa configuration Android](../../ha_addons/c4_backend/DOCS.md#réglage-android).
-Le bouton disquette du logger sauvegarde maintenant les nouvelles entrées et
-déclenche leur envoi HTTPS vers `/api/c4_vts/captures`. La capture peut continuer ;
-la file SQLite reprend les lots en attente et ne les acquitte qu'après confirmation
-du serveur. Le backend les liste directement dans Dumps CAN et applique la DBC
-enregistrée active pour leur bus. L'export CSV reste facultatif et séparé.
-Les mesures Android suivent les associations DBC ; leur origine réelle ou
-simulée dépend de la source CAN ESP / Windows connectée.
+The Android service now has a completed-trip SQLite queue and HTTPS uploading
+with a Bearer token and idempotency key. The matching backend is in
+[ha_addons/c4_backend](../../ha_addons/c4_backend/README.md); see
+[its Android configuration](../../ha_addons/c4_backend/DOCS.md#android-settings).
+The logger's disk button now saves new entries and triggers their HTTPS upload
+to `/api/c4_vts/captures`. Capture can continue; the SQLite queue retries pending
+batches and acknowledges them only after server confirmation. The backend lists
+them directly in CAN Dumps and applies the saved active DBC for their bus.
+CSV export remains optional and separate. Android measurements follow DBC
+mappings; their actual or simulated origin depends on the connected ESP / Windows
+CAN source.
 
-L'interface de l'autoradio utilise des composants Android natifs. L'application
-n'héberge plus de page web ni de serveur HTTP local. Les fichiers de l'ancien
-simulateur web et l'image de référence sont conservés dans les sources, mais
-exclus de l'APK. Les trajets et captures sont persistés dans SQLite ; la liaison
-CAN et les superpositions appartiennent au service de premier plan.
+The head-unit interface uses native Android components. The application no longer
+hosts a web page or local HTTP server. Old web simulator files and the reference
+image are retained in the sources but excluded from the APK. Trips and captures
+persist in SQLite; the CAN connection and overlays belong to the foreground service.
 
-La cible **SET Parking affichage** est booléenne : sorties **Faux · masquer** et **Vrai · afficher**. Les signaux DBC booléens sont proposés avec les autres signaux. Six capteurs radar à zéro barre pendant deux secondes masquent automatiquement le popup.
+**SET Parking affichage** (SET Parking display) is boolean: **Faux · masquer**
+(False · hide) and **Vrai · afficher** (True · show) outputs. Boolean DBC signals
+are offered alongside others. Six radar sensors at zero bars for two seconds
+automatically hide the popup.
 
-## Vingt thèmes visuels (2026-12-05)
+## Twenty visual themes (2026-12-05)
 
-Dans **Réglages → Apparence → Choisir un thème**, les vingt vignettes présentent
-les palettes sur un widget identique : OEM Ambre, Carbone Sport, Bleu Nuit,
-OLED Minimal, GT Rouge, Rallye, Endurance, Cockpit Aviation, Électrique Cyan,
-Émeraude, Métal Brossé, Titane Premium, Ivoire Classique, LCD Rétro,
-Synthwave, Cyberpunk, Topographie, Horizon, Plein Jour et Nuit Rouge.
+In **Réglages → Apparence → Choisir un thème** (Settings → Appearance → Choose a
+theme), twenty thumbnails present palettes on an identical widget: OEM Ambre,
+Carbone Sport, Bleu Nuit, OLED Minimal, GT Rouge, Rallye, Endurance, Cockpit
+Aviation, Électrique Cyan, Émeraude, Métal Brossé, Titane Premium, Ivoire Classique,
+LCD Rétro, Synthwave, Cyberpunk, Topographie, Horizon, Plein Jour, and Nuit Rouge.
+These are the actual catalog names.
 
-Le choix applique immédiatement le fond, les cartes, les textes, les commandes,
-les raccourcis et les couleurs des jauges, puis reste enregistré après fermeture.
-Le type et la présentation se choisissent désormais **pour chaque widget**
-depuis l’accueil. Les anciens réglages globaux sont conservés pour compatibilité,
-mais ne remplacent pas la configuration individuelle. Choisir un autre thème
-conserve la disposition et les widgets.
-Les mesures inconnues restent indisponibles, sans aiguille ni progression fictive.
-Les alertes et la vidéo CVBS gardent leur fonctionnement.
+Selection immediately applies the background, cards, text, controls, shortcuts,
+and gauge colors, then persists after closing. Type and presentation are now
+chosen **per widget** from the home screen. Old global settings are retained for
+compatibility but do not override individual configuration. Choosing another theme
+preserves layout and widgets. Unknown measurements remain unavailable, with no
+fake needle or progress. Alerts and CVBS video retain their behavior.
 
-**Style d’origine** restaure la présentation antérieure. Les installations existantes
-conservent cette présentation tant qu’aucun thème n’est choisi. **Changer le fond**
-permet toujours de choisir l’un des six fonds HD indépendamment de la palette ;
-choisir ensuite un thème rétablit son propre fond. Les fenêtres système Android
-et les boîtes de dialogue standard conservent leur style Android.
+**Style d’origine** (Original style) restores the former presentation. Existing
+installations retain it until a theme is chosen. **Changer le fond** (Change
+background) still selects one of the six HD backgrounds independently of the
+palette; subsequently choosing a theme restores its own background. Android
+system windows and standard dialogs retain their Android style.
 
-Validation du catalogue et du contraste :
+Catalog and contrast validation:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-theme-tests.ps1`.
-Parcours des vingt vignettes et persistance sur l’émulateur :
+Browsing all twenty thumbnails and persistence on the emulator:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-theme-ui-tests.ps1`.
-Ce dernier nécessite l’APK courant déjà installé avec la clé debug du projet et
-un émulateur réservé au test ; il restaure les préférences de thème initiales.
+The latter requires the current APK already installed with the project's debug
+key and an emulator reserved for testing; it restores initial theme preferences.
 
-Validation des échelles et formats des widgets :
+Widget scale and format validation:
 `powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-widget-tests.ps1`.
-L’ancien parcours de choix global est remplacé par le test du tableau de bord
-modulaire ci-dessous.
+The old global-selection flow is replaced by the modular dashboard test below.
 
-## Accueil 8 × 5 et overlays individuels (2026-12-05)
+## 8 × 5 home screen and individual overlays (2026-12-05)
 
-L’accueil utilise exactement **8 colonnes et 5 lignes** dans l’espace disponible
-au-dessus des raccourcis, sans bandeau de titre. Activer **Réglages → Apparence →
-Mode Disposition**, ou maintenir la barre de menu (un appui long sur une de ses
-icônes active aussi ce mode). Le bouton **＋** apparaît alors dans la barre du bas
-et propose **Ajouter une icône** ou **Ajouter un widget**. Ce dernier ouvre un
-catalogue de **36 modèles**. Hors mode Disposition, le bouton ＋ reste masqué.
-En mode Disposition uniquement, toucher un widget ouvre sa configuration ; glisser directement le widget au doigt le déplace dans
-la grille lorsque le mode Disposition est actif. Ce mode révèle les cases ; largeur, hauteur, colonne et ligne
-se règlent aussi dans l’éditeur. Les chevauchements et sorties de grille sont
-refusés sans perdre la configuration précédente. Aucun appui long préalable
-n’est nécessaire : le widget suit le doigt, surligne les cases visées selon leur disponibilité,
-puis s’aligne sur la grille au relâchement. Un emplacement occupé ou un geste
-annulé restaure la position initiale. Le mode reste actif lors de la
-navigation et d’une recréation de l’activité. Pour le quitter, utiliser les
-paramètres, maintenir le fond de la barre de menu ou maintenir le bouton ＋.
-Hors de ce mode, les mesures restent en lecture seule : ni configuration,
-ajout, suppression ni déplacement. Les widgets raccourcis continuent à ouvrir
-leur écran normalement.
+The home screen uses exactly **8 columns and 5 rows** in the available space above
+shortcuts, without a title banner. Enable **Réglages → Apparence → Mode Disposition**
+(Settings → Appearance → Layout mode), or hold the menu bar (long-pressing any of
+its icons also enables this mode). **＋** then appears in the bottom bar, offering
+**Ajouter une icône** (Add icon) or **Ajouter un widget** (Add widget). The latter
+opens a catalog of **36 templates**. Outside Layout mode, ＋ stays hidden.
+Only in Layout mode, tapping a widget opens configuration; directly dragging it
+moves it in the grid. This mode reveals cells; width, height, column, and row can
+also be adjusted in the editor. Overlaps and out-of-grid placement are rejected
+without losing previous configuration. No preliminary long press is needed: the
+widget follows the finger, highlights target cells according to availability,
+and snaps to the grid on release. Occupied placement or a canceled gesture
+restores the original position. The mode stays active across navigation and
+activity recreation. To exit, use settings, hold the menu-bar background, or
+hold ＋. Outside this mode, measurements are read-only: no configuration,
+addition, deletion, or movement. Shortcut widgets still open their screens normally.
 
-Les modèles comprennent chiffres, cadran, arc, segments, barres horizontale et
-verticale, historique cinq minutes, voyant, texte conditionnel, min/max, vitesse,
-régime, température, consommations, climatisation, contact, marche arrière,
-défaut moteur, radar, volume, luminosité, horloge, date, informations de trajet,
-liaison et bus CAN, alertes et raccourcis logger/réglages/caméra/historique.
-Chaque instance possède son titre, son unité, son style, sa couleur, son échelle,
-ses décimales et son seuil. Min/max et historique sont propres à la vue courante.
+Templates include numbers, dial, arc, segments, horizontal/vertical bars,
+five-minute history, indicator, conditional text, min/max, speed, RPM, temperature,
+consumption, climate, ignition, reverse, engine fault, radar, volume, brightness,
+clock, date, trip information, connection and CAN bus, alerts, and
+logger/settings/camera/history shortcuts. Each instance has its own title, unit,
+style, color, scale, decimals, and threshold. Min/max and history belong to the
+current view.
 
-L’éditeur de widget dispose d’un **aperçu en direct** et de quatre onglets :
-**Signaux** (choix des sources), **Valeurs** (précision, unité et conversions),
-**Apparence** (présentation, couleurs, échelle de jauge et textes), **Disposition**
-(page, taille et grille interactive). Le titre et l'activation restent dans l'en-tête.
-Dans Disposition, les sections suivent l'ordre **Tailles prédéfinies**, **Taille du
-widget** (largeur/hauteur personnalisées), **Page du widget**, puis **Emplacement
-sur la grille**. Les presets 1×1, 2×1, 2×2, 4×2, 2×3 et 8×5 ne modifient que les
-dimensions ; la page et la position restent inchangées. Le preset correspondant
-aux dimensions actuelles est surligné, sans empêcher les dimensions intermédiaires.
-En paysage, l’aperçu reste à gauche ; en portrait, il est placé au-dessus des
-réglages et s’efface lorsque le clavier prend de la place. **Position précise**
-affiche les coordonnées numériques si nécessaire. **Annuler**, **Enregistrer**
-et la suppression restent accessibles dans le pied de fenêtre ; aucune
-modification du brouillon n’est persistée avant Enregistrer. Les erreurs sont
-affichées dans la fenêtre sans la fermer. Les couleurs explicites s’appliquent
-aussi aux grands chiffres et à l’horloge, indépendamment du thème.
+The widget editor has a **live preview** and four tabs: **Signaux** (Signals:
+source selection), **Valeurs** (Values: precision, unit, conversions), **Apparence**
+(Appearance: presentation, colors, gauge scale, text), **Disposition** (Layout:
+page, size, interactive grid). Title and enabling remain in the header.
+In Layout, sections follow **Tailles prédéfinies** (Preset sizes), **Taille du
+widget** (Widget size: custom width/height), **Page du widget** (Widget page), then
+**Emplacement sur la grille** (Grid placement). Presets 1×1, 2×1, 2×2, 4×2, 2×3,
+and 8×5 change dimensions only; page and position stay unchanged. The preset
+matching current dimensions is highlighted without preventing intermediate sizes.
+In landscape, preview stays on the left; in portrait, it sits above settings and
+hides when the keyboard needs room. **Position précise** (Precise position) shows
+numeric coordinates if needed. **Annuler** (Cancel), **Enregistrer** (Save), and
+deletion remain accessible in the window footer; no draft change persists before
+Save. Errors appear within the window without closing it. Explicit colors also
+apply to large numbers and clock, independently of the theme.
 
-**Source de la valeur** permet de choisir directement un signal dans la DBC,
-son bus, son facteur et son décalage, ou de réutiliser une mesure interne / une
-association existante. Une source DBC appartient à sa référence : elle devient
-indisponible après changement de DBC ou déconnexion. Les widgets véhicule
-spécialisés (vitesse, régime, contact, consommation…) alimentent également les
-mesures internes et les trajets. Si plusieurs instances visent une même mesure
-interne, la première instance activée avec une source DBC en est propriétaire ;
-leurs affichages individuels restent indépendants. Les changements de titre,
-couleur ou disposition n’invalident pas les mesures du trajet.
+**Source de la valeur** (Value source) directly selects a DBC signal, its bus,
+factor, and offset, or reuses an internal measurement / existing mapping. A DBC
+source belongs to its reference: it becomes unavailable after DBC change or
+disconnection. Specialized vehicle widgets (speed, RPM, ignition, consumption…)
+also feed internal measurements and trips. If several instances target one
+internal measurement, the first enabled instance with a DBC source owns it;
+their individual displays remain independent. Title, color, or layout changes
+do not invalidate trip measurements.
 
-**Réglages → Overlay → Ajouter un overlay** propose **32 modèles**, dans l’ordre
-radar de recul, volume, luminosité, puis instruments, alertes et informations.
-Chaque overlay se configure, s’active et se supprime indépendamment : signal,
-style, neuf positions d’ancrage, taille 50–200 %, déclenchement permanent, sur
-changement, non nul, supérieur/inférieur au seuil, ou marche arrière. Sur
-changement, la durée est réglable entre 1 et 120 secondes. Une source de
-déclenchement séparée est facultative. Les fenêtres sont déplaçables et leur
-position est mémorisée ; **Aperçu 5 s** utilise les valeurs disponibles, sans démo
-de signaux. Android doit autoriser les superpositions.
+**Réglages → Overlay → Ajouter un overlay** (Settings → Overlay → Add overlay)
+offers **32 templates**, ordered parking radar, volume, brightness, then
+instruments, alerts, and information. Each overlay is configured, enabled, and
+deleted independently: signal, style, nine anchor positions, 50–200% size,
+always-on, on-change, nonzero, above/below-threshold, or reverse triggering.
+On-change duration is adjustable from 1 to 120 seconds.
+A separate trigger source is optional. Windows are movable and their positions
+are remembered; **Aperçu 5 s** (5 s preview) uses available values without demo
+signals. Android must allow overlays.
 
-L’ajout utilise un **catalogue de cartes avec miniatures** et une recherche sans
-distinction d’accents. Radar, volume et luminosité restent présentés en tête.
-Le catalogue des widgets utilise la même présentation. L’éditeur d’overlay reprend
-l’aperçu en direct et le pied de fenêtre fixe des widgets, avec les onglets
-**Signaux**, **Valeurs**, **Apparence**, **Disposition**, **Déclenchement**.
-Disposition regroupe les neuf ancrages et la taille 50–200 %. Déclenchement regroupe
-la condition, sa durée, le seuil et sa source optionnelle ; la conversion de cette
-source se règle dans Valeurs. Les champs
-inutiles au déclencheur choisi sont masqués sans effacer leur configuration.
-Aucune fenêtre flottante n’est créée par le catalogue ou par l’aperçu de l’éditeur,
-et **Annuler** ne modifie pas les overlays enregistrés.
-Les overlays sont présentés **un par ligne**, quelle que soit l’orientation,
-dans le catalogue et dans la liste des overlays configurés. Cette dernière utilise
-des lignes compactes : interrupteur d’activation, nom/déclencheur et bouton
-d’aperçu ; toucher la ligne ouvre la configuration. Le catalogue des widgets garde
-sa grille de cartes.
+Adding uses a **card catalog with thumbnails** and accent-insensitive search.
+Radar, volume, and brightness remain first. The widget catalog uses the same
+presentation. The overlay editor shares widgets' live preview and fixed footer,
+with **Signaux**, **Valeurs**, **Apparence**, **Disposition**, **Déclenchement**
+(Signals, Values, Appearance, Layout, Trigger) tabs. Layout groups nine anchors
+and 50–200% size. Trigger groups condition, duration, threshold, and optional
+source; that source's conversion is configured in Values. Fields irrelevant to
+the chosen trigger are hidden without erasing configuration. Neither catalog nor
+editor preview creates a floating window, and **Annuler** (Cancel) does not modify
+saved overlays. Overlays appear **one per row**, regardless of orientation, in
+both catalog and configured-overlay list. The latter uses compact rows: enabling
+switch, name/trigger, and preview button; tapping the row opens configuration.
+The widget catalog retains its card grid.
 
-Le radar conserve les six capteurs, leurs échelles DBC et le masquage après
-deux secondes lorsque les six capteurs connus sont à zéro ; un glissement en
-cours suspend ce délai. Ses capteurs, la marche arrière et le signal d’affichage
-se configurent dans son éditeur. Volume reste strictement en affichage ; une
-source luminosité peut piloter Android avec l’autorisation correspondante.
+The radar retains six sensors, their DBC scales, and hiding after two seconds
+when all six known sensors are zero; an ongoing drag suspends that delay. Its
+sensors, reverse, and display signal are configured in its editor. Volume remains
+strictly display-only; a brightness source can control Android with the corresponding
+permission.
 
-À la première ouverture avec une DBC chargée, les associations d’affichage
-simples **sans filtre** de cette référence sont transférées dans les widgets ou
-overlays correspondants, si la place le permet et sans écraser une source déjà
-personnalisée. Elles disparaissent de la liste des commandes et ne s’exécutent
-plus comme règles globales ; leurs originaux restent archivés dans les
-préférences pour préserver les données. Les fonctions multi-entrées, filtres et
-commandes restent dans **Association**. Une nouvelle installation commence vide ;
-une installation existante conserve un tableau de bord initial et les trois
-overlays historiques.
+On first opening with a loaded DBC, that reference's simple **unfiltered** display
+mappings transfer to corresponding widgets or overlays if space permits, without
+overwriting an already customized source. They disappear from the command list
+and no longer run as global rules; originals remain archived in preferences to
+preserve data. Multi-input functions, filters, and commands remain in **Association**
+(Mapping). A new installation starts empty; an existing installation retains an
+initial dashboard and the three historical overlays.
 
-Vérifications :
+Checks:
 
-- `tests/run-dashboard-tests.ps1` : placement/collisions, transformations,
-  références DBC, priorité des sources et déclencheurs temporisés.
-- `tests/run-dashboard-ui-tests.ps1` : émulateur réservé au test avec autorisation
-  de superposition et APK courant installé ; choix réel d’un signal DBC,
-  ajout/modification/annulation/suppression, persistance après recréation,
-  migration isolée, attachement/retrait de vraies fenêtres Android et rendu des
-  36 modèles. Restaure les préférences initiales du tableau de bord. Captures
-  dans le dossier externe de l’application `dashboard-previews/`.
+- `tests/run-dashboard-tests.ps1`: placement/collisions, transformations, DBC
+  references, source priority, and timed triggers.
+- `tests/run-dashboard-ui-tests.ps1`: test-reserved emulator with overlay permission
+  and current APK installed; actual DBC signal selection, addition/editing/cancellation/
+  deletion, persistence after recreation, isolated migration, attachment/removal
+  of real Android windows, and rendering all 36 templates. Restores initial
+  dashboard preferences. Screenshots in the application's external directory
+  `dashboard-previews/`.
 
-## Sauvegardes, restauration et modèles
+## Backups, restore, and templates
 
-Dans **Réglages → Sauvegarde / restauration**, **Sauvegarder** demande les sections
-à inclure : pages avec leurs widgets, overlays, signaux favoris. Le document est
-figé avant le choix de destination **Fichier local**, **Cloud** ou **Cloud et fichier
-local**, y compris si Android recrée l’activité pendant le sélecteur système.
+In **Réglages → Sauvegarde / restauration** (Settings → Backup / restore),
+**Sauvegarder** (Back up) asks which sections to include: pages with their widgets,
+overlays, favorite signals. The document is frozen before choosing **Fichier local**
+(Local file), **Cloud**, or **Cloud et fichier local** (Cloud and local file),
+including if Android recreates the activity during the system picker.
 
-**Restaurer → Fichier local / Cloud / Modèles** emprunte un parcours commun :
+**Restaurer → Fichier local / Cloud / Modèles** (Restore → Local file / Cloud /
+Templates) uses a common flow:
 
-1. Choisir individuellement les pages et overlays, et éventuellement les favoris.
-   Rien n’est présélectionné, même pour un fichier d’une seule page. La recherche
-   conserve les sélections masquées ; les familles et **Essentielles** sont des
-   raccourcis explicites. Une page est copiée avec tous ses widgets.
-2. Choisir **Tout remplacer** ou **Ajouter (append)**, sans mode proposé par défaut.
-   Le même mode s’applique aux pages, overlays et favoris effectivement choisis.
-3. Vérifier le récapitulatif : source, pages/widgets, éléments conservés ou retirés,
-   doublons renommés, anciennes cartes obsolètes, compatibilité DBC et totaux finaux.
-4. Confirmer **Restaurer**. Annuler à une étape ne modifie ni disposition ni DBC.
+1. Individually choose pages and overlays, and optionally favorites. Nothing is
+   preselected, even for a single-page file. Search preserves hidden selections;
+   families and **Essentielles** (Essentials) are explicit shortcuts. A page is
+   copied with all its widgets.
+2. Choose **Tout remplacer** (Replace all) or **Ajouter (append)** (Add), with no
+   default mode. The same mode applies to actually selected pages, overlays,
+   and favorites.
+3. Review the summary: source, pages/widgets, retained or removed items, renamed
+   duplicates, obsolete old cards, DBC compatibility, and final totals.
+4. Confirm **Restaurer** (Restore). Canceling any step changes neither layout nor DBC.
 
-Le **mode Disposition** protège la restauration et son annulation. Le bouton
-**Activer le mode Disposition** dans cette catégorie le déverrouille sans restaurer
-quoi que ce soit. La sauvegarde reste possible hors édition.
+**Layout mode** protects restore and its undo. **Activer le mode Disposition**
+(Enable Layout mode) in this category unlocks it without restoring anything.
+Backup remains available outside editing mode.
 
-En remplacement, toutes les pages actuelles sont remplacées seulement si des pages
-ont été choisies ; la première importée est ouverte. Overlays et favoris non choisis
-restent strictement conservés. Une section explicitement vide ne peut effacer les
-overlays actuels qu’après sélection et récapitulatif explicite de cet effet.
+In replace mode, all current pages are replaced only if pages were selected;
+the first imported one opens. Unselected overlays and favorites are strictly
+preserved. An explicitly empty section can clear current overlays only after
+selection and a summary explicitly stating this effect.
 
-En ajout, les pages choisies suivent les pages actuelles, sans fusion par nom. Elles
-reçoivent de nouveaux identifiants ; les doublons prennent les suffixes **(2)**,
-**(3)**… annoncés avant confirmation. Les overlays choisis sont ajoutés comme copies
-indépendantes ; les favoris sont fusionnés par référence/bus/signal, en gardant les
-noms locaux. La page actuelle reste ouverte ; **Ouvrir les pages ajoutées** est proposé
-après réussite. Ajouter deux fois le même modèle conserve deux copies indépendantes.
+In append mode, selected pages follow current pages without merging by name.
+They receive new identifiers; duplicates get **(2)**, **(3)**… suffixes announced
+before confirmation. Selected overlays are added as independent copies; favorites
+merge by reference/bus/signal, keeping local names. The current page stays open;
+**Ouvrir les pages ajoutées** (Open added pages) is offered after success. Adding
+the same template twice preserves two independent copies.
 
-Le format `CANorama.dashboard` **version 3** importe aussi les versions 1 et 2.
-Il conserve la grille **8 × 5**, les sources/conversions/interprétations, les réglages
-par instance et les positions flottantes normalisées. Les identifiants, références
-de pages, collisions, nombres et limites sont validés avant toute écriture :
-**64 pages actives**, **40 widgets par page**, **64 overlays**, **32 Mio UTF-8**.
-Une configuration locale récupérée au-delà de la capacité n’est pas tronquée ; son
-état précédent peut être récupéré par **Annuler la dernière restauration**, y compris
-la page sélectionnée. L’enregistrement est atomique ; un échec ne laisse pas une
-demi-restauration et conserve l’état précédent.
+`CANorama.dashboard` **version 3** also imports versions 1 and 2. It preserves
+the **8 × 5** grid, sources/conversions/interpretations, per-instance settings,
+and normalized floating positions. Identifiers, page references, collisions,
+numbers, and limits are validated before any write: **64 active pages**,
+**40 widgets per page**, **64 overlays**, **32 MiB UTF-8**. A recovered local
+configuration beyond capacity is not truncated; its previous state can be
+recovered through **Annuler la dernière restauration** (Undo last restore),
+including the selected page. Saving is atomic; failure leaves no half-restored
+state and preserves the previous state.
 
-Cette restauration porte uniquement sur l’affichage. Elle ne modifie ni associations
-CAN/KEY, ni DBC active, jetons, intégrations, captures, trajets, carnets, thème ou
-fond global. Les sections étrangères d’un fichier global ne sont pas appliquées.
-Les références nécessaires sont calculées sur la sélection effective. Une DBC
-incompatible n’est jamais sélectionnée ni réassociée automatiquement : les pages
-peuvent être préparées hors ligne avec leurs sources indisponibles.
+This restore concerns display only. It changes neither CAN/KEY mappings, active
+DBC, tokens, integrations, captures, trips, logbooks, theme, nor global background.
+Unrelated sections in a global file are not applied. Required references are
+computed from the actual selection. An incompatible DBC is never automatically
+selected or remapped: pages can be prepared offline with unavailable sources.
 
-### Catalogue embarqué
+### Bundled catalog
 
-[Tableau de bord véhicule](assets/dashboard-presets/vehicle-dashboard.json) propose
-38 pages d’usage courant et 24 overlays facultatifs, sans catalogue technique caché.
-Les quatre synthèses et les variantes selon équipement appartiennent à cette même
-bibliothèque. Les anciens fichiers restent lisibles pour compatibilité ; aucun
-bouton séparé Profils C4 I / Profils RT3 ne contourne la sélection commune.
+[Vehicle dashboard](assets/dashboard-presets/vehicle-dashboard.json) offers
+38 everyday-use pages and 24 optional overlays, without a hidden technical
+catalog. The four summaries and equipment variants belong to this same library.
+Old files remain readable for compatibility; no separate Profils C4 I / Profils
+RT3 (C4 I profiles / RT3 profiles) button bypasses shared selection.
 
-La référence technique est **Citroën C4 I, B5/c4, AEE2004.full, bus LS.CONF**, issue
-de PSA-RE embarqué à la révision `67f7581e7622410efdbb29c7eda3b86982b9b450` (pas
-B5/picasso), SHA-256
-`8373def19c1855eb7d0b5f1c49a6d06083f41c60ce832508232c34b196e0d1cf`.
-Les associations attendues sont versionnées dans la
-[définition des modèles](../scripts/vehicle-model-definition.json). Les conversions,
-gardes et déclencheurs sont construits par le
-[générateur](../scripts/generate-vehicle-model.mjs), sans dépendance aux notes locales.
-Après génération de la DBC canonique par `tests/run-c4-dashboard-presets-tests.ps1`,
-exécuter depuis la racine `node android/scripts/generate-vehicle-model.mjs` pour
-reproduire l’asset embarqué ; un autre chemin DBC peut être passé en argument.
-Les consignes de climatisation, pressions de pneus et distances de navigation sont
-interprétées, pas affichées comme codes bruts. Une définition candidate n’est pas
-une validation sur le véhicule ; aucune émission ou commande n’est ajoutée.
+The technical reference is **Citroën C4 I, B5/c4, AEE2004.full, bus LS.CONF**, from
+bundled PSA-RE revision `67f7581e7622410efdbb29c7eda3b86982b9b450` (not B5/picasso),
+SHA-256 `8373def19c1855eb7d0b5f1c49a6d06083f41c60ce832508232c34b196e0d1cf`.
+Expected mappings are versioned in the
+[template definition](../scripts/vehicle-model-definition.json). Conversions,
+guards, and triggers are built by the
+[generator](../scripts/generate-vehicle-model.mjs), without depending on local notes.
+After generating the canonical DBC with `tests/run-c4-dashboard-presets-tests.ps1`,
+run `node android/scripts/generate-vehicle-model.mjs` from the root to reproduce
+the bundled asset; another DBC path can be passed as an argument. Climate setpoints,
+tire pressures, and navigation distances are interpreted, not displayed as raw
+codes. A candidate definition is not vehicle validation; no transmission or
+command is added.
 
-Vérifications : `tests/run-dashboard-backup-tests.ps1` (SAF, sélection, modèles,
-annulation, undo et positions réelles), `../../tests/run-dashboard-backup-selection-tests.ps1`
-(sélection fine, références, identifiants, capacité et aller-retour de 64 pages
-complètes dépassant 2 Mio), `tests/run-dashboard-cloud-ui-tests.ps1` et
-`tests/run-vehicle-dashboard-model-tests.ps1` (DBC exacte, 38 pages, 24 overlays,
-conversions et déclencheurs). Ce sont des contrôles logiciels/émulateur, pas une
-recette sur véhicule.
+Checks: `tests/run-dashboard-backup-tests.ps1` (SAF, selection, templates,
+cancellation, undo, actual positions), `../../tests/run-dashboard-backup-selection-tests.ps1`
+(fine-grained selection, references, identifiers, capacity, and round-trip of 64
+complete pages exceeding 2 MiB), `tests/run-dashboard-cloud-ui-tests.ps1`, and
+`tests/run-vehicle-dashboard-model-tests.ps1` (exact DBC, 38 pages, 24 overlays,
+conversions, triggers). These are software/emulator checks, not vehicle acceptance tests.
 
-# Appairage HA sans copie de token
+# HA pairing without copying a token
 
-Dans **Réglages → Synchronisation · HA → Configurer la connexion Home Assistant**, renseigner
-le serveur et le nom de l’appareil, puis **Générer un token et demander l’accès**.
-Garder la fenêtre ouverte et accepter la demande dans l’application C4 de HA.
-Le token est généré avec SecureRandom et n’est enregistré sur Android qu’après
-confirmation de l’acceptation. Le compte HA accepté reste sur disque ; seules
-les dix dernières demandes sont en RAM (expiration après dix minutes).
-La configuration manuelle par token existant reste disponible. Cette fonction
-nécessite le backend 0.6.0 et un redémarrage HA après installation de son relais.
+In **Réglages → Synchronisation · HA → Configurer la connexion Home Assistant**
+(Settings → Synchronization · HA → Configure Home Assistant connection), enter
+the server and device name, then **Générer un token et demander l’accès** (Generate
+a token and request access). Keep the window open and accept the request in HA's
+C4 application. The token is generated with SecureRandom and saved on Android
+only after acceptance is confirmed. The accepted HA account remains on disk;
+only the last ten requests remain in RAM (expire after ten minutes). Manual
+configuration with an existing token remains available. This feature requires
+backend 0.6.0 and an HA restart after installing its relay.
 
-Le menu **Synchronisation · HA** regroupe la connexion à l’intégration C4 VTS de
-Home Assistant et l’état des envois CAN et DBC. **Réessayer** apparaît seulement
-après une tentative laissant des envois en échec ; il disparaît pendant la nouvelle
-tentative et après réussite. Les reprises automatiques restent actives toutes les
-30 secondes. **Options avancées** contient l’annulation des envois CAN en attente.
-L’annulation conserve les captures locales ; les prochains
-enregistrements restent envoyés automatiquement. Le logger conserve les actions
-de capture et de suppression locale, sans réglages d’envoi HA.
+**Synchronisation · HA** groups the connection to Home Assistant's C4 VTS
+integration and CAN/DBC upload status. **Réessayer** (Retry) appears only after
+an attempt leaves failed uploads; it disappears during retry and after success.
+Automatic retries remain active every 30 seconds. **Options avancées** (Advanced
+options) contains pending CAN upload cancellation. Cancellation preserves local
+captures; subsequent recordings continue uploading automatically. The logger
+retains capture and local-deletion actions, without HA upload settings.
 
-### Pages du dashboard
+### Dashboard pages
 
-L’accueil peut contenir jusqu’à **64 pages**, chacune avec sa grille indépendante
-**8 × 5**. Les onglets en bas permettent de choisir une page ; hors mode
-Disposition, un balayage horizontal dans la grille passe à la page voisine.
-La dernière page ouverte est conservée au redémarrage. Aucun header n’est ajouté.
+The home screen can contain up to **64 pages**, each with its independent
+**8 × 5** grid. Bottom tabs select a page; outside Layout mode, a horizontal
+swipe within the grid switches to the neighboring page. The last open page is
+retained on restart. No header is added.
 
-En **mode Disposition** :
+In **Layout mode**:
 
-- **+ → Ajouter une page** crée une page vide et la sélectionne.
-- **•••** près des onglets permet d’ajouter, renommer, réordonner ou supprimer
-  la page courante. Une suppression demande confirmation et retire ses widgets ;
-  la dernière page ne peut pas être supprimée.
-- **Configurer le widget → Disposition → Page du widget** déplace le widget vers
-  une autre page. Les collisions sont vérifiées uniquement sur la destination.
-- **Réglages → Apparence → Gérer les pages du dashboard** active ce mode et ouvre
-  la gestion. Les gestes de déplacement des widgets restent prioritaires en édition.
+- **+ → Ajouter une page** (Add page) creates and selects an empty page.
+- **•••** beside tabs adds, renames, reorders, or deletes the current page.
+  Deletion requires confirmation and removes its widgets; the last page cannot
+  be deleted.
+- **Configurer le widget → Disposition → Page du widget** (Configure widget →
+  Layout → Widget page) moves the widget to another page. Collisions are checked
+  only at the destination.
+- **Réglages → Apparence → Gérer les pages du dashboard** (Settings → Appearance →
+  Manage dashboard pages) enables this mode and opens management. Widget-drag
+  gestures retain priority during editing.
 
-Seule la page affichée crée et actualise ses vues ; restaurer un catalogue ne
-crée pas toutes ses pages en arrière-plan. Les overlays restent globaux et explicites.
-La sauvegarde JSON **version 3** inclut toutes les pages, leur ordre, leurs noms,
-la page ouverte, tous les widgets et les overlays avec leurs positions. Une restauration
-ouvre la première page remplacée ou conserve la page actuelle en ajout ; son annulation
-rétablit l’état précédent. Les fichiers version 1 sans pages restent importables
-sous la forme d’une page « Accueil » ; les anciennes versions multipages gardent leur structure.
-### Récupération des pages manquantes
+Only the displayed page creates and refreshes its views; restoring a catalog
+does not create all its pages in the background. Overlays remain global and
+explicit. **Version 3** JSON backup includes every page, order, names, open page,
+all widgets, and overlays with positions. Restore opens the first replaced page
+or retains the current page when appending; undo restores the previous state.
+Version 1 files without pages remain importable as an “Accueil” (Home) page;
+old multipage versions retain their structure.
 
-Si un ancien état local référence une page absente de la liste des pages,
-l’application récupère cette page au chargement, en conservant son identifiant et
-les widgets à leur position d’origine. Sources DBC, conversions et overlays ne
-sont pas réécrits. Une sélection de page devenue invalide revient à la première page.
-Cette récupération permet aussi de sauvegarder l’état précédent avant une
-restauration et de l’annuler ensuite, même lorsque cet état était incohérent.
-La création reste limitée à 64 pages ; des pages récupérées supplémentaires sont
-conservées plutôt que supprimées. Les imports restent validés : aucune référence
-de page inconnue n’est ignorée et aucun widget n’est supprimé silencieusement.
-### Animation des pages
+### Missing-page recovery
 
-Les changements par balayage et par onglet utilisent une transition horizontale
-de 240 ms, dans le sens de navigation. Le fond et les menus restent fixes.
-Les instruments et leurs historiques sont conservés ; la capture temporaire est
-libérée en fin de transition, lors d’un nouveau geste, d’un changement de taille
-ou de la fermeture de l’écran. La désactivation des animations Android est respectée.
-### Unités automatiques et lisibilité
+If old local state references a page absent from the page list, the application
+recovers it on load, keeping its identifier and original widget positions.
+DBC sources, conversions, and overlays are not rewritten. An invalid page
+selection falls back to the first page. Recovery also allows saving the previous
+state before restore and subsequently undoing it, even when that state was
+inconsistent. Creation remains limited to 64 pages; additional recovered pages
+are preserved rather than deleted. Imports remain validated: no unknown page
+reference is ignored and no widget is silently deleted.
 
-Dans Valeurs, la case **Unité automatique (DBC)** remplace le texte auto : cochée,
-elle masque le champ manuel ; décochée, elle permet de personnaliser l'unité.
-Le texte personnalisé est conservé quand on coche/décoche dans le brouillon.
-Les nouveaux widgets et overlays utilisent ce mode automatique. Avec une
-source DBC, l’unité vient du signal exact de la DBC sélectionnée ; une référence
-DBC différente ou un signal sans unité n’affiche aucune unité. Les mesures internes
-reprennent leur unité native. Une unité saisie manuellement reste prioritaire ;
-un champ vide masque l’unité. Les anciennes configurations conservent leurs unités
-explicites, notamment les profils avec conversion personnalisée.
+### Page animation
 
-Titres, valeurs et unités sont agrandis, avec répartition adaptée pour les cadrans,
-courbes, barres et petits widgets. Les textes longs restent ajustés à la largeur.
-### Section unique et restauration sélective
+Swipe and tab changes use a 240 ms horizontal transition in the navigation
+direction. Background and menus stay fixed. Instruments and histories are retained;
+the temporary snapshot is released at transition end, on a new gesture, size
+change, or screen closure. Disabled Android animations are respected.
 
-**Réglages → Sauvegarde / restauration** regroupe désormais sauvegarde JSON,
-restauration Fichier local / Cloud / Modèles et annulation. Les liens doublons dans
-Apparence et Overlay ont été retirés. Les exports DBC et CSV CAN sont également
-rangés dans cette catégorie, sous **Exports de données**, au lieu du véhicule/logger.
+### Automatic units and readability
 
-À l’export, choisissez les sections **Pages et widgets**, **Overlays** et/ou
-**Signaux favoris**, y compris les favoris seuls. À la restauration, les pages et
-overlays sont sélectionnés individuellement, les favoris en section indépendante.
-Un fichier partiel indique ses sections ; une section absente n’est pas proposée
-à l’import et ne supprime jamais les données actuelles.
-Pour toutes les sections choisies, un mode explicite et commun est requis :
+In Values, **Unité automatique (DBC)** (Automatic unit (DBC)) replaces the auto
+text: checked, it hides the manual field; unchecked, it allows customizing the
+unit. Custom text is retained while toggling within the draft. New widgets and
+overlays use this automatic mode. With a DBC source, the unit comes from the exact
+signal in the selected DBC; a different DBC reference or unitless signal displays
+no unit. Internal measurements use their native unit. A manually entered unit
+retains priority; an empty field hides the unit. Old configurations retain their
+explicit units, notably profiles with custom conversion.
 
-- **Tout remplacer** remplace les pages et widgets actuels. Les overlays ne sont
-  remplacés que s’ils sont cochés.
-- **Ajouter aux pages existantes** ajoute les pages après les pages actuelles,
-  sans changer la page ouverte. Si les overlays sont cochés, ils sont eux aussi
-  ajoutés, sans retirer les actuels.
+Titles, values, and units are enlarged, with distribution adapted for dials,
+charts, bars, and small widgets. Long text still fits the available width.
 
-L’ajout attribue de nouveaux identifiants aux pages/widgets/overlays importés et
-réassocie leurs positions : le même fichier peut être ajouté plusieurs fois.
-Les sources DBC et leurs conversions restent inchangées. Les limites sont validées
-avant écriture ; aucun ajout partiel en cas de dépassement. L’annulation conserve
-un état complet précédent et le commit reste atomique. Les overlays existants ne
-sont pas réinitialisés lors d’un ajout ou d’une restauration des seules pages.
-Les fichiers version 1/2 sans sélection explicite restent compatibles (deux sections).
-Les nouveaux exports version 3 ajoutent `favorites` dans `sections` et le tableau
-`favoriteSignals` (champs `dbc`, `bus`, `signal`, `name`, 2048 entrées maximum).
-En ajout, les favoris choisis sont fusionnés et les noms locaux sont prioritaires
-en cas de doublon. En remplacement, seuls les favoris explicitement choisis sont
-remplacés, y compris par une liste vide confirmée. Une ancienne sauvegarde ou un
-modèle sans favoris ne touche jamais aux favoris locaux. L’annulation restaure aussi les favoris.
-Les anciens marqueurs `pages` et `overlays` restent compatibles.
-La DBC elle-même et les captures CSV restent des exports
-séparés, pas des données modifiées par la restauration JSON du dashboard.
+### Unified section and selective restore
 
-### Sauvegardes cloud (serveur Home Assistant)
+**Réglages → Sauvegarde / restauration** (Settings → Backup / restore) now groups
+JSON backup, Local file / Cloud / Templates restore, and undo. Duplicate links
+in Appearance and Overlay have been removed. DBC and CAN CSV exports are also
+in this category under **Exports de données** (Data exports), instead of vehicle/logger.
 
-Après le choix Pages et widgets / Overlays / Signaux favoris, **Sauvegarder** propose **Fichier local**,
-**Cloud** ou **Cloud et fichier local**. Le cloud utilise le serveur HTTPS, le token
-accepté et l’identifiant d’appareil de **Réglages → Synchronisation**. Chaque
-sauvegarde est nommée et horodatée. Le document ne contient pas les identifiants
-ou jetons de connexion.
+When exporting, choose **Pages et widgets** (Pages and widgets), **Overlays**,
+and/or **Signaux favoris** (Favorite signals), including favorites alone.
+During restore, pages and overlays are selected individually, favorites as an
+independent section. A partial file identifies its sections; an absent section
+is not offered for import and never deletes current data. An explicit common
+mode is required for all selected sections:
 
-**Restaurer → Cloud** affiche les sauvegardes de cet appareil. Le téléchargement
-vérifie l’identité, l’empreinte SHA-256 et le document avant de proposer le même
-parcours que pour un fichier : choix individuels sans présélection, **Tout remplacer**
-ou **Ajouter (append)** sans mode par défaut, puis récapitulatif. Il n’applique rien sans confirmation et requiert
-le mode Disposition. L’annulation de la dernière restauration reste disponible.
+- **Tout remplacer** (Replace all) replaces current pages and widgets. Overlays
+  are replaced only if checked.
+- **Ajouter aux pages existantes** (Add to existing pages) adds pages after current
+  pages without changing the open page. If overlays are checked, they too are
+  added without removing current ones.
 
-Une sauvegarde cloud n’est annoncée réussie qu’après accusé vérifié du serveur.
-Réessayer conserve le même identifiant et document pour éviter les doublons en cas
-de réponse perdue. En mode cloud + fichier, le fichier est proposé après confirmation
-cloud, avec exactement le même instantané ; si le cloud échoue, un enregistrement
-local seul reste proposé explicitement. Les requêtes sont hors du thread UI,
-bornées et liées au cycle de vie de l’écran ; TLS est validé normalement et les
-redirections sont refusées.
+Appending assigns new identifiers to imported pages/widgets/overlays and remaps
+their positions: the same file can be added several times. DBC sources and their
+conversions remain unchanged. Limits are validated before writing; no partial
+addition when exceeded. Undo preserves a complete previous state and commit
+remains atomic. Existing overlays are not reset when appending or restoring only
+pages. Version 1/2 files without explicit selection remain compatible (two sections).
+New version 3 exports add `favorites` to `sections` and the `favoriteSignals`
+array (fields `dbc`, `bus`, `signal`, `name`, maximum 2048 entries). In append
+mode, selected favorites merge and local names take priority on duplicates.
+In replace mode, only explicitly selected favorites are replaced, including with
+a confirmed empty list. An old backup or template without favorites never touches
+local favorites. Undo restores favorites too. Old `pages` and `overlays` markers
+remain compatible. The DBC itself and CSV captures remain separate exports, not
+data changed by dashboard JSON restore.
 
-Nécessite le backend et l’intégration HA **0.7.0** (reconstruire l’add-on et recharger
-l’intégration/redémarrer HA). Un HTTP404 signale notamment un serveur encore ancien.
-La fonctionnalité est développée/testée localement ; la génération d’un paquet ne
-signifie pas qu’il a été installé sur une instance HA.
+### Cloud backups (Home Assistant server)
 
-### Précision numérique des widgets
+After selecting Pages and widgets / Overlays / Favorite signals, **Sauvegarder**
+(Back up) offers **Fichier local** (Local file), **Cloud**, or **Cloud et fichier
+local** (Cloud and local file). Cloud uses the HTTPS server, accepted token, and
+device identifier from **Réglages → Synchronisation** (Settings → Synchronization).
+Each backup is named and timestamped. The document contains no login identifiers
+or connection tokens.
 
-Dans **Configurer le widget → Valeurs → Précision**, **Auto (DBC)** est activé
-lorsqu'un signal est sélectionné. Il déduit les décimales du pas et de l'offset DBC,
-en incluant le facteur et le décalage du widget, sans attendre de réception CAN.
-Un pas de 1 donne zéro décimale, 0,1 en donne une, 0,125 en donne trois. Le calcul
-décimal évite les artefacts binaires et peut afficher jusqu'à 18 décimales en auto.
-Les panneaux composites calculent la précision par source directement associée.
-Sans DBC compatible, la précision manuelle mémorisée sert de repli.
+**Restaurer → Cloud** (Restore → Cloud) displays this device's backups. Downloading
+verifies identity, SHA-256, and the document before offering the same flow as a
+file: individual choices without preselection, **Tout remplacer** (Replace all)
+or **Ajouter (append)** (Add) without a default mode, then a summary. It applies
+nothing without confirmation and requires Layout mode. Undo last restore remains available.
 
-Il est toujours possible de choisir manuellement un exposant de
-**−6 à +6** par rapport à l’unité 1,0 : 0 arrondit à l’unité, 1 au dixième,
-−1 à la dizaine, −2 à la centaine. Exemples : 12,34 donne 12 avec0, 12,3 avec1,
-10 avec−1. Les valeurs à mi-chemin sont arrondies en s’éloignant de zéro.
-Ce réglage est commun aux valeurs numériques et aux min/max, ainsi qu’aux overlays.
-Les dates, horloges et durées conservent leur format dédié.
+Cloud backup is announced successful only after a verified server acknowledgment.
+Retry retains the same identifier and document to prevent duplicates after a
+lost response. In cloud + file mode, the file is offered after cloud confirmation,
+with exactly the same snapshot; if cloud fails, a local-only save is still
+explicitly offered. Requests run off the UI thread, are bounded, and tied to the
+screen lifecycle; TLS is validated normally and redirects are refused.
 
-L’affichage seul est arrondi : la source, les conversions, les déclencheurs et
-les commandes ne sont pas modifiés. Les fractions de volume/luminosité restent
-accessibles à l’affichage tandis que leur logique de déclenchement reste inchangée.
-Le champ historique `decimals` conserve son nom dans les JSON et accepte
-les valeurs manuelles −6..6 ; `autoPrecision` mémorise le mode automatique.
-Son absence conserve la précision manuelle des anciens widgets. Les configurations
-antérieures et sauvegardes locales/cloud restent
-lisibles ; les nouvelles précisions sont conservées dans les exports/restaurations.
-### Aperçus représentatifs des modèles
+Requires backend and HA integration **0.7.0** (rebuild the add-on and reload the
+integration/restart HA). HTTP404 can notably indicate an outdated server.
+The feature is developed/tested locally; generating a package does not mean it
+has been installed on an HA instance.
 
-Le catalogue des widgets et overlays présente des **exemples visuels** : vitesse,
-régime, jauges remplies, historique non plat, min/max, voyants et radar à six
-capteurs. Ces échantillons sont privés aux vignettes et ne configurent aucun
-signal ni association lors de la sélection d’un modèle.
+### Widget numeric precision
 
-Dans l’éditeur, les données disponibles restent affichées en direct. En leur
-absence, le titre **EXEMPLE VISUEL** signale un rendu de démonstration ; dès qu’une
-vraie mesure arrive, l’aperçu revient au direct et efface les points/min/max de
-démonstration. Après enregistrement, le widget réel reste lié à sa source et ne
-reçoit jamais de valeur d’exemple. La configuration, les sauvegardes et les
-commandes CAN/KEY ne contiennent ni n’utilisent ces échantillons.
+In **Configurer le widget → Valeurs → Précision** (Configure widget → Values →
+Precision), **Auto (DBC)** is enabled when a signal is selected. It derives
+decimal places from DBC step and offset, including widget factor and offset,
+without waiting for CAN reception. Step 1 yields zero decimal places, 0.1 yields
+one, 0.125 yields three. Decimal arithmetic avoids binary artifacts and can display
+up to 18 decimal places automatically. Composite panels compute precision per
+directly mapped source. Without a compatible DBC, saved manual precision is the fallback.
 
-### Instruments véhicule spécialisés
+A manual exponent of **−6 to +6** relative to unit 1.0 can always be chosen:
+0 rounds to units, 1 to tenths, −1 to tens, −2 to hundreds. Examples: 12.34 becomes
+12 with 0, 12.3 with 1, 10 with −1. Halfway values round away from zero.
+This setting is shared by numeric values and min/max, as well as overlays.
+Dates, clocks, and durations retain dedicated formats.
 
-Le catalogue propose désormais : **Ouvrants**, **Eclairage**,
-**Climatisation bi-zone**, **Régulateur / limiteur**, **Pression des pneus**,
-**Échéance d’entretien**, **Températures eau / huile**, **Réservoir et autonomie**,
-**Ceintures**, **Rapport et mode de boîte**, **Tension calculateur frein**,
-et **Diagnostic climatisation**. Ils utilisent des vues dédiées, pas seulement
-une valeur numérique générique. Les sources Confort sont préconfigurées pour la
-DBC B5/c4 auditée ; aucun changement automatique de référence DBC n’est effectué.
-Les valeurs non reçues, sentinelles ou liées à une autre DBC restent indisponibles.
+Only display is rounded: sources, conversions, triggers, and commands do not
+change. Volume/brightness fractions remain available for display while triggering
+logic remains unchanged. The historical field `decimals` keeps its JSON name
+and accepts manual values −6..6; `autoPrecision` remembers automatic mode.
+Its absence preserves old widgets' manual precision. Earlier configurations
+and local/cloud backups remain readable; new precision settings are retained
+in exports/restores.
 
-Chaque entrée est réaffectable dans Données. Ouvrants propose une
-carrosserie **3 ou 5 portes**. Couleur, précision et disposition restent réglables,
-et les entrées/carrosserie sont conservées dans les sauvegardes locales/cloud.
-Les courbes eau/huile et tension gardent jusqu’à cinq minutes d’échantillons bornés,
-sans transporter les points d’exemple dans les courbes en direct.
+### Representative template previews
 
-Le décodage composite respecte les énumérations : clim centrée + décalages et LO/HI,
-niveaux de pulseur, polarité du compresseur, rapports non linéaires, signes des
-échéances d’entretien. Les ceintures montrent des **alertes**, sans déduire une
-occupation ou un bouclage à partir de l’absence d’alerte. L’alerte pneus issue du
-journal est identifiée comme une alerte au démarrage ; aucune pression recommandée
-n’est inventée. La tension affichée est celle du calculateur de frein, pas un état
-de charge de batterie. Tous ces instruments sont uniquement en lecture.
+The widget and overlay catalog presents **visual examples**: speed, RPM, filled
+gauges, nonflat history, min/max, indicators, and six-sensor radar. These samples
+are private to thumbnails and configure no signal or mapping when selecting a template.
 
-Les valeurs et unités sont regroupées sur une ligne quand l’espace le permet,
-avec une unité plus petite. Les widgets numériques étroits conservent le repli
-sur deux lignes pour ne pas réduire excessivement la valeur principale.
-### Vérification exhaustive des dimensions
+In the editor, available data remains displayed live. Otherwise, **EXEMPLE VISUEL**
+(Visual example) identifies demonstration rendering; once a real measurement
+arrives, preview returns to live data and clears demo points/min/max. After saving,
+the actual widget remains bound to its source and never receives sample values.
+Configuration, backups, and CAN/KEY commands neither contain nor use these samples.
 
-Le rendu réserve désormais des zones indépendantes au titre, à la mesure, à l’unité,
-aux graphiques et aux informations secondaires. La mesure et la petite unité sont
-regroupées si elles tiennent ; sinon elles disposent de deux zones séparées.
-Les textes sont mesurés à leur taille finale (y compris les contours réels des
-lettres), pas seulement avant la réduction de police.
+### Specialized vehicle instruments
 
-Les panneaux C4 passent à un résumé utile quand le format est trop petit pour un
-schéma complet. Leurs comptes d’alertes et de données inconnues restent exacts,
-indépendamment de la précision choisie pour les mesures. Les vignettes du catalogue
-ont un mode dédié sans titre interne doublonnant le nom de la carte.
+The catalog now offers **Ouvrants** (Doors/openings), **Eclairage** (Lighting),
+**Climatisation bi-zone** (Dual-zone climate), **Régulateur / limiteur** (Cruise
+control / speed limiter), **Pression des pneus** (Tire pressure), **Échéance
+d’entretien** (Service due), **Températures eau / huile** (Coolant / oil temperatures),
+**Réservoir et autonomie** (Tank and range), **Ceintures** (Seatbelts), **Rapport et
+mode de boîte** (Gear and gearbox mode), **Tension calculateur frein** (Brake ECU
+voltage), and **Diagnostic climatisation** (Climate diagnostics). They use dedicated
+views, not merely a generic numeric value. Comfort sources are preconfigured for
+the audited B5/c4 DBC; no automatic DBC-reference change occurs. Unreceived,
+sentinel, or other-DBC values remain unavailable.
 
-Le contrôle `tests/run-dashboard-layout-audit-tests.ps1 -Mode all` dans le dossier
-Android couvre les48modèles, les40tailles1×1..8×5, les vignettes54/70dp,
-trois jeux de données (exemples, indisponibles, textes/unités longs et précision6)
-et trois contextes d’affichage, dont portrait et police agrandie. Il vérifie les
-rectangles d’encre des textes après transformation du Canvas et échoue sur une
-collision, un débordement ou une matrice incomplète. Les planches PNG complètent
-cette vérification géométrique par un contrôle visuel des schémas et de la lisibilité.
+Each input is reassignable in Données (Data). Doors/openings offers a **3- or
+5-door** body. Color, precision, and layout remain adjustable, and inputs/body
+are retained in local/cloud backups. Coolant/oil and voltage charts retain up to
+five minutes of bounded samples without carrying sample points into live charts.
+
+Composite decoding respects enumerations: centered climate + offsets and LO/HI,
+blower levels, compressor polarity, nonlinear gears, and service-due signs.
+Seatbelts show **alerts**, without inferring occupancy or buckling from the absence
+of an alert. The tire alert from the log is identified as a startup alert; no
+recommended pressure is invented. Displayed voltage is the brake ECU's, not a
+battery state of charge. All these instruments are read-only.
+
+Values and units are grouped on one line when space permits, with a smaller
+unit. Narrow numeric widgets retain a two-line fallback to avoid excessively
+shrinking the main value.
+
+### Exhaustive size verification
+
+Rendering now reserves independent areas for title, measurement, unit, charts,
+and secondary information. Measurement and small unit are grouped if they fit;
+otherwise they have two separate areas. Text is measured at its final size
+(including actual glyph outlines), not only before font reduction.
+
+C4 panels switch to a useful summary when too small for a complete diagram.
+Their alert and unknown-data counts remain exact regardless of the precision
+chosen for measurements. Catalog thumbnails have a dedicated mode without an
+internal title duplicating the card name.
+
+The `tests/run-dashboard-layout-audit-tests.ps1 -Mode all` check in the Android
+directory covers all 48 templates, 40 sizes 1×1..8×5, 54/70 dp thumbnails,
+three datasets (examples, unavailable, long text/units and precision 6), and three
+display contexts including portrait and enlarged font. It checks text ink rectangles
+after Canvas transformation and fails on collision, overflow, or an incomplete
+matrix. PNG contact sheets complement this geometric check with visual inspection
+of diagrams and readability.

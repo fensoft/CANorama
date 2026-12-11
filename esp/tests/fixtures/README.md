@@ -1,11 +1,11 @@
-# Fixtures des tests ESP
+# ESP test fixtures
 
-`cdc-plugin.json` est un scénario stable réservé aux tests du moteur générique :
-transfert JSON par blocs, stockage, conditions RX, six émissions TX, journal,
-mise en sommeil et redémarrage. Il est lu directement en JSON strict, sans outil
-Android ni traitement de commentaires.
+`cdc-plugin.json` is a stable scenario reserved for generic-engine tests:
+chunked JSON transfer, storage, RX conditions, six TX emissions, journal,
+suspension and restart. It is read directly as strict JSON, without Android
+tools or comment processing.
 
-Ce fichier ne configure pas le produit et n'est pas synchronisé vers les appareils.
-Android reste la source de vérité des plugins en production. La fixture est
-volontairement indépendante des assets Android et ne doit pas suivre leurs
-changements automatiquement.
+This file does not configure the product and is not synchronized to devices.
+Android remains the source of truth for production plugins. The fixture is
+intentionally independent of Android assets and must not automatically track
+their changes.

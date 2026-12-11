@@ -1,395 +1,391 @@
-# Passerelle CAN ESP32-C5 / Windows
+# ESP32-C5 / Windows CAN bridge
 
-Le même cœur C++ pilote deux sources : un CAN simulé et le CAN physique TWAI
-de l'ESP32-C5. **L'ESP démarre en physique**, sans repli simulé en cas d'erreur.
-Windows conserve le simulateur par défaut, sans interface matérielle locale.
-Android reçoit les trames brutes par TCP sous Windows, ou par USB Serial/JTAG sur
-l'ESP32-C5. Le navigateur compose les trames à partir de la DBC.
+The same C++ core drives two sources: simulated CAN and the ESP32-C5's physical
+TWAI CAN. **The ESP starts in physical mode**, with no simulated fallback on error.
+Windows keeps the simulator as its default, with no local hardware interface.
+Android receives raw frames over TCP on Windows, or USB Serial/JTAG on the
+ESP32-C5. The browser composes frames from the DBC.
 
-Le sens RX/TX est celui de l’autoradio : en simulation, les modèles de la
-bibliothèque et le générateur produisent des **RX** (voiture simulée), tandis que
-les plugins répondent en **TX**. Les envois réels sur CAN matériel restent TX.
-Les quatre modèles [Contact ON/OFF et Radio ON/OFF](examples/cdcemu-vehicle-inputs.json)
-permettent de tester CDCEmu : lectures fixes, variation 0 %, période 500 ms pour
-les états ON, sans lancement automatique.
-La commande `0x131` du modèle utilise 6 octets (`80 00 01 00 01 00`), conformément
-à la DBC active `AUDIO_SOURCE_COMMAND`, sans ajouter deux octets de remplissage.
+RX/TX direction is from the head unit's perspective: in simulation, library
+presets and the generator produce **RX** (simulated car), while plugins respond
+in **TX**. Real transmissions on hardware CAN remain TX.
+The four [Contact ON/OFF and Radio ON/OFF](examples/cdcemu-vehicle-inputs.json)
+presets allow CDCEmu testing: fixed playback, 0% variation, 500 ms period for
+the ON states, with no automatic startup.
+The preset's `0x131` command uses 6 bytes (`80 00 01 00 01 00`), matching the
+active `AUDIO_SOURCE_COMMAND` DBC, without adding two padding bytes.
 
-## Démarrer sous Windows
+## Starting on Windows
 
-Depuis la racine du projet :
+From the project root:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-windows.ps1
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/run-windows.ps1
 ```
 
-Le script utilise le compilateur portable présent dans `../tools/zig/` ou un
-`g++` disponible dans PATH (`-Compiler chemin` permet de choisir). L'exécutable
-est `build-native/can-bridge.exe`, sans runtime externe à installer. Conserver
-le dossier `web/` à côté de `build-native/`, ou passer `--web-root chemin`.
+The script uses the portable compiler in `../tools/zig/` or a `g++` available
+in PATH (`-Compiler chemin` selects one). The executable is
+`build-native/can-bridge.exe`, with no external runtime to install. Keep the
+`web/` directory next to `build-native/`, or pass `--web-root chemin`.
 
-- Interface : http://localhost:8888/ ; depuis un autre appareil, utiliser l'IP du PC.
-- Android : Réglages → Liaison CAN ESP / Windows → TCP, IP du PC et port **29500**.
-- Données : `can-data/` (bibliothèque et archive DBC).
-- Pour commencer sans Android, l'onglet trame brute fonctionne immédiatement.
-  Dans « Contrôles → Simulation », **Start / Stop** génère du trafic même sans
-  client Android. Le compteur affiche les trames de simulation depuis le dernier
-  Start (hors bibliothèque et envois manuels), et reste figé après Stop.
-  La période règle un cycle complet de tous les signaux DBC simulables, sans
-  troncature à 256 messages. La **dérive X %** fait évoluer chaque signal depuis
-  sa valeur précédente de ±X % au maximum de sa plage DBC, sans dépasser les
-  bornes : au moins un pas représentable si X > 0, aucune variation à 0 %.
-  Les énumérations changent vers un autre état DBC valide à chaque cycle.
-  « Appliquer les réglages » ajuste période/dérive en cours sans réinitialiser
-  valeurs ni compteur. Les branches multiplexées sont toutes émises ; les
-  définitions incompatibles sont listées. Sans DBC, démonstration brute.
+- Interface: http://localhost:8888/ ; from another device, use the PC's IP address.
+- Android: Réglages → Liaison CAN ESP / Windows → TCP, PC IP and port **29500**.
+- Data: `can-data/` (library and DBC archive).
+- To start without Android, the raw-frame tab works immediately.
+  Under “Contrôles → Simulation”, **Start / Stop** generates traffic even without
+  an Android client. The counter shows simulation frames since the last Start
+  (excluding library and manual sends), and stays frozen after Stop.
+  The period sets a complete cycle of all simulatable DBC signals, without
+  truncating to 256 messages. **Drift X%** moves each signal from its previous
+  value by at most ±X% of its DBC range, without exceeding the bounds: at least
+  one representable step if X > 0, no variation at 0%.
+  Enumerations switch to another valid DBC state each cycle.
+  “Appliquer les réglages” adjusts the period/drift while running without
+  resetting values or the counter. All multiplexed branches are emitted;
+  incompatible definitions are listed. Without a DBC, a raw demonstration is used.
 
-Options : `--web 8888 --tcp 29500 --bind 0.0.0.0 --data dossier --capacity 65536`.
-Le nombre de trames en mémoire est configurable ; il ne dépend pas de la RAM du PC.
-Un seul client Android TCP est accepté à la fois. Les deux ports sont distincts.
-Le serveur écoute sur les interfaces locales ; autoriser l'application dans le
-pare-feu Windows si Android doit y accéder depuis le réseau local.
+Options: `--web 8888 --tcp 29500 --bind 0.0.0.0 --data dossier --capacity 65536`.
+The number of frames in memory is configurable; it does not depend on PC RAM.
+Only one Android TCP client is accepted at a time. The two ports are distinct.
+The server listens on local interfaces; allow the application through Windows
+Firewall if Android needs to access it from the local network.
 
-## Interface web et DBC
+## Web interface and DBC
 
-L'interface propose : signaux DBC et valeurs énumérées/physiques, aperçu des octets,
-édition brute, moniteur RX/TX filtrable, bibliothèque nommée, duplication,
-import/export JSON, rejeu unique/périodique avec arrêt global et masque KEY 0–15.
-Les lectures et pauses de la bibliothèque sont restaurées au redémarrage de la
-source, avec leurs intervalles et variations. La génération simulée reste arrêtée.
-Les paramètres de lecture sont repliés par défaut ; « Tout arrêter » reste visible.
+The interface offers DBC signals and enumerated/physical values, byte preview,
+raw editing, a filterable RX/TX monitor, a named library, duplication,
+JSON import/export, single/periodic replay with global stop, and KEY mask 0–15.
+Library playback and pauses are restored when the source restarts, including
+their intervals and variations. Simulated generation stays stopped.
+Playback settings are collapsed by default; “Tout arrêter” remains visible.
 
-Le bouton **Log / Dernières valeurs** bascule entre les 300 dernières trames et
-la dernière trame de chaque couple bus/ID/type CAN observé depuis l’ouverture
-de la page, le changement de démarrage de la source ou le dernier effacement.
-Le mode sans doublons conserve aussi les ID peu fréquents sortis du log.
-Le moniteur propose une recherche instantanée dans le mode choisi :
-ID hexadécimal/décimal, octets avec ou sans espaces, bus, direction, type CAN
-et noms de messages/signaux DBC. Les mots sont combinés, sans distinction de
-casse ni d’accents, et la recherche se cumule avec les filtres bus/ID/direction.
-Sans DBC, les critères bruts restent disponibles.
+The **Log / Dernières valeurs** button switches between the last 300 frames and
+the latest frame for each bus/ID/CAN-type combination observed since the page
+opened, the source boot changed, or the last clear.
+The deduplicated mode also retains infrequent IDs that have left the log.
+The monitor offers instant search within the selected mode:
+hexadecimal/decimal ID, bytes with or without spaces, bus, direction, CAN type
+and DBC message/signal names. Terms are combined, ignoring case and accents,
+and search combines with bus/ID/direction filters.
+Without a DBC, raw search criteria remain available.
 
-La disposition compacte regroupe les réglages sur une ligne. Les actions des
-modèles sont de petites icônes en haut à droite, avec libellés accessibles et
-infobulles : ▶ devient ⏸ pendant la lecture. Le détail « Trame brute » des modèles
-est retiré ; l'édition des octets reste disponible via Modifier.
-Toutes les sections et les modèles sont repliables ; leurs boutons restent
-accessibles dans les en-têtes. Sur mobile, la bibliothèque passe avant la
-composition. Les liens de navigation ouvrent leur panneau ; Modifier ouvre la
-composition et sélectionner une trame ouvre automatiquement son décodage.
-Les modèles de la bibliothèque sont repliés par défaut. Leur dernière valeur
-RX/TX reste visible : signal décodé avec unité/libellé si la DBC correspond,
-sinon octets bruts. « — » signifie qu'aucune trame correspondante n'est connue.
-Les mises à jour ne referment pas un détail ouvert manuellement.
-Le bouton ↺ remet réellement le signal CAN à **0**, l'émet immédiatement et met
-son rejeu en pause. Les autres signaux de la trame sont conservés et continuent
-leur rejeu. Le zéro reste dans les trames communes même si le signal était déjà
-en pause. La DBC correspondante est nécessaire pour encoder le zéro physique ;
-un modèle brut remet toute la trame à zéro. Les modèles enregistrés restent inchangés.
-Cette commande nécessite une source mise à jour (`replay_reset` dans le statut).
-Un ancien serveur/firmware sans statut Lecture/Pause est signalé explicitement :
-le mettre à jour et le redémarrer avant d'utiliser ces boutons. Servir les nouveaux
-fichiers web avec un ancien exécutable Windows ne met pas à jour le cœur CAN.
+The compact layout groups settings on one line. Preset actions are small icons
+at the top right, with accessible labels and tooltips: ▶ becomes ⏸ during playback.
+The presets' “Trame brute” detail is removed; byte editing remains available
+through Modifier.
+All sections and presets are collapsible; their buttons remain accessible in
+headers. On mobile, the library comes before composition. Navigation links open
+their panel; Modifier opens composition and selecting a frame automatically
+opens its decoding.
+Library presets are collapsed by default. Their latest RX/TX value remains
+visible: decoded signal with unit/label if the DBC matches, otherwise raw bytes.
+“—” means no matching frame is known.
+Updates do not close a detail that was opened manually.
+The ↺ button really resets the CAN signal to **0**, emits it immediately and
+pauses its replay. Other signals in the frame are preserved and continue their
+replay. Zero remains in shared frames even if the signal was already paused.
+The matching DBC is required to encode physical zero; a raw preset resets the
+entire frame to zero. Saved presets remain unchanged.
+This command requires an updated source (`replay_reset` in status).
+An old server/firmware without Play/Pause status is explicitly reported:
+update and restart it before using these buttons. Serving new web files with
+an old Windows executable does not update the CAN core.
 
-Le bouton ☾ / ☀ de l'en-tête bascule entre thème clair et sombre. Sans choix
-enregistré, le thème suit celui du système, y compris ses changements en direct.
-Le choix explicite est mémorisé dans ce navigateur et appliqué avant le chargement
-des styles. Si le stockage local est bloqué, le bouton reste utilisable pour la
-session sans empêcher les fonctions CAN.
+The header's ☾ / ☀ button switches between light and dark themes. Without a
+saved choice, the theme follows the system, including live changes.
+An explicit choice is remembered in this browser and applied before styles load.
+If local storage is blocked, the button remains usable for the session without
+preventing CAN functions.
 
-Chaque modèle possède un bouton **▶ Lecture / ⏸ Pause**. Démarrez plusieurs
-modèles pour envoyer plusieurs ID en parallèle ; ceux du même ID sont fusionnés.
-Le bouton reflète l'état réel de la source, y compris après rechargement de la page.
-Pause fige uniquement ce signal à sa dernière valeur pendant que les autres
-continuent. Si tous les modèles d'un ID sont en pause, cet ID cesse d'émettre.
-Lecture reprend les réglages et le rythme conservés, sans rattrapage des périodes
-manquées. L'arrêt global efface aussi les configurations en pause ; le prochain
-démarrage utilise l'intervalle et la variation choisis dans le formulaire.
-Modifier ou supprimer un modèle retire uniquement son rejeu ; les modèles
-inchangés conservent leur état, même si leurs indices changent.
-La bibliothèque et les lectures sont sauvegardées ensemble dans `presets.json`
-(version 1, champ optionnel `replay_state`), à chaque commande, pas à chaque trame.
-Les octets figés sont ceux de la dernière commande sauvegardée ; les variations
-reprennent sans rattrapage des périodes écoulées. Un ancien fichier reste lisible.
-Un échec de sauvegarde est signalé et conserve les configurations actives.
+Each preset has a **▶ Lecture / ⏸ Pause** button. Start several presets to send
+several IDs in parallel; those with the same ID are merged.
+The button reflects the source's actual state, including after reloading the page.
+Pause freezes only that signal at its last value while the others continue.
+If all presets for an ID are paused, that ID stops transmitting.
+Play resumes the saved settings and timing without catching up missed periods.
+Global stop also clears paused configurations; the next start uses the interval
+and variation selected in the form.
+Editing or deleting a preset removes only its replay; unchanged presets retain
+their state, even if their indices change.
+The library and playback are saved together in `presets.json`
+(version 1, optional `replay_state` field), on each command, not each frame.
+Frozen bytes are those of the last saved command; variations resume without
+catching up elapsed periods. Legacy files remain readable.
+A save failure is reported and preserves active configurations.
 
-**▶ Lecture** applique par défaut une variation aléatoire de **±5 % de l'étendue
-DBC**, centrée sur la valeur enregistrée du **seul signal sélectionné** et bornée
-à son range. Tous les autres bits de la trame sont conservés à l'identique.
-Le pourcentage est réglable (0 % conserve les octets à l'identique).
-Le tirage est effectué dans la source à chaque période, sans dérive du centre,
-et continue après fermeture du navigateur. Les signaux d'état de 1 à 4 bits
-utilisent leurs valeurs DBC possibles : 1 bit garde son état pendant 2 à 10
-émissions (tirage renouvelé à chaque basculement), 2 bits pendant 3 émissions,
-3 bits pendant 4 et 4 bits pendant 5. À chaque transition, la valeur change
-réellement. Les signaux énumérés utilisent seulement leurs états DBC nommés,
-avec la même règle de durée selon leur nombre de bits. Le multiplexeur et ses
-branches inactives restent fixes. Les mesures plus larges conservent la fenêtre
-en pourcentage et leur résolution DBC. La DBC correspondante doit être chargée pour une variation
-non nulle. Un envoi unique conserve toujours les octets enregistrés.
-Les modèles périodiques du même **bus + ID + type standard/étendu** sont
-fusionnés : **une seule trame par période**, avec toutes leurs variations
-indépendantes. Le dernier intervalle choisi s'applique au groupe ; réactiver le
-même signal remplace son réglage sans doublon. Les bits non sélectionnés restent
-ceux du premier modèle, même si les modèles suivants ont d'autres octets de fond.
-À 0 %, le signal reste fixe et participe toujours à la fusion si sa DBC est chargée.
-Des ID, bus ou types différents fonctionnent en parallèle (128 groupes maximum).
-L'arrêt global coupe tous les groupes. Les DLC, empreintes DBC, signaux superposés
-ou sélecteurs multiplexés incompatibles sont refusés sans modifier les envois actifs.
-Sans DBC correspondante, le rejeu brut à 0 % remplace toute la trame de son groupe,
-sans arrêter les autres groupes. Un rejeu brut variable doit être arrêté avant
-d'y ajouter des signaux ciblés.
-Le modèle mémorise le nom du signal et l'empreinte DBC lors de son ajout depuis
-**Message > Signal** ; duplication, import/export et modification brute du même
-message conservent ce choix. Un ancien modèle brut sans signal mémorisé doit
-être réenregistré après sélection explicite du signal, ou rejoué à 0 %.
+**▶ Lecture** defaults to a random variation of **±5% of the DBC range**, centered
+on the saved value of **only the selected signal** and bounded by its range.
+All other frame bits are preserved unchanged.
+The percentage is adjustable (0% preserves the bytes unchanged).
+The source samples each period, without center drift, and continues after the
+browser closes. State signals of 1 to 4 bits use their possible DBC values:
+1 bit holds its state for 2 to 10 transmissions (a new draw at each transition),
+2 bits for 3 transmissions, 3 bits for 4 and 4 bits for 5. The value actually
+changes at every transition. Enumerated signals use only their named DBC states,
+with the same duration rule based on bit width. The multiplexer and its inactive
+branches stay fixed. Wider measurements retain the percentage window and their
+DBC resolution. The matching DBC must be loaded for nonzero variation.
+A single send always preserves the saved bytes.
+Periodic presets with the same **bus + ID + standard/extended type** are merged:
+**one frame per period**, with all their independent variations.
+The last selected interval applies to the group; reactivating the same signal
+replaces its setting without duplication. Unselected bits remain those of the
+first preset, even if later presets have different background bytes.
+At 0%, the signal stays fixed and still participates in merging if its DBC is loaded.
+Different IDs, buses or types run in parallel (maximum 128 groups).
+Global stop stops all groups. Incompatible DLCs, DBC hashes, overlapping signals
+or multiplex selectors are rejected without changing active transmissions.
+Without a matching DBC, raw replay at 0% replaces its group's entire frame,
+without stopping other groups. A variable raw replay must be stopped before
+adding targeted signals to it.
+The preset remembers the signal name and DBC hash when added from
+**Message > Signal**; duplication, import/export and raw editing of the same
+message preserve that choice. A legacy raw preset without a saved signal must
+be saved again after explicitly selecting the signal, or replayed at 0%.
 
-La composition DBC utilise une liste unique **ID · Message > Signal**.
-La recherche filtre chaque couple par message, signal ou ID CAN décimal/hexadécimal ;
-plusieurs termes se combinent, par exemple `FAST_BSI_DATA > RPM` ou `0xB6 RPM`.
-La sélection et la valeur saisie sont conservées tant que le signal reste dans les résultats.
-Un clic sur le signal remplit le nom du modèle avec **Message > Signal**, dans
-la limite existante de 96 octets. Un nom personnalisé reste modifiable.
+DBC composition uses a single **ID · Message > Signal** list.
+Search filters each pair by message, signal or decimal/hexadecimal CAN ID;
+multiple terms combine, for example `FAST_BSI_DATA > RPM` or `0xB6 RPM`.
+The selection and entered value are preserved while the signal remains in the results.
+Clicking the signal fills the preset name with **Message > Signal**, within the
+existing 96-byte limit. A custom name remains editable.
 
-Un clic sur une ligne du moniteur (ou Entrée/Espace au clavier) ouvre la section
-**Décodage de la trame sélectionnée**. Elle affiche un instantané de cette trame :
-signaux actifs, valeurs physiques exactes, unités, libellés DBC et valeurs brutes.
-Le trafic suivant ne remplace pas cet instantané. Une DBC absente, un ID inconnu
-ou un DLC incompatible sont signalés explicitement.
+Clicking a monitor row (or pressing Enter/Space) opens the
+**Décodage de la trame sélectionnée** section. It displays a snapshot of that
+frame: active signals, exact physical values, units, DBC labels and raw values.
+Subsequent traffic does not replace this snapshot. Missing DBCs, unknown IDs
+and incompatible DLCs are explicitly reported.
 
-La DBC est parsée, encodée et décodée dans le navigateur : Intel/Motorola, signe,
-facteur/décalage, énumérations, multiplexage simple et entiers 64 bits exacts.
-Les valeurs non représentables et constructions non prises en charge sont
-signalées. Modifier un signal préserve les autres bits du dernier message du
-même bus, ID et type standard/étendu. Les modèles sauvegardent des **octets** et
-restent rejouables si la DBC change.
+The DBC is parsed, encoded and decoded in the browser: Intel/Motorola, signedness,
+factor/offset, enumerations, simple multiplexing and exact 64-bit integers.
+Unrepresentable values and unsupported constructs are reported. Editing a signal
+preserves other bits of the latest message with the same bus, ID and
+standard/extended type. Presets save **bytes** and remain replayable if the DBC changes.
 
-Android gzippe sa DBC avant publication. À chaque connexion, le SHA-256 du
-**contenu décompressé** est comparé : si la référence source est absente ou
-différente, Android lui envoie automatiquement sa DBC sélectionnée. Si les hashes
-sont identiques, aucun transfert n’est effectué. Android ne télécharge plus
-automatiquement une référence différente à la connexion, et le bouton manuel
-de publication Android est retiré. Une importation web reste possible, mais une
-future connexion Android la remplacera si elle diffère de sa sélection locale.
-Aucune compression n'est effectuée par l'ESP.
+Android gzips its DBC before publication. At each connection, the SHA-256 of the
+**uncompressed content** is compared: if the source reference is absent or
+different, Android automatically sends its selected DBC. If the hashes match,
+no transfer takes place. Android no longer automatically downloads a different
+reference on connection, and the Android manual publication button is removed.
+Web import remains possible, but a future Android connection will replace it
+if it differs from its local selection.
+The ESP performs no compression.
 
-Limites : archive gzip 1 Mio, contenu 2 Mio, 128 modèles, noms de 96 octets UTF-8,
-blocs protocole de 768 octets et lignes JSON de 2048 octets. Le firmware vérifie
-gzip/CRC, taille et hash avant activation. Les archives sont adressées par leur
-contenu compressé ; un changement de référence passe par un manifeste atomique
-versionné. Une interruption ou un échec d'écriture conserve la précédente DBC.
-Le navigateur doit prendre en charge `DecompressionStream` (Edge/Chromium récents).
+Limits: gzip archive 1 MiB, content 2 MiB, 128 presets, 96-byte UTF-8 names,
+768-byte protocol chunks and 2048-byte JSON lines. The firmware checks gzip/CRC,
+size and hash before activation. Archives are addressed by their compressed
+content; a reference change uses an atomic versioned manifest. An interruption
+or write failure preserves the previous DBC.
+The browser must support `DecompressionStream` (recent Edge/Chromium).
 
-## Construire pour ESP32-C5
+## Building for ESP32-C5
 
-### CAN physique (mode par défaut de l'ESP)
+### Physical CAN (ESP default mode)
 
-Le pilote `esp_driver_twai` utilise les deux contrôleurs du C5.
-Un transceiver externe adapté au bus est nécessaire ; le firmware configure
-les GPIO logiques TX/RX, pas directement CAN-H/CAN-L.
+The `esp_driver_twai` driver uses both C5 controllers.
+An external transceiver suitable for the bus is required; the firmware configures
+logical TX/RX GPIOs, not CAN-H/CAN-L directly.
 
-| Voie logique | TX | RX | Débit par défaut | Au démarrage |
+| Logical channel | TX | RX | Default bitrate | At startup |
 |---|---:|---:|---:|---|
-| Confort | GPIO4 | GPIO5 | 125000 bit/s | Activée |
-| Chargeur CD | -1 | -1 | 125000 bit/s | Désactivée, câblage non défini |
+| Confort | GPIO4 | GPIO5 | 125000 bit/s | Enabled |
+| Chargeur CD | -1 | -1 | 125000 bit/s | Disabled, wiring undefined |
 
-Réglages : `menuconfig` → **CAN bridge** → GPIO/débit de chaque voie et
-**Physical CAN listen-only**. Une paire `-1/-1` désactive une voie. Broches
-mémoire, USB, UART, boot, doublons et collisions CAN/KEY sont refusés avant
-toute configuration de GPIO. Les valeurs par défaut reprennent la première
-voie prévue dans la fiche de câblage du projet ; elles doivent correspondre
-au montage réel. Les deux libellés de bus ne prouvent pas deux réseaux distincts
-sur le véhicule : ne pas raccorder deux voies au même bus par défaut.
+Settings: `menuconfig` → **CAN bridge** → each channel's GPIO/bitrate and
+**Physical CAN listen-only**. A `-1/-1` pair disables a channel. Memory, USB,
+UART and boot pins, duplicates and CAN/KEY collisions are rejected before any
+GPIO configuration. Defaults follow the first channel planned in the project's
+wiring sheet; they must match the actual assembly. The two bus labels do not
+prove there are two separate vehicle networks: do not connect two channels to
+the same bus by default.
 
-Sur la carte **v0.1**, le pilote reste en **écoute seule** : réception réelle,
-sans émission ni acquittement CAN. Le dernier SDK compatible ne distingue pas
-un succès TX d'une fin de tentative/erreur dans son API publique : les émissions
-ne sont donc pas annoncées comme réussies ni activées sur cette carte. Avec une
-carte v1.x et son SDK explicite, désactiver l'écoute seule à la compilation
-autorise les commandes `send` et les rejeux explicites. Le pilote accepte CAN classique
-standard/étendu, DLC 0–8 ; les trames FD et RTR ne sont pas publiées.
+On the **v0.1** board, the driver stays **listen-only**: real reception without
+CAN transmission or acknowledgment. The latest compatible SDK does not distinguish
+TX success from an attempt/error completion in its public API: transmissions
+are therefore neither reported as successful nor enabled on this board.
+With a v1.x board and its explicit SDK, disabling listen-only at build time
+allows `send` commands and explicit replays. The driver accepts classic CAN,
+standard/extended, DLC 0–8; FD and RTR frames are not published.
 
-Les réceptions passent par une file ISR de 512 trames, vidée sans blocage dans
-le ring commun et le journal gzip autonome. Les horodatages sont pris dans
-l'interruption, avant la file. Les callbacks et leurs données restent en
-IRAM/DRAM interne pendant les écritures flash. Les ressources permanentes du
-pilote sont allouées avant le calcul des 50 % de SPIRAM disponibles pour le ring.
+Reception passes through a 512-frame ISR queue, drained without blocking into
+the shared ring and autonomous gzip journal. Timestamps are taken in the
+interrupt, before queueing. Callbacks and their data remain in internal
+IRAM/DRAM during flash writes. Permanent driver resources are allocated before
+calculating the 50% of available SPIRAM for the ring.
 
-En mode normal, une émission n'est confirmée qu'après le retour matériel,
-avec attente bornée à 20 ms et sans retry matériel automatique. Une expiration
-est explicitement indéterminée : ne pas renvoyer automatiquement la commande.
-Le buffer est conservé jusqu'à la fin matérielle ; une confirmation tardive est
-journalisée sans produire un faux accusé initial. Une erreur de rejeu le met
-en pause ; un changement de source arrête les rejeux et la simulation, et les
-anciens rejeux restaurés ne sont jamais lancés automatiquement sur le physique.
+In normal mode, transmission is confirmed only after hardware completion,
+with a bounded 20 ms wait and no automatic hardware retry. A timeout is explicitly
+indeterminate: do not resend the command automatically.
+The buffer is retained until hardware completion; a late confirmation is logged
+without producing a false initial acknowledgment. A replay error pauses it;
+a source change stops replays and simulation, and restored legacy replays are
+never started automatically on physical CAN.
 
-`/api/status` expose `backend`, `backend_ready`, `backend_writable`,
-`backend_error` et `can_hardware` : configuration/état de chaque voie,
-`rx_dropped`, `rx_rejected`, erreurs RX/TX et état bus-off. Un bus-off reste
-visible, sans simulateur de secours. Resélectionner **CAN matériel** réinitialise
-le pilote et abandonne les anciennes transactions, sans les réémettre.
+`/api/status` exposes `backend`, `backend_ready`, `backend_writable`,
+`backend_error` and `can_hardware`: configuration/state of each channel,
+`rx_dropped`, `rx_rejected`, RX/TX errors and bus-off state. A bus-off remains
+visible, with no fallback simulator. Reselecting **CAN matériel** resets the
+driver and discards old transactions, without retransmitting them.
 
-La compilation ne constitue pas un test électrique. Le flash sur COM6 et le
-handshake USB ont été effectués le 2026-12-10 ; la réception sur les transceivers
-et le bus réel du montage reste à valider.
+Compilation is not an electrical test. Flashing on COM6 and the USB handshake
+were performed on 2026-12-10; reception through the transceivers and the actual
+assembly's bus still needs validation.
 
-Matériel interrogé : **ESP32-C5NR4 v0.1, PSRAM 4 Mo, flash 16 Mo, USB COM6**.
-L'ancienne configuration de l'éditeur (`.vscode/settings.json`) pointait vers
-ESP-IDF 5.4.0 et le compilateur `esp-14.2.0_20241119` dans le profil utilisateur.
-Ces anciens dossiers peuvent ne plus être présents sur une nouvelle machine.
+Queried hardware: **ESP32-C5NR4 v0.1, PSRAM 4 MB, flash 16 MB, USB COM6**.
+The old editor configuration (`.vscode/settings.json`) pointed to ESP-IDF 5.4.0
+and compiler `esp-14.2.0_20241119` in the user profile. Those old directories
+may no longer exist on a new machine.
 
-**Ne pas utiliser ESP-IDF 5.5.2 pour cette carte v0.1** : cette version n'accepte
-que les puces v1.x. Le snapshot
+**Do not use ESP-IDF 5.5.2 for this v0.1 board**: that version accepts only v1.x
+chips. Snapshot
 [`d930a386dae78cfab75f313af3df67921e748fc4`](https://github.com/espressif/esp-idf/commit/d930a386dae78cfab75f313af3df67921e748fc4)
-(5.5-dev, 2025-04-16) est le dernier SDK recommandé pour v0.1 dans le
-[suivi officiel Espressif](https://github.com/espressif/esp-idf/issues/14021).
-Il contient aussi le nouveau pilote TWAI, absent du tag 5.4 d'origine.
+(5.5-dev, 2025-04-16) is the last SDK recommended for v0.1 in the
+[official Espressif tracker](https://github.com/espressif/esp-idf/issues/14021).
+It also includes the new TWAI driver, absent from the original 5.4 tag.
 
-Restaurer cet environnement isolé avec :
+Restore this isolated environment with:
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/setup-sdk-v01.ps1
 ```
 
-Le SDK va dans `../tools/esp-idf-c5-v01/`, les outils et Python dans
-`../tools/espressif-c5-v01/`. Le script de compilation choisit ce SDK par défaut,
-avec les réglages C5 v0.1 et un dossier **`build-idf-v01/` distinct**. Les outils
-v5.5.2 existants restent intacts. Les contraintes Python locales conservent
-`esptool==4.8.1`, compatible avec cette révision. Ne pas utiliser `--force` pour
-contourner un refus de révision. `-SdkPath` reste disponible pour un autre matériel.
+The SDK goes in `../tools/esp-idf-c5-v01/`, tools and Python in
+`../tools/espressif-c5-v01/`. The build script selects this SDK by default,
+with C5 v0.1 settings and a **separate `build-idf-v01/` directory**.
+Existing v5.5.2 tools remain untouched. Local Python constraints retain
+`esptool==4.8.1`, compatible with this revision. Do not use `--force` to bypass
+a revision refusal. `-SdkPath` remains available for other hardware.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1
 ```
 
-En présence de verrous Windows sur les fichiers `.obj.d`, ajouter
-`-KeepDependencyFiles` pour utiliser Ninja avec `-d keepdepfile`.
+If Windows locks `.obj.d` files, add `-KeepDependencyFiles` to use Ninja with
+`-d keepdepfile`.
 
-Pour compiler uniquement le firmware applicatif, sans préparer une nouvelle image
-LittleFS, utiliser `-AppOnly`. Cela suffit pour une mise à jour d’application qui
-conserve le stockage existant. Si `ccache` reste bloqué avant le lancement de GCC,
-une relance avec `$env:CCACHE_DISABLE='1'` permet de compiler sans ce cache.
-Le choix ne flashe rien et n’efface aucune donnée.
+To build only the application firmware without preparing a new LittleFS image,
+use `-AppOnly`. This is sufficient for an application update that preserves
+existing storage. If `ccache` hangs before GCC starts, rerunning with
+`$env:CCACHE_DISABLE='1'` builds without that cache.
+This choice neither flashes anything nor erases data.
 
-Sous Windows, le script réutilise/crée un lecteur `R:` via `subst` lorsque le SDK
-est dans le long chemin du projet. Cela évite les erreurs d'en-têtes/librairies
-du compilateur GCC. Choisir `-ShortDrive S:` si R: est occupé ; le mapping reste
-disponible pour les commandes IDF/debug et peut être retiré avec `subst R: /D`.
-Le script ne flashe rien. Les anciens `sdkconfig` Zigbee sont laissés en référence ;
-le nouveau build utilise `sdkconfig.defaults` et son propre `build-idf-v01/sdkconfig`.
+On Windows, the script reuses/creates drive `R:` via `subst` when the SDK is
+in the project's long path. This avoids GCC compiler header/library errors.
+Choose `-ShortDrive S:` if R: is occupied; the mapping remains available for
+IDF/debug commands and can be removed with `subst R: /D`.
+The script does not flash anything. Old Zigbee `sdkconfig` files are left as
+reference; the new build uses `sdkconfig.defaults` and its own
+`build-idf-v01/sdkconfig`.
 
-Sorties : `build-idf-v01/RT3_CAN_bridge.bin`, `bootloader/bootloader.bin`,
-`partition_table/partition-table.bin` et `storage.bin`.
+Outputs: `build-idf-v01/RT3_CAN_bridge.bin`, `bootloader/bootloader.bin`,
+`partition_table/partition-table.bin` and `storage.bin`.
 
-| Partition | Offset | Taille |
+| Partition | Offset | Size |
 |---|---:|---:|
-| NVS | `0x9000` | `0x6000` (24 Kio) |
-| PHY | `0xF000` | `0x1000` (4 Kio) |
-| Application factory | `0x10000` | `0x1F0000` (1,9375 Mio) |
-| LittleFS `storage` | `0x200000` | **`0xE00000` (14 Mio exactement)** |
+| NVS | `0x9000` | `0x6000` (24 KiB) |
+| PHY | `0xF000` | `0x1000` (4 KiB) |
+| Factory application | `0x10000` | `0x1F0000` (1.9375 MiB) |
+| LittleFS `storage` | `0x200000` | **`0xE00000` (exactly 14 MiB)** |
 
-Bootloader à `0x2000`, table à `0x8000`, fin de flash à `0x1000000`. Pas d'OTA.
-La compilation vérifie que le firmware tient dans la partition application.
+Bootloader at `0x2000`, table at `0x8000`, flash ends at `0x1000000`. No OTA.
+The build checks that the firmware fits in the application partition.
 
-### Premier flash et conservation des données
+### First flash and data preservation
 
-Dans un terminal ESP-IDF configuré, depuis `esp/` :
+In a configured ESP-IDF terminal, from `esp/`:
 
 ```powershell
 idf.py -B build-idf-v01 -p COM6 flash
-# Première initialisation uniquement : cette commande écrase les données LittleFS.
+# First initialization only: this command overwrites LittleFS data.
 idf.py -B build-idf-v01 -p COM6 storage-flash
 ```
 
-L'image LittleFS est générée séparément et **n'est pas incluse** dans `idf.py flash`.
-Le firmware ne formate jamais automatiquement un stockage absent ou corrompu.
-Après la toute première initialisation, ne plus lancer `storage-flash` pour une
-simple mise à jour de firmware. Les offsets de l'ancien projet étant différents,
-le nouveau découpage nécessite cette initialisation explicite.
+The LittleFS image is generated separately and **is not included** in `idf.py flash`.
+The firmware never automatically formats missing or corrupt storage.
+After the very first initialization, do not run `storage-flash` again for a
+simple firmware update. As the old project's offsets differed, the new layout
+requires this explicit initialization.
 
-Le Wi-Fi ESP démarre en point d'accès **RT3-CAN**, mot de passe **rt3-can-setup**,
-web http://192.168.4.1/ . Le mode station n'est pas implémenté dans cette version.
-Les paramètres se règlent avec `idf.py -B build-idf-v01 menuconfig` → CAN bridge.
-Android peut utiliser l'USB sans se connecter au Wi-Fi.
+ESP Wi-Fi starts as access point **RT3-CAN**, password **rt3-can-setup**,
+web http://192.168.4.1/ . Station mode is not implemented in this version.
+Settings use `idf.py -B build-idf-v01 menuconfig` → CAN bridge.
+Android can use USB without connecting to Wi-Fi.
 
-### USB, mémoire et KEY1/KEY2
+### USB, memory and KEY1/KEY2
 
-Android utilise le mode hôte/OTG et doit autoriser le périphérique USB. Le pilote
-cible le CDC-ACM natif Espressif **303A:1001**, pas CH340/CP210x. Le flux USB est
-réservé au protocole ; les logs applicatifs vont à l'UART, sans mélange JSON/logs.
+Android uses host/OTG mode and must authorize the USB device. The driver targets
+native Espressif CDC-ACM **303A:1001**, not CH340/CP210x. The USB stream is
+reserved for the protocol; application logs go to UART, without mixing JSON/logs.
 
-Après NVS, LittleFS, Wi-Fi, serveur HTTP, pilote USB, files et piles des tâches,
-le firmware mesure la SPIRAM libre. Il réserve **50 % de ce qui reste**, arrondi
-à un nombre entier de trames brutes (32 octets par enregistrement sur cette cible).
-En cas d'indisponibilité/fragmentation, un repli explicite à 256 trames de RAM
-interne est annoncé. `/api/status` expose la mesure, la capacité et les octets.
+After NVS, LittleFS, Wi-Fi, HTTP server, USB driver, queues and task stacks,
+the firmware measures free SPIRAM. It reserves **50% of what remains**, rounded
+to a whole number of raw frames (32 bytes per record on this target).
+If unavailable/fragmented, an explicit fallback to 256 internal-RAM frames is
+reported. `/api/status` exposes the measurement, capacity and bytes.
 
-Le tampon circulaire continue sans client. Une saturation écrase les plus anciennes
-trames et compte les pertes ; le lecteur rattrape les séquences encore présentes.
-Les trames sont conservées jusqu'à écrasement, même après accusé, ce qui permet
-une reprise avec le dernier curseur Android. Une coupure d'alimentation perd le
-tampon RAM. Les historiques sont décodés/journalisés sans rejouer les actions.
+The ring buffer continues without a client. Saturation overwrites the oldest
+frames and counts losses; the reader catches up with sequences still present.
+Frames are retained until overwritten, even after acknowledgment, allowing
+resumption with Android's last cursor. Power loss clears the RAM buffer.
+Historical frames are decoded/logged without replaying actions.
 
-### Capture autonome sur alimentation seule
+### Autonomous capture on power only
 
-Sans hôte USB réel et avec la **source physique** active, l'ESP enregistre les trames dans des fichiers
-**gzip sur LittleFS**, clôturés chaque minute. La compression est en flux et les
-écritures sont regroupées par blocs. Une minute très chargée peut produire
-plusieurs fichiers, limités chacun à 1 Mio de JSON décompressé.
+Without a real USB host and with the **physical source** active, the ESP records
+frames in **gzip files on LittleFS**, sealed every minute. Compression is
+streaming and writes are batched in blocks. A very busy minute can produce
+several files, each limited to 1 MiB of uncompressed JSON.
 
-**Dès qu'un PC ou autoradio est détecté comme hôte USB**, même sans application
-qui lit la queue, la tranche partielle est clôturée et le firmware revient au
-fonctionnement RAM/transfert normal. Une alimentation USB seule ne déclenche
-pas ce retour. Débrancher l'hôte réactive la capture autonome.
+**As soon as a PC or head unit is detected as a USB host**, even without an
+application reading the queue, the partial segment is sealed and the firmware
+returns to normal RAM/transfer operation. USB power alone does not trigger
+this return. Unplugging the host re-enables autonomous capture.
 
-Les archives terminées survivent aux coupures ; seule la tranche en cours peut
-être perdue. Au redémarrage, seuls les fichiers temporaires de capture inachevés
-sont nettoyés. Aucun formatage automatique. Quota : **10 Mio**, sans effacement
-des anciennes captures non récupérées. Si le stockage est plein ou indisponible,
-la capture flash s'arrête explicitement (`capture_error` dans `/api/status`) et
-la queue RAM continue. La DBC et les modèles ne sont pas supprimés.
+Completed archives survive power loss; only the current segment may be lost.
+At restart, only unfinished temporary capture files are cleaned up.
+No automatic formatting. Quota: **10 MiB**, without deleting old unretrieved
+captures. If storage is full or unavailable, flash capture explicitly stops
+(`capture_error` in `/api/status`) and the RAM queue continues.
+The DBC and presets are not deleted.
 
-L'appli Android mise à jour récupère automatiquement les gzip après connexion,
-vérifie taille/SHA-256/intégrité gzip et les sauvegarde localement avant de les
-supprimer de l'ESP. Une interruption laisse les fichiers récupérables sur l'ESP.
-Dans les réglages du transport CAN, **Exporter les archives autonomes gzip (ZIP)**
-exporte les gzip originaux pour analyse. Ce sont des historiques bruts, sans
-exécution d'actions ni date civile inventée pour les démarrages antérieurs.
-Le CSV des sessions CAN habituelles reste indépendant.
+The updated Android app automatically retrieves gzip files after connection,
+checks size/SHA-256/gzip integrity and saves them locally before deleting them
+from the ESP. An interruption leaves files retrievable on the ESP.
+In CAN transport settings, **Exporter les archives autonomes gzip (ZIP)** exports
+the original gzip files for analysis. These are raw histories, without executing
+actions or inventing wall-clock dates for earlier boots.
+The regular CAN session CSV remains independent.
 
-**Les trames simulées ne sont jamais archivées sur LittleFS** : simulation
-automatique, envois manuels et rejeux sur le backend simulé restent uniquement
-dans le tampon RAM et le flux direct. Passer du physique au simulateur clôture
-la tranche physique en cours avant le changement ; aucun fichier de capture
-simulé, même temporaire, n'est créé. Les archives physiques déjà présentes
-restent récupérables et ne sont pas effacées lors du changement de source.
+**Simulated frames are never archived on LittleFS**: automatic simulation,
+manual sends and replay on the simulated backend remain only in the RAM buffer
+and live stream. Switching from physical to simulator seals the current physical
+segment before the change; no simulated capture file, even temporary, is created.
+Existing physical archives remain retrievable and are not deleted on a source change.
 
-Android estime les dates via une ancre avant le transfert :
+Android estimates dates using an anchor before transfer:
 `date_trame = date_réception_ancre − (horloge_source − timestamp_trame)`.
-Les timestamps sont en microsecondes monotones ; pas besoin d'horloge civile ESP.
-Un nouveau démarrage remet le curseur à zéro. Les dates restent des estimations
-affectées par la latence USB/TCP.
+Timestamps are monotonic microseconds; no ESP wall clock is needed.
+A new boot resets the cursor. Dates remain estimates affected by USB/TCP latency.
 
-La commande `keys` reçoit un entier 0–15. Le bit 0 pilote GPIO0 **configuré**, le
-bit 1 GPIO1 **configuré**, etc. Ces noms désignent les quatre entrées de configuration,
-pas les numéros physiques imposés. Les broches sont désactivées par défaut (`-1`).
-Configurer quatre sorties distinctes dans menuconfig. Le firmware refuse les
-broches mémoire, USB, boot, UART console et les GPIO4/5 réservés au futur CAN.
-Les masques restent maintenus jusqu'au prochain ordre ; démarrage et déconnexion
-ramènent à zéro. Windows simule ce même masque. Aucune commande en attente n'est
-rejouée après reconnexion.
+The `keys` command receives an integer 0–15. Bit 0 drives **configured** GPIO0,
+bit 1 **configured** GPIO1, etc. These names refer to the four configuration
+entries, not mandated physical pin numbers. Pins are disabled by default (`-1`).
+Configure four distinct outputs in menuconfig. The firmware rejects memory,
+USB, boot and console UART pins, and GPIO4/5 reserved for future CAN.
+Masks remain held until the next command; startup and disconnection reset them
+to zero. Windows simulates the same mask. No pending command is replayed after
+reconnection.
 
-Le test flottant Android utilise **`keys_pulse`** : délai local de trois secondes,
-puis impulsion de 500 ms temporisée côté ESP/Windows, indépendante de l’accusé.
-La capacité `key_pulse:true` est annoncée dans hello/statut ; une ancienne
-passerelle doit être mise à jour. Les impulsions ne se chevauchent pas et ne
-remplacent pas un masque manuel déjà maintenu. `keys:0` libère et annule ; une
-commande manuelle valide peut remplacer une impulsion. Un échec GPIO à la
-libération est signalé sans faux zéro et la libération est retentée aux ticks
-suivants. Aucun appui n’est persisté ou rejoué.
+Android's floating test uses **`keys_pulse`**: a local three-second delay,
+then a 500 ms pulse timed on ESP/Windows, independently of acknowledgment.
+Capability `key_pulse:true` is advertised in hello/status; older gateways must
+be updated. Pulses do not overlap and do not replace an already held manual mask.
+`keys:0` releases and cancels; a valid manual command can replace a pulse.
+A GPIO failure on release is reported without a false zero and release is
+retried on subsequent ticks. No press is persisted or replayed.
 
-## Vérification
+## Verification
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-windows.ps1 -Test
@@ -399,16 +395,16 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/app/tests/run-dbc-si
 powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -BuildOnly
 ```
 
-Suites web : `node esp/tests/web_codec.test.cjs` et `node esp/tests/web_app.test.cjs`.
-Les deux tests navigateur `web_browser.test.cjs` / `web_native.test.cjs` utilisent
-`playwright-core` et Chromium/Edge via `PLAYWRIGHT_CORE_PATH` et `BROWSER_PATH`.
-Ils vérifient notamment une vraie DBC de 767296 octets contre l'exécutable Windows.
+Web suites: `node esp/tests/web_codec.test.cjs` and `node esp/tests/web_app.test.cjs`.
+The two browser tests `web_browser.test.cjs` / `web_native.test.cjs` use
+`playwright-core` and Chromium/Edge via `PLAYWRIGHT_CORE_PATH` and `BROWSER_PATH`.
+They notably check a real 767296-byte DBC against the Windows executable.
 
-Le protocole et toutes les routes HTTP sont décrits dans [PROTOCOL.md](PROTOCOL.md).
-Les licences sont dans [third_party/](third_party/README.md).
+The protocol and all HTTP routes are described in [PROTOCOL.md](PROTOCOL.md).
+Licenses are in [third_party/](third_party/README.md).
 
-État de validation : builds Windows et ESP effectués, suites natives/web/Android
-exécutées, APK signé. Firmware v0.1 flashé sur COM6, empreintes vérifiées,
-handshake USB et accès LittleFS contrôlés ; environ 60 120 trames en PSRAM.
-La liaison USB avec l'autoradio Android, le Wi-Fi, les GPIO et la réception CAN
-électrique sur le véhicule restent à vérifier. Aucune installation APK implicite.
+Validation status: Windows and ESP builds completed, native/web/Android suites
+run, APK signed. v0.1 firmware flashed on COM6, hashes checked, USB handshake
+and LittleFS access verified; approximately 60,120 frames in PSRAM.
+The USB link to the Android head unit, Wi-Fi, GPIOs and electrical CAN reception
+on the vehicle still need verification. No implicit APK installation.

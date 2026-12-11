@@ -1,148 +1,151 @@
-# Bilan des essais de reconnaissance vocale — C4 / K706
+# Speech recognition test report — C4 / K706
 
-**Date :** 6 décembre 2026.
-**Décision utilisateur : abandonner la piste de reconnaissance locale pour la suite du projet.**
+**Date:** December 6, 2026.
+**User decision: discontinue the local recognition approach for the remainder of this project.**
 
-Ce document conserve ce qui a réellement été testé afin de ne pas recommencer
-les mêmes recherches. Les essais locaux ne constituent plus une recommandation
-d'intégration dans CANorama. La voie conservée est le moteur Google par défaut,
-dont le fonctionnement français a été confirmé pendant les essais.
+This document records what was actually tested so the same investigations are
+not repeated. The local experiments are no longer a recommendation for
+integration into CANorama. The retained approach is the default Google engine,
+whose French recognition was confirmed during testing.
 
-## 1. Matériel et méthode
+## 1. Hardware and methodology
 
-- Autoradio réel **K706 / Unisoc UIS7862S**, ARM64, environ **4 Go de RAM**.
-- API Android **29** : ADB annonce Android 10, tandis que certaines API Java
-  affichent Android 15. Ne pas supposer que les API Android 15 sont disponibles.
-- Application de diagnostic distincte : **Banc autoradio**,
-  `com.fensoft.hardwareprobe`, versions 0.1.0 à 0.2.2.
-- Audio mono PCM16, 16 kHz. Calcul local CPU ; GPU/NPU non testés.
-- Mesures contrôlées sur quelques phrases synthétiques françaises, complétées
-  par des essais manuels. **Pas de corpus représentatif ni d'essais routiers.**
-- Les comparaisons utilisent le même audio. Le clip de 6 s contient une phrase
-  synthétique de 4,94 s, complétée par du silence ; ce n'est pas 6 s de parole continue.
+- Actual **K706 / Unisoc UIS7862S** head unit, ARM64, approximately **4 GB RAM**.
+- Android API **29**: ADB reports Android 10, while some Java APIs display
+  Android 15. Do not assume Android 15 APIs are available.
+- Separate diagnostic application: **Banc autoradio**,
+  `com.fensoft.hardwareprobe`, versions 0.1.0 through 0.2.2.
+- Mono PCM16 audio, 16 kHz. Local CPU processing; GPU/NPU not tested.
+- Controlled measurements on a few synthetic French sentences, supplemented
+  by manual tests. **No representative corpus or on-road testing.**
+- Comparisons use the same audio. The 6 s clip contains a 4.94 s synthetic
+  sentence padded with silence; it is not 6 s of continuous speech.
 
-## 2. Synthèse des voies testées
+## 2. Summary of approaches tested
 
-| Voie | Résultat et qualité observée | Latence connue |
+| Approach | Observed outcome and quality | Known latency |
 |---|---|---|
-| Google, moteur Android par défaut | Reconnaissance française fonctionnelle, confirmée par l'utilisateur et les transcriptions | Premier point dans le banc 0.3.0 : **81 ms de fin de parole détectée à résultat**, **5 130 ms depuis l'appui**, parole incluse ; pas une moyenne ni un temps CPU |
-| Google, hors ligne demandé | Échec répété `12 / ERROR_LANGUAGE_NOT_SUPPORTED` pour `fr-FR` dans le mode demandé | Non applicable : pas de transcription hors ligne réussie |
-| Google, essai de catalogue avec français | L'ajout d'un descripteur officiel français n'a pas fait apparaître la langue ni supprimé l'erreur 12 | Aucun gain obtenu ; modèle français non téléchargé par cette méthode |
-| Vosk small FR, vocabulaire libre | Fonctionnel ; une référence simple correctement transcrite. Moins convaincant que Whisper selon le retour utilisateur | **3,65 s de calcul pour 4,94 s d'audio**, chargement environ **0,9–1 s** |
-| Vosk small FR, vocabulaire commandes | Plus rapide, mais un vocabulaire fermé ne convient pas à la dictée libre ; sorties incorrectes observées hors de ce périmètre | **0,24–0,45 s de calcul** sur des essais manuels de **3–6 s**, non comparables à un benchmark de dictée libre |
-| Whisper Base multilingue Q5_1 | Modèle préféré à Vosk par l'utilisateur pour la qualité ; erreurs néanmoins présentes sur certaines références | Standard : environ **6,5–10 s** de calcul selon threads/essai ; rapide : environ **1,2–2,3 s** |
-| Whisper Tiny multilingue Q5_1 | Plus rapide ; qualité variable et adresse testée davantage dégradée. Pas un remplacement équivalent de Base | Standard 4 threads : environ **2,8–2,9 s** ; rapide 4 threads : **0,61–0,77 s** sur les trois références |
+| Google, default Android engine | Working French recognition, confirmed by the user and transcripts | First measurement in test app 0.3.0: **81 ms from detected end of speech to result**, **5,130 ms from button press**, including speech; neither an average nor CPU time |
+| Google, offline mode requested | Repeated `12 / ERROR_LANGUAGE_NOT_SUPPORTED` failure for `fr-FR` in the requested mode | Not applicable: no successful offline transcription |
+| Google, catalog experiment including French | Adding an official French descriptor did not make the language appear or eliminate error 12 | No improvement; this method did not download the French model |
+| Vosk small FR, unrestricted vocabulary | Working; one simple reference correctly transcribed. Less convincing than Whisper according to user feedback | **3.65 s processing for 4.94 s audio**, approximately **0.9–1 s** loading |
+| Vosk small FR, command vocabulary | Faster, but a closed vocabulary is unsuitable for unrestricted dictation; incorrect output observed outside this scope | **0.24–0.45 s processing** in manual **3–6 s** tests; not comparable to unrestricted-dictation benchmarks |
+| Whisper Base multilingual Q5_1 | Preferred over Vosk by the user for quality; errors still present on some references | Standard: approximately **6.5–10 s** processing depending on thread count/test; fast: approximately **1.2–2.3 s** |
+| Whisper Tiny multilingual Q5_1 | Faster; variable quality and greater degradation of the tested address. Not an equivalent replacement for Base | Standard, 4 threads: approximately **2.8–2.9 s**; fast, 4 threads: **0.61–0.77 s** on the three references |
 
-### Ce qu'on peut dire de la précision
+### What can be said about accuracy
 
-**Aucun taux de précision général, WER ou CER fiable n'a été mesuré.** Il ne faut
-donc pas attribuer arbitrairement « 90 % » ou « 95 % » à un moteur.
+**No reliable general accuracy rate, WER, or CER was measured.** Do not
+arbitrarily assign an engine an accuracy figure such as “90%” or “95%.”
 
-- Le score Google `0,927` observé est une **confiance du moteur**, pas une preuve
-  de précision de 92,7 %.
-- La concordance « 2 phrases sur 3 identiques » entre deux profils Whisper
-  mesurait la **stabilité des sorties**, pas une précision de 67 %.
-- « Ouvre la navigation. Affiche la consommation moyenne. » : correctement
-  transcrit par Base ; Tiny rapide a notamment écrit « Afiche ».
-- Sur l'adresse, Base a écrit « Allion » pour « à Lyon » ; Tiny a également
-  dégradé le début « Navigue vers… ».
-- Sur luminosité/pause, Tiny a mieux retrouvé « Augmente » dans un essai, mais
-  avec d'autres erreurs. Il n'est donc pas possible de classer globalement les
-  précisions à partir de ces seules phrases.
+- The observed Google score of `0.927` is **engine confidence**, not evidence
+  of 92.7% accuracy.
+- The agreement of “2 out of 3 identical sentences” between two Whisper
+  profiles measured **output stability**, not 67% accuracy.
+- The French reference “Ouvre la navigation. Affiche la consommation moyenne.”
+  (“Open navigation. Show average consumption.”) was correctly transcribed by
+  Base; fast Tiny notably produced the misspelling “Afiche.”
+- For the address, Base wrote “Allion” instead of “à Lyon”; Tiny also
+  degraded the beginning of “Navigue vers…” (“Navigate to…”).
+- For brightness/pause, Tiny recovered “Augmente” (“Increase”) better in one
+  test, but with other errors. These sentences therefore cannot establish an
+  overall accuracy ranking.
 
-## 3. Comparaison de calcul sur le clip de 6 secondes
+## 3. Processing comparison on the 6-second clip
 
-Ces valeurs sont **mesurées sur le poste**, et non estimées. Elles excluent
-l'enregistrement, l'attente de fin de capture et le chargement du modèle.
+These figures were **measured on the head unit**, not estimated. They exclude
+recording, waiting for capture completion, and model loading.
 
-| Modèle / profil | Threads | Calcul mesuré |
+| Model / profile | Threads | Measured processing time |
 |---|---:|---:|
-| Whisper Base Standard | 2 | **9 163 ms** |
-| Whisper Base Standard | 4 | **6 517 ms** |
-| Whisper Base Rapide | 2 | **2 257 ms** |
-| Whisper Base Rapide | 4 | **1 622–1 623 ms** |
-| Whisper Tiny Standard | 4 | **2 810 ms** |
-| Whisper Tiny Rapide | 4 | **767 ms** |
+| Whisper Base Standard | 2 | **9,163 ms** |
+| Whisper Base Standard | 4 | **6,517 ms** |
+| Whisper Base Fast | 2 | **2,257 ms** |
+| Whisper Base Fast | 4 | **1,622–1,623 ms** |
+| Whisper Tiny Standard | 4 | **2,810 ms** |
+| Whisper Tiny Fast | 4 | **767 ms** |
 
-Ces chiffres proviennent de plusieurs séries, pas d'un unique essai simultané.
-Température, fréquence CPU et applications concurrentes peuvent les faire varier.
+These figures come from several measurement series, not one simultaneous
+experiment. Temperature, CPU frequency, and concurrent applications may
+influence them.
 
-## 4. Calcul et latence ressentie ne sont pas la même chose
+## 4. Processing time and perceived latency are different
 
-Le banc enregistrait **3, 6 ou 10 secondes fixes**, puis chargeait le modèle et
-calculait la transcription. Il ne transcrivait pas progressivement pendant la parole.
+The test app recorded a **fixed 3, 6, or 10 seconds**, then loaded the model
+and transcribed the recording. It did not transcribe incrementally during speech.
 
-**Estimation indicative depuis l'appui :**
+**Indicative estimate from button press:**
 
-`durée de capture + préparation éventuelle + chargement du modèle + calcul`
+`capture duration + any preparation + model loading + processing`
 
-Avec une capture de 6 s et un chargement Whisper de l'ordre de 0,1–0,2 s :
+With a 6 s capture and approximately 0.1–0.2 s of Whisper loading:
 
-- Base rapide 4 threads : environ **7,7–7,8 s depuis l'appui**.
-- Tiny rapide 4 threads : environ **6,9–7,0 s depuis l'appui**.
+- Fast Base, 4 threads: approximately **7.7–7.8 s from button press**.
+- Fast Tiny, 4 threads: approximately **6.9–7.0 s from button press**.
 
-Ces sommes sont des **estimations**, pas de nouvelles mesures bout-en-bout.
-Le délai après fin de parole dépend aussi du moment où l'utilisateur termine
-sa phrase à l'intérieur de cette fenêtre fixe. Le premier usage peut ajouter
-la préparation des modèles. Les modes « Comparer » enchaînent les moteurs :
-le dernier résultat attend donc aussi les calculs précédents.
+These sums are **estimates**, not new end-to-end measurements. The delay after
+speech ends also depends on when the user finishes within the fixed recording
+window. First use may add model preparation. The “Comparer” (Compare) modes
+run engines sequentially, so the final result also waits for earlier processing.
 
-## 5. Optimisations et expériences réalisées
+## 5. Optimizations and experiments performed
 
-- Modèles locaux embarqués, empreintes vérifiées, sans repli réseau silencieux.
-- Whisper initialement sur contexte standard **30 s**, même pour un clip court :
-  profilage montrant environ **8,7 s d'encodeur** sur **9,2 s** de calcul total.
-- Compilation ARM avec FP16 puis **DOTPROD**, après vérification des capacités.
-- Comparaison de **2 et 4 threads**, sans changer le gouverneur/fréquence CPU.
-- Profil rapide adaptant le contexte à l'entrée entière plus une marge, sans
-  retirer d'échantillons. **Ce réglage expérimental peut modifier les textes.**
-- Essai de Tiny en conservant Base, avec fichiers et caches séparés.
-- Annulation native corrigée et contrôlée : environ **28–48 ms** observées selon
-  les essais. Ce chiffre est le temps d'arrêt, **pas** le temps de reconnaissance.
-- Compteurs réseau du UID du banc : RX/TX inchangés pendant les auto-tests locaux.
-- Les modifications temporaires des catalogues/paramètres Google ont été annulées
-  avec vérification du retour à l'état initial. Aucune injection CAN réalisée.
+- Bundled local models with verified hashes, without silent network fallback.
+- Whisper initially used the standard **30 s** context even for short clips:
+  profiling showed approximately **8.7 s encoder time** out of **9.2 s** total
+  processing time.
+- ARM compilation with FP16, then **DOTPROD**, after checking capabilities.
+- Comparison of **2 and 4 threads**, without changing CPU governor/frequency.
+- Fast profile adapting the context to the entire input plus a margin, without
+  removing samples. **This experimental setting can change the output text.**
+- Tiny tested while retaining Base, using separate files and caches.
+- Native cancellation fixed and checked: approximately **28–48 ms** observed
+  across tests. This is stopping time, **not** recognition time.
+- Test app UID network counters: RX/TX unchanged during local self-tests.
+- Temporary Google catalog/settings changes were reverted, and restoration
+  of the original state was checked. No CAN injection was performed.
 
-## 6. Ce qui n'a pas été testé
+## 6. What was not tested
 
-Sherpa/Zipformer français, autres moteurs streaming, accélération GPU/NPU,
-reconnaissance locale avec un modèle maintenu chaud et décodage pendant la parole,
-précision sur bruit routier et grand corpus annoté : **non testés**.
-Ne pas leur attribuer de précision ou de latence mesurée sur ce poste.
+French Sherpa/Zipformer, other streaming engines, GPU/NPU acceleration,
+local recognition with a model kept warm and decoding during speech,
+accuracy in road noise, and a large annotated corpus: **not tested**.
+Do not attribute head-unit accuracy or latency measurements to these approaches.
 
-## 7. Conclusion à conserver pour la suite
+## 7. Conclusion to retain
 
-**Ne pas poursuivre ni intégrer la reconnaissance locale dans le périmètre actuel.**
-Les essais ont montré un compromis vitesse/qualité jugé insatisfaisant par
-l'utilisateur. Les gains mesurés ne justifient pas de présenter la piste locale
-comme retenue, ni de relancer des optimisations sans nouvelle demande.
+**Do not pursue or integrate local recognition within the current scope.**
+The tests demonstrated a speed/quality trade-off the user found
+unsatisfactory. The measured improvements do not justify presenting local
+recognition as the selected approach or restarting optimization without a
+new request.
 
-Repartir du **moteur Google par défaut**, sans le confondre avec son mode hors
-ligne en échec. Un premier point de latence est disponible avec le banc 0.3.0,
-mais une campagne représentative et des phrases annotées restent nécessaires
-pour estimer latence habituelle et précision. Ce bilan n'implique pas que
-la reconnaissance locale soit impossible sur tout matériel.
+Start from the **default Google engine**, without confusing it with the
+unsuccessful offline mode. A first latency measurement is available from test
+app 0.3.0, but a representative campaign and annotated sentences are still
+needed to estimate typical latency and accuracy. This report does not imply
+that local recognition is impossible on all hardware.
 
-### Suite réalisée : banc Google 0.3.0
+### Completed follow-up: Google test app 0.3.0
 
-L'application de test a été refaite sans modèle ASR, bibliothèque native ni option
-hors ligne dans son APK. Elle distingue Parler, Terminer et Annuler, affiche les
-résultats provisoires/finals et chronomètre les événements Android.
-Le premier point mesuré comprend 88 ms de préparation, 3 435 ms de parole détectée,
-81 ms entre fin détectée et résultat, 5 130 ms au total depuis l'appui. Ces durées
-ne s'additionnent pas toutes entre elles : elles ne décrivent pas chaque intervalle
-intermédiaire de la session. Le contenu exact de la phrase de l'opérateur n'est
-pas reproduit ici et sa précision n'est pas évaluée faute de référence connue.
+The test app was rebuilt without an ASR model, native library, or offline
+option in its APK. It distinguishes “Parler” (Speak), “Terminer” (Finish),
+“Annuler” (Cancel), displays partial/final results, and times Android events.
+The first measurement includes 88 ms preparation, 3,435 ms detected speech,
+81 ms between detected end of speech and result, and 5,130 ms total from
+button press. These durations do not all add up: they do not describe every
+intermediate interval in the session. The operator's exact sentence is not
+reproduced here, and its accuracy was not assessed because the reference is unknown.
 
-## Sources détaillées de la session
+## Detailed session sources
 
-- [Premiers essais Android / Google](../android/hardware-probe/HARDWARE_RESULTS.md).
-- [Enquête sur le français hors ligne Google](../android/hardware-probe/OFFLINE_FR_INVESTIGATION.md)
-  et [essai de catalogue puis restauration](../android/hardware-probe/CATALOGUE_FR_TEST.md).
-- [Mesures Vosk / Whisper initiales](../android/hardware-probe/LOCAL_RESULTS.md).
-- [Optimisation Whisper Base](../android/hardware-probe/WHISPER_PERFORMANCE.md).
-- [Comparaison Tiny / Base](../android/hardware-probe/TINY_COMPARISON.md).
+- [Initial Android / Google tests](../android/hardware-probe/HARDWARE_RESULTS.md).
+- [Investigation of Google's offline French recognition](../android/hardware-probe/OFFLINE_FR_INVESTIGATION.md)
+  and [catalog experiment and restoration](../android/hardware-probe/CATALOGUE_FR_TEST.md).
+- [Initial Vosk / Whisper measurements](../android/hardware-probe/LOCAL_RESULTS.md).
+- [Whisper Base optimization](../android/hardware-probe/WHISPER_PERFORMANCE.md).
+- [Tiny / Base comparison](../android/hardware-probe/TINY_COMPARISON.md).
 
-Les APK, sources du banc et modèles déjà présents n'ont pas été supprimés par
-cette demande de synthèse. Ils restent des éléments historiques de test, pas
-une décision de poursuivre cette architecture.
+The APKs, test app sources, and models already present were not deleted as
+part of this report request. They remain historical test material, not a
+choice to continue this architecture.
