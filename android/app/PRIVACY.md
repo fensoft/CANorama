@@ -112,25 +112,36 @@ Bundled PSA-RE references can be used offline.
 
 ## GitHub update checks
 
-At startup, CANorama checks at most once per 24 hours for a newer version in the
-public releases of `fensoft/CANorama`. This HTTPS request occurs even without a
-configured synchronization server. Réglages → Applications → Rechercher une mise
-à jour (Settings → Applications → Check for updates) allows a manual check.
-GitHub and its asset servers receive normal network-connection information,
-including the IP address and `CANorama-updater` User-Agent. No synchronization
-token, client identifier, trip, or capture is attached to these requests.
+CANorama automatically checks public releases of `fensoft/CANorama` at startup
+and during the existing foreground service's cycle. Successful checks are spaced
+by approximately 24 hours; failed checks/downloads retry no sooner than 15 minutes
+later while the app/service is active. There is no separate always-running updater.
+This HTTPS exchange occurs even without a configured synchronization server.
+Settings → Applications provides a manual check and an automatic-download toggle
+(enabled by default). Turning it off stops future automatic jobs; an already-started
+job may finish. Manual checks remain available.
 
-Downloading starts after selecting “Télécharger” (Download). The application
-checks origin, size, and SHA-256, then the package, its version, minimum Android
-version, and signature against installed CANorama. The file remains in the private
-cache and is shared read-only with the Android installer. Installation always
-requires Android confirmation; from Android 8 onward, permission to install from
-CANorama may also be requested.
+GitHub and its asset servers receive normal connection information, including the
+IP address and `CANorama-updater` User-Agent. No synchronization token, client
+identifier, trip, capture, or vehicle data is attached to these requests.
 
-Check/deferral preferences and metadata for the last verified APK are stored
-locally. A new download replaces the previous verified file. The cache can be
-cleared through Android settings. “Plus tard” (Later) defers the offered version;
-manual checking remains available.
+A newer compatible release is downloaded automatically, including on metered
+connections. The application checks origin, size, SHA-256, package, version,
+minimum Android version, and exact signer identity against installed CANorama.
+Only fully verified files become ready in the private cache. The same verified
+APK is reused rather than downloaded again, and is reverified before sharing it
+read-only with the Android installer. Superseded, interrupted and invalid cached
+files are removed on a subsequent successful release check.
+
+A notification can announce readiness; opening the app offers installation once
+per version. Choosing Later does not delete the verified APK. A manual check can
+reopen the offer. Installation always requires Android confirmation; from Android
+8 onward, permission to install from CANorama may also be requested. There is no
+silent/root/device-owner installation.
+
+Automatic-download preferences, attempt/success times, offered-version state and
+metadata for the last verified APK stay local. Android may reclaim the private
+cache; clearing application data/uninstalling removes local updater state.
 
 CSV and DBC exports write to the location chosen in the Android picker. A cloud
 provider selected there may receive the export under its own rules. Exports are

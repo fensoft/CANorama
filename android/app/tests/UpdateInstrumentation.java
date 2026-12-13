@@ -38,7 +38,19 @@ public final class UpdateInstrumentation extends Instrumentation {
         Class<?> provider=loader.loadClass("com.fensoft.c4.ApkUpdateProvider");
         Object localProvider=provider.newInstance();
         rejects(()->method(provider,"openFile",Uri.class,String.class).invoke(localProvider,Uri.parse("content://com.fensoft.c4.apkupdates/verified/../../secret"),"r"));
+        Uri firstUri=(Uri)method(updater,"publishVerified",Context.class,File.class,release).invoke(null,c,apk,r);
+        SharedPreferences updatePrefs=c.getSharedPreferences("apk_updates",Context.MODE_PRIVATE);
+        check(updatePrefs.getInt("deferred_version",0)!=999999,"Download incorrectly deferred installation");
+        File cache=new File(c.getCacheDir(),"apk-updates");
+        File orphan=new File(cache,"publish-interrupted.part");try(FileOutputStream out=new FileOutputStream(orphan)){out.write(1);}
+        File superseded=new File(cache,"update-00000000-0000-0000-0000-000000000000.apk");try(FileOutputStream out=new FileOutputStream(superseded)){out.write(1);}
+        method(updater,"cleanCache",Context.class,release).invoke(null,c,r);
+        check(!orphan.exists()&&!superseded.exists(),"Interrupted/superseded cache not removed");
+        check((Boolean)method(updater,"cachedRelease",Context.class,release).invoke(null,c,r),"Persisted verified cache not reusable");
         Uri uri=(Uri)method(updater,"publishVerified",Context.class,File.class,release).invoke(null,c,apk,r);
+        rejects(()->c.getContentResolver().openFileDescriptor(firstUri,"r"));
+        check(!new File(cache,firstUri.getLastPathSegment()).exists(),"Replaced verified APK retained");
+        for(File file:cache.listFiles())check(!file.getName().endsWith(".part"),"Partial file published");
         try(ParcelFileDescriptor fd=c.getContentResolver().openFileDescriptor(uri,"r")){check(fd!=null&&fd.getStatSize()==apk.length(),"Provider omitted verified APK");}
         rejects(()->c.getContentResolver().openFileDescriptor(uri,"w"));
         rejects(()->c.getContentResolver().openFileDescriptor(uri.buildUpon().appendPath("..").build(),"r"));
@@ -48,6 +60,9 @@ public final class UpdateInstrumentation extends Instrumentation {
         // A modified file must become unreadable even if a URI grant was previously issued.
         File published=new File(c.getCacheDir(),"apk-updates/"+uri.getLastPathSegment());try(FileOutputStream out=new FileOutputStream(published,true)){out.write(42);}
         rejects(()->c.getContentResolver().openFileDescriptor(uri,"r"));
+        check(!(Boolean)method(updater,"cachedRelease",Context.class,release).invoke(null,c,r),"Modified cached APK reused");
+        method(updater,"cleanCache",Context.class,release).invoke(null,c,(Object)null);
+        check(!published.exists()&&method(updater,"verifiedUri",Context.class).invoke(null,c)==null,"Retired update cache retained");
         published.delete();unsigned.delete();apk.delete();folder.delete();
         c.getSharedPreferences("apk_updates",Context.MODE_PRIVATE).edit().remove("verified_file").remove("verified_metadata").commit();
         result.putString("stream","PASS updater Android security ("+checks+" checks)\n");finish(Activity.RESULT_OK,result);

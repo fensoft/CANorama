@@ -84,7 +84,7 @@ public class SimulationService extends Service {
         long revision=VehicleDbc.getInstance(this).selectionRevision();
         if(cachedSelectionRevision!=revision){measurements.clear();parkingRadar.clear();latestSignalValues.clear();if(simulation!=null)simulation.remove("volume");cachedSelectionRevision=revision;}
     }}
-    private final Runnable refresh=new Runnable(){public void run(){refreshMeasurementReference();refreshDashboardBindings();JSONObject s=snapshot();synchronized(lock){clearDisconnectedSignalValues(s);}long now=System.currentTimeMillis();updateTrip(s,now);if(now>=nextSync){nextSync=now+30000;syncTrips();}if(darkScreen!=null)darkScreen.update();if(dashboardOverlays!=null)dashboardOverlays.update();handler.postDelayed(this,500);}};
+    private final Runnable refresh=new Runnable(){public void run(){AppUpdater.backgroundTick(SimulationService.this);refreshMeasurementReference();refreshDashboardBindings();JSONObject s=snapshot();synchronized(lock){clearDisconnectedSignalValues(s);}long now=System.currentTimeMillis();updateTrip(s,now);if(now>=nextSync){nextSync=now+30000;syncTrips();}if(darkScreen!=null)darkScreen.update();if(dashboardOverlays!=null)dashboardOverlays.update();handler.postDelayed(this,500);}};
     private void refreshDashboardBindings(){
         DashboardConfig.migrateDisplays(this);
         android.content.SharedPreferences prefs=DashboardConfig.prefs(this);Map<String,?> configuration=prefs.getAll();String widgetJson=(String)configuration.get(DashboardConfig.WIDGETS),overlayJson=(String)configuration.get(DashboardConfig.OVERLAYS),signature=widgetJson+"\n"+overlayJson;
