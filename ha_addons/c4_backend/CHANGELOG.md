@@ -1,3 +1,12 @@
+# 1.1.0
+
+- Align the add-on, bundled integration, HTTP API and MCP server identity with
+  the global CANorama 1.1.0 release; refresh browser asset version identifiers.
+- Companion Android release adds verified APK updates, versioned GitHub ESP
+  firmware selection, redesigned CAN settings and permanent C5 USB recovery.
+- Home Assistant accounts, stored data, proposal validation, routes and MQTT
+  identifiers remain unchanged. No new data migration is required.
+
 # 1.0.0
 
 - English, French, German, Spanish and Italian across Ingress, native integration

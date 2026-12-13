@@ -132,7 +132,7 @@ def mcp_router(editor, manager):
                 return rpc_error(identity, -32602, 'Invalid initialize parameters')
             version = params['protocolVersion'] if params['protocolVersion'] in PROTOCOLS else PROTOCOLS[0]
             result = {'protocolVersion': version, 'capabilities': {'tools': {'listChanged': False}},
-                      'serverInfo': {'name': 'canorama', 'version': '0.11.8'}, 'instructions': INSTRUCTIONS}
+                      'serverInfo': {'name': 'canorama', 'version': '1.1.0'}, 'instructions': INSTRUCTIONS}
         elif method == 'ping':
             result = {}
         elif method == 'tools/list':

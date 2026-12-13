@@ -185,7 +185,7 @@ def create_app(data_dir, api_token, publisher=None, *, mcp_token='', mcp_account
             if publisher:
                 publisher.stop()
 
-    app = FastAPI(title="CANorama", version="0.11.8", lifespan=lifespan,
+    app = FastAPI(title="CANorama", version="1.1.0", lifespan=lifespan,
                   docs_url=None, redoc_url=None, openapi_url=None)
     app.add_middleware(ApiBoundary, token=api_token, pairing=pairing, mcp_access=mcp_access)
     app.include_router(mcp_router(editor, mcp_access.manager))
@@ -221,7 +221,7 @@ def create_app(data_dir, api_token, publisher=None, *, mcp_token='', mcp_account
 
     @app.get("/health")
     def health():
-        return {"status": "ok", "version": "0.11.8"}
+        return {"status": "ok", "version": "1.1.0"}
 
     @app.get("/")
     def index():

@@ -1,7 +1,7 @@
 {
   "domain": "c4_vts",
   "name": "CANorama",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "config_flow": true,
   "dependencies": ["http"],
   "after_dependencies": ["hassio"],
