@@ -32,11 +32,11 @@ the language selected in Home Assistant.
 See [localization behavior and maintenance](LOCALIZATION.md). User-defined names,
 DBC data, saved values and protocol identifiers are not translated.
 
-The current release line is **1.1.0**, with versioned GitHub ESP firmware,
+The current release line is **1.2.0**, with versioned GitHub ESP firmware,
 permanent C5 USB recovery, redesigned CAN settings and verified APK updates.
 Android, both ESP silicon profiles and Home Assistant share this version.
 It remains experimental: the release checks do not replace validation on the
-target vehicle. See the [release notes](android/app/RELEASE_NOTES_1.1.0.md).
+target vehicle. See the [release notes](android/app/RELEASE_NOTES_1.2.0.md).
 
 - [Android application](android/app/README.md) and [installation/build instructions](android/app/INSTALL.md).
 - [Privacy and uploaded data](android/app/PRIVACY.md).

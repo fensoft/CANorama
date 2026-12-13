@@ -1,3 +1,10 @@
+# 1.2.0
+
+- Align the add-on, bundled integration and HTTP/MCP identities with CANorama 1.2.0.
+- Companion Android release reorganizes settings and plugin install/remove/run.
+- Companion firmware supports confirmed TX on the single configured CAN bus.
+- Preserve existing accounts, data, routes and MQTT topics; no migration.
+
 # 1.1.0
 
 - Align the add-on, bundled integration, HTTP API and MCP server identity with

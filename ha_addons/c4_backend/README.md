@@ -18,7 +18,10 @@ UI catalogs are in `app/static/locales/`. After editing them or the shared runti
 run `python app/build_i18n.py` to regenerate the self-contained offline bundle.
 No translation service, external script or network dependency is used.
 
-**New in 1.1.0:** global version alignment with the companion Android/ESP
+**New in 1.2.0:** global version alignment with the redesigned Android settings,
+plugin lifecycle and confirmed single-bus CAN firmware. Existing data is retained.
+
+**Since 1.1.0:** global version alignment with the companion Android/ESP
 release, including HTTP/MCP identities and bundled integration. No data migration.
 
 **Since 1.0.0:** five-language interfaces, localized OAuth consent and native
@@ -31,7 +34,7 @@ prompt targets only dashboard changes justified by received data, without rebuil
 The prompt can be copied from **Propositions IA**; draft submission is included for
 every authorized connection. Acceptance remains exclusively human in Home Assistant.
 
-**Version to install: 1.1.0**. The session account and external URL configured in
+**Version to install: 1.2.0**. The session account and external URL configured in
 HA prefill the AI screens. Technical identifiers remain unchanged.
 
 ## AI proposals and DBC coverage (0.11.0)
