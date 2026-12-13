@@ -140,14 +140,21 @@ At most 16 plugins and 128 KiB total JSON (32 KiB per document) are accepted.
 - `plugin_list`: optional numeric `offset` (0..16), `limit` (1..2, default 2)
   → `plugin_list` with `plugins`, `offset`, `total`, `eof`, `error`. Each item
   adds `plugin_id`, `plugin_type:"esp"` and document `name` to metadata.
-- `plugin_delete`: `plugin_id` → ack after successful atomic removal from the
-  collection index, then stops only this plugin and cleans up its file. Missing
-  IDs are idempotent success. Other plugins retain their state. A failed index
-  save preserves the existing collection. Deleting a staged upload aborts it.
+- `plugin_delete`: `plugin_id` → ack only after index and file cleanup succeed.
+  The selected plugin's runtime is unloaded immediately, before storage I/O;
+  unrelated plugins retain their state. Both index persistence and file deletion
+  are attempted even if one fails. A partial failure returns an error, never a
+  successful removal ACK. Retry persists a dirty index and cleans orphan files
+  even when the runtime ID is already absent. Missing files/IDs are idempotent
+  success. Deleting a staged upload aborts it. If storage remains unavailable,
+  an error means persistent removal is not confirmed, including across reboot.
 
 Commands use the usual `type` and connection-local `rid`, after hello:
 
-- `plugin_info` → `plugin_info` metadata.
+- `plugin_info` → `plugin_info` metadata, with optional boolean `can_write`
+  reporting the current backend's ability to transmit. False forbids starting;
+  it does not forbid deletion. Older firmware may omit it. Start is still
+  checked by the gateway at execution time; clients never override CAN mode.
 - `plugin_begin`: `hash`, `size` (1..32768) → ack `offset:0`.
 - `plugin_chunk`: `offset`, base64 `data` (1..768 decoded bytes) → ack next `offset`.
   Strict sequential transfer; one active upload across all IDs. A new begin or
@@ -174,6 +181,14 @@ Commands use the usual `type` and connection-local `rid`, after hello:
 Packaged Android definitions may contain comments, removed before transfer. Plugin
 schema uses **numeric bus 0=Confort, 1=Chargeur CD only inside this document**;
 existing wire CAN/HTTP fields remain string labels.
+
+Android's Stop action uses `plugin_delete`, not legacy `plugin_run:false`, and
+durably excludes the ID from future catalogue reconciliation. The explicit
+Install button reinstalls it without `plugin_run`, even on a nonwritable CAN
+backend; Run remains a separate writable-only action. Definitions remain in the
+Android package; gateway runtime, file
+and volatile journal are removed. A failed cleanup is not reported as stopped
+and removed; clients retry it without automatically starting CAN transmissions.
 
 Document: `{version:1,op:"replace",name,policy?,inputs?,conditions?,when?,transmit}`.
 A self-contained protocol example used only by ESP tests is

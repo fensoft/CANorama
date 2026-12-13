@@ -243,7 +243,9 @@ final class CanBridge implements Closeable {
    private EspPluginTransfer.Info decode(JSONObject value)throws Exception {
     if(value==null)throw new IOException("Métadonnées plugin absentes");
     if(!(value.get("enabled") instanceof Boolean)||!(value.get("suspended") instanceof Boolean))throw new IOException("État plugin invalide");
-    return new EspPluginTransfer.Info(value.getString("hash"),integer(value,"size"),value.getBoolean("enabled"),value.getBoolean("suspended"),value.getString("backend"),value.getString("error"));
+    Boolean canWrite=null;
+    if(value.has("can_write")){Object capability=value.get("can_write");if(!(capability instanceof Boolean))throw new IOException("État plugin invalide");canWrite=(Boolean)capability;}
+    return new EspPluginTransfer.Info(value.getString("hash"),integer(value,"size"),value.getBoolean("enabled"),value.getBoolean("suspended"),value.getString("backend"),value.getString("error"),canWrite);
    }
    public EspPluginTransfer.Info info()throws Exception {JSONObject r=request("plugin_info");if(!"plugin_info".equals(r.getString("type")))throw new IOException("Réponse plugin invalide");return decode(r);}
    public void begin(String hash,int size)throws Exception {JSONObject r=exchange(new JSONObject().put("type","plugin_begin").put("hash",hash).put("size",size));if(integer(r,"offset")!=0)throw new IOException("Début plugin invalide");}

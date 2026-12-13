@@ -845,6 +845,7 @@ int main() {
           "adapter firmware identity appears in hello");
     checkPlugins();
     checkPluginCollection();
+    checkPluginRemoval();
     checkPluginLogs();
     checkSimulatedLibraryRx();
     checkPhysicalBackend();

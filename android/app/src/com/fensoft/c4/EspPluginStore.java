@@ -8,6 +8,49 @@ import java.util.*;
 
 /** Definitions shipped by Android are authoritative; no editable preferences. */
 final class EspPluginStore {
+ static EspPluginLifecycle.Removals removals(Context c){
+  final SharedPreferences preferences=c.getSharedPreferences("esp_plugins",Context.MODE_PRIVATE);
+  return new EspPluginLifecycle.Removals(){
+   public Set<String> read()throws Exception {return EspPluginLifecycle.copy(preferences.getStringSet("removed_ids",Collections.emptySet()));}
+   public void write(Set<String> ids)throws Exception {
+    synchronized(EspPluginLifecycle.INTENT_LOCK){
+     Set<String> before=read();
+     if(!preferences.edit().putStringSet("removed_ids",EspPluginLifecycle.copy(ids)).commit()){
+      preferences.edit().putStringSet("removed_ids",before).commit();
+      throw new IOException("Impossible d'enregistrer la suppression du plugin");
+     }
+    }
+   }
+   public long generation(String id){synchronized(EspPluginLifecycle.INTENT_LOCK){return preferences.getLong("intent_generation_"+id,0);}}
+   public long confirmedGeneration(String id){synchronized(EspPluginLifecycle.INTENT_LOCK){return preferences.getLong("removed_confirmed_"+id,-1);}}
+   public void confirm(String id,long generation)throws Exception {
+    synchronized(EspPluginLifecycle.INTENT_LOCK){
+     long before=confirmedGeneration(id);
+     if(!preferences.edit().putLong("removed_confirmed_"+id,generation).commit()){
+      preferences.edit().putLong("removed_confirmed_"+id,before).commit();
+      throw new IOException("Impossible d'enregistrer la suppression du plugin");
+     }
+    }
+   }
+   public void writeIntent(Set<String> ids,String id,long generation)throws Exception {
+    synchronized(EspPluginLifecycle.INTENT_LOCK){
+     Set<String> before=read();long previous=generation(id);
+     if(!preferences.edit().putStringSet("removed_ids",EspPluginLifecycle.copy(ids)).putLong("intent_generation_"+id,generation).commit()){
+      // commit(false) still changes Android's memory map: restore it as well as
+      // retrying the previously durable values, so no failed clear can rearm.
+      preferences.edit().putStringSet("removed_ids",before).putLong("intent_generation_"+id,previous).commit();
+      throw new IOException("Impossible d'enregistrer la suppression du plugin");
+     }
+    }
+   }
+  };
+ }
+ static EspPluginTransfer.Definition definition(EspPluginCatalogue.Entry e)throws Exception {return new EspPluginTransfer.Definition(e.id,normalize(e.json));}
+ static EspPluginTransfer.Info install(Context c,EspPluginTransfer.Peer peer,EspPluginCatalogue.Entry e,EspPluginLifecycle.Ticket ticket)throws Exception {return EspPluginLifecycle.install(peer,definition(e),removals(c),ticket);}
+ static void remove(Context c,EspPluginTransfer.Peer peer,String id)throws Exception {EspPluginLifecycle.remove(peer,id,removals(c));}
+ static void remove(Context c,EspPluginTransfer.Peer peer,EspPluginLifecycle.Ticket ticket)throws Exception {EspPluginLifecycle.remove(peer,removals(c),ticket);}
+ static EspPluginTransfer.Info start(Context c,EspPluginTransfer.Peer peer,EspPluginCatalogue.Entry e)throws Exception {return EspPluginLifecycle.start(peer,definition(e),removals(c));}
+ static EspPluginTransfer.Info start(Context c,EspPluginTransfer.Peer peer,EspPluginCatalogue.Entry e,EspPluginLifecycle.Ticket ticket)throws Exception {return EspPluginLifecycle.start(peer,definition(e),removals(c),ticket);}
  static byte[] normalize(String text)throws Exception {
   if(text==null||text.length()>65536)throw new IOException("Document trop volumineux");
   JSONObject json=new JSONObject(EspPluginTransfer.stripComments(text));
@@ -43,6 +86,6 @@ final class EspPluginStore {
  static int syncAll(Context c,EspPluginTransfer.Peer peer)throws Exception {
   List<EspPluginTransfer.Definition> definitions=new ArrayList<>();
   for(EspPluginCatalogue.Entry e:snapshot(c))definitions.add(new EspPluginTransfer.Definition(e.id,normalize(e.json)));
-  return EspPluginTransfer.syncAll(peer,definitions);
+  return EspPluginLifecycle.reconcile(peer,definitions,removals(c));
  }
 }

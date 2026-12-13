@@ -77,6 +77,7 @@ class EspPlugins {
   std::unique_ptr<EspPlugin> staged_;
   std::string uploadId_, error_;
   size_t uploadSize_ = 0;
+  bool removalIndexDirty_ = false;
   uint64_t now_ = 0;
   static std::string file(const std::string &);
   void manifest(const std::vector<std::string> &);

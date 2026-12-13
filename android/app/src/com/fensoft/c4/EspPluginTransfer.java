@@ -24,8 +24,9 @@ final class EspPluginTransfer {
   int changed=0;for(Definition d:ordered)if(sync(peer.forPlugin(d.id),d.raw))changed++;return changed;
  }
  static final class Info {
-  final String hash,backend,error;final int size;final boolean enabled,suspended;
-  Info(String hash,int size,boolean enabled,boolean suspended,String backend,String error){this.hash=hash;this.size=size;this.enabled=enabled;this.suspended=suspended;this.backend=backend;this.error=error;}
+  final String hash,backend,error;final int size;final boolean enabled,suspended;final Boolean canWrite;
+  Info(String hash,int size,boolean enabled,boolean suspended,String backend,String error){this(hash,size,enabled,suspended,backend,error,null);}
+  Info(String hash,int size,boolean enabled,boolean suspended,String backend,String error,Boolean canWrite){this.hash=hash;this.size=size;this.enabled=enabled;this.suspended=suspended;this.backend=backend;this.error=error;this.canWrite=canWrite;}
  }
  static final class Block {
   final int offset;final byte[] data;final boolean eof;final String hash;
@@ -67,7 +68,7 @@ final class EspPluginTransfer {
   }
   if(quoted||depth!=0)throw new IOException("JSON non terminé");return out.toString();
  }
- private static void validateInfo(Info info)throws IOException {
+ static void validateInfo(Info info)throws IOException {
   if(info==null||info.size<0||info.size>LIMIT||!(info.size==0?info.hash.isEmpty():info.hash.matches("[0-9a-f]{64}")))throw new IOException("Métadonnées plugin invalides");
  }
  static boolean sync(Peer peer,byte[] raw)throws Exception {

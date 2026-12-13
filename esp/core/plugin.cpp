@@ -2,6 +2,8 @@
 #include "bridge.hpp"
 #include "sha256.hpp"
 #include <algorithm>
+#include <cerrno>
+#include <exception>
 #include <set>
 
 namespace canbridge {
@@ -344,6 +346,7 @@ void EspPlugins::manifest(const std::vector<std::string> &ids) {
   for(const auto &id:ids)cJSON_AddItemToArray(list.raw(),cJSON_CreateString(id.c_str()));
   saved.put("ids",list);
   if(!storage_.writeAtomic("esp-plugins.json",saved.dump()))throw std::runtime_error(storage_.error);
+  removalIndexDirty_=false;
 }
 void EspPlugins::receive(const Frame &frame,uint64_t now){for(auto &p:entries_)p.second->receive(frame,now);}
 void EspPlugins::backendChanged(const std::string &backend){for(auto &p:entries_)p.second->backendChanged(backend);}
@@ -372,14 +375,27 @@ Json EspPlugins::command(const std::string &type,const Json &q,const std::string
   }
   auto id=q.has("plugin_id")?name(q,"plugin_id"):"default";pluginId(id);
   auto it=entries_.find(id);bool exists=it!=entries_.end();
-  if(type=="plugin_info") {auto r=exists?it->second->info():emptyPlugin();r.put("plugin_id",id);return r;}
+  if(type=="plugin_info") {auto r=exists?it->second->info():emptyPlugin();r.put("plugin_id",id);r.put("can_write",writable);return r;}
   if(type=="plugin_delete") {
     if(uploadId_==id)abortUpload();
+    const auto path=storage_.path(file(id));
     if(exists) {
-      auto next=ids_;next.erase(std::remove(next.begin(),next.end(),id),next.end());manifest(next);
+      auto next=ids_;next.erase(std::remove(next.begin(),next.end(),id),next.end());
+      // Stop and release compiled state before storage I/O. A persistence fault
+      // must not leave the scheduler executing the plugin the user just stopped.
       entries_.erase(id);ids_=std::move(next);
-      if(std::remove(storage_.path(file(id)).c_str())!=0)storage_.error="Plugin retire de l'index; nettoyage fichier impossible";
+      removalIndexDirty_=true;
     }
+    std::exception_ptr indexFailure;
+    if(removalIndexDirty_)try{manifest(ids_);}catch(...){indexFailure=std::current_exception();}
+    // Retry an orphan even when a previous call already unloaded its runtime ID.
+    // ENOENT is the sole idempotent success; never ACK a failed filesystem delete.
+    const int removed=std::remove(path.c_str());const int removeError=errno;
+    if(removed!=0&&removeError!=ENOENT){
+      storage_.error="Suppression plugin incomplete : nettoyage LittleFS impossible";
+      throw std::runtime_error(storage_.error);
+    }
+    if(indexFailure)std::rethrow_exception(indexFailure);
     Json r;r.put("type","ack");r.put("plugin_id",id);return r;
   }
   if(type=="plugin_begin") {

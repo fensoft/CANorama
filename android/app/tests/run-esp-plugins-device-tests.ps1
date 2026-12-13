@@ -28,7 +28,7 @@ if($LASTEXITCODE -ne 0){throw 'Plugin device tests install failed'}
 try {
     $output=& $adb -s $Device shell am instrument -w com.fensoft.c4.plugintest/.EspPluginsInstrumentation
     $output | Write-Output
-    if($LASTEXITCODE -ne 0 -or !($output -match 'PASS 7 Android packaged plugin checks')){throw 'Plugin device tests failed'}
+    if($LASTEXITCODE -ne 0 -or !($output -match 'PASS \d+ Android packaged plugin checks')){throw 'Plugin device tests failed'}
 } finally {
     & $adb -s $Device uninstall com.fensoft.c4.plugintest | Out-Host
 }

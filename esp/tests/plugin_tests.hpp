@@ -84,6 +84,56 @@ static void checkPluginCollection() {
     f.tick(202000);check(hw.sends==2,"no other plugin retries after collection TX fault");
   }
 }
+static void checkPluginRemoval() {
+  const std::string raw=testPluginProfile();
+  auto seed=[&](Bridge &b,Session &s){
+    b.command(s,R"({"type":"hello","version":1})");
+    check(uploadPlugin(b,s,raw).text("type")=="ack","removal fixture installed");
+    Json run;run.put("enabled",true);check(pluginCall(b,s,"plugin_run",run).text("type")=="ack","removal fixture running");
+  };
+  {
+    struct ReadOnly final:CanBackend {
+      bool writableFlag=false;int sends=0;
+      bool start()override{return true;}void stop()override{}
+      bool writable()const override{return writableFlag;}
+      bool send(const Frame&)override{++sends;return true;}
+      std::string name()const override{return "hardware";}
+      void poll(uint64_t,std::vector<Frame>&)override{}
+    } hardware;
+    std::filesystem::create_directory("plugin-write-capability");Frame memory[16];Bridge b("plugin-write-capability","capability");b.initRing(memory,16);b.setHardwareBackend(hardware);Session s;b.command(s,R"({"type":"hello","version":1})");
+    auto info=pluginCall(b,s,"plugin_info");check(info.has("can_write")&&!info.boolean("can_write"),"absent plugin reports backend nonwritable without installing or running");
+    hardware.writableFlag=true;check(pluginCall(b,s,"plugin_info").boolean("can_write"),"plugin capability follows current backend writability");
+    check(hardware.sends==0&&pluginCall(b,s,"plugin_list").integer("total")==0,"capability query has no CAN or storage mutation");
+  }
+  {
+    const std::string dir="plugin-remove-file";std::filesystem::create_directory(dir);Frame memory[32];Bridge b(dir,"unlink");b.initRing(memory,32);Session s;seed(b,s);
+    const auto file=dir+"/esp-plugin.json";const auto envelope=Storage(dir).read("esp-plugin.json",65536);
+    std::filesystem::remove(file);std::filesystem::create_directory(file);FILE *block=std::fopen((file+"/block").c_str(),"wb");check(block!=nullptr,"create isolated unlink failure");std::fputs("keep",block);std::fclose(block);
+    check(pluginCall(b,s,"plugin_delete").text("type")=="error","failed LittleFS-equivalent unlink is not acknowledged as removed");
+    check(pluginCall(b,s,"plugin_info").integer("size")==0&&pluginCall(b,s,"plugin_list").integer("total")==0,"unlink failure still unloads runtime immediately");
+    check(std::filesystem::exists(file+"/block"),"delete failure does not recursively remove unrelated paths");
+    Bridge reboot(dir,"unlink-reboot");Frame rebootMemory[16];reboot.initRing(rebootMemory,16);Session rs;reboot.command(rs,R"({"type":"hello","version":1})");
+    check(pluginCall(reboot,rs,"plugin_list").integer("total")==0,"successful index removal prevents orphan legacy resurrection");
+    std::filesystem::remove(file+"/block");std::filesystem::remove(file);
+    FILE *orphan=std::fopen(file.c_str(),"wb");check(orphan!=nullptr,"recreate orphan cleanup fixture");std::fwrite(envelope.data(),1,envelope.size(),orphan);std::fclose(orphan);
+    check(pluginCall(b,s,"plugin_delete").text("type")=="ack"&&!std::filesystem::exists(file),"retry removes orphan file even after runtime ID disappeared");
+    check(pluginCall(b,s,"plugin_delete").text("type")=="ack","already absent removal stays idempotent");
+  }
+  {
+    const std::string dir="plugin-remove-index";std::filesystem::create_directory(dir);Frame memory[32];Bridge b(dir,"manifest");b.initRing(memory,32);Session s;seed(b,s);
+    check(uploadPlugin(b,s,raw,"other").text("type")=="ack","independent plugin fixture installed");Json other;other.put("plugin_id","other");other.put("enabled",true);pluginCall(b,s,"plugin_run",other);
+    std::filesystem::create_directory(dir+"/esp-plugins.json.tmp");
+    check(pluginCall(b,s,"plugin_delete").text("type")=="error","failed manifest removal reported incomplete");
+    check(pluginCall(b,s,"plugin_info").integer("size")==0&&!std::filesystem::exists(dir+"/esp-plugin.json"),"manifest failure still frees runtime and attempts file cleanup");
+    check(pluginCall(b,s,"plugin_info",other).boolean("enabled")&&pluginCall(b,s,"plugin_list").integer("total")==1,"removal failure preserves other plugin runtime");
+    auto latest=b.status().text("latest");b.tick(100000);b.tick(200000);check(b.status().text("latest")==latest,"removed runtime cannot emit on subsequent ticks");
+    std::filesystem::remove(dir+"/esp-plugins.json.tmp");
+    check(pluginCall(b,s,"plugin_delete").text("type")=="ack","retry persists dirty manifest after absent-file cleanup");
+    Bridge reboot(dir,"manifest-reboot");Frame rebootMemory[16];reboot.initRing(rebootMemory,16);Session rs;reboot.command(rs,R"({"type":"hello","version":1})");
+    check(pluginCall(reboot,rs,"plugin_list").integer("total")==1&&pluginCall(reboot,rs,"plugin_info").integer("size")==0,"reboot retains only unrelated plugin after retry");
+    check(pluginCall(reboot,rs,"plugin_info",other).boolean("enabled"),"unrelated persisted plugin retains prior enabled state");
+  }
+}
 static void checkPluginLogs() {
   std::filesystem::create_directory("plugin-logs");Frame mem[256];Bridge b("plugin-logs","log-boot");b.initRing(mem,256);Session s;b.command(s,R"({"type":"hello","version":1})");
   auto raw=testPluginProfile();uploadPlugin(b,s,raw);uploadPlugin(b,s,raw,"other");
