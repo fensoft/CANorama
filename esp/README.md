@@ -426,3 +426,89 @@ run, APK signed. v0.1 firmware flashed on COM6, hashes checked, USB handshake
 and LittleFS access verified; approximately 60,120 frames in PSRAM.
 The USB link to the Android head unit, Wi-Fi, GPIOs and electrical CAN reception
 on the vehicle still need verification. No implicit APK installation.
+
+## Explicit C5 firmware profiles and Android bundle
+
+`build-esp.ps1 -Profile c5-v0.1` (the default) uses the pinned legacy SDK and
+`build-idf-v01/`. `-Profile c5-v1.x` uses the pinned ESP-IDF v5.5.2 SDK and
+`build-idf-v1/`. Each build has its own generated sdkconfig, with shared board
+settings in `sdkconfig.defaults` and revision selection in `sdkconfig.c5-*`.
+The script refuses a mismatched SDK/profile instead of lowering revision checks.
+Both shipping profiles are listen-only, with Chargeur CD disabled. The board
+wiring and 16 MiB flash/4 MiB PSRAM configuration are unchanged; these profiles
+do not establish support for other flash capacities or board pinouts.
+
+Known update revision IDs are exactly **1 (v0.1), 100 (v1.0), 102 (v1.2)**.
+The SDK image revision ranges are 1..99 and 100..199 respectively; this does not
+authorize automatic updates for unknown intermediate or future revisions.
+The silicon revisions are listed in the [official Espressif chip errata](https://docs.espressif.com/projects/esp-chip-errata/en/latest/esp32c5/01-chip-identification/index.html).
+Only compilation is checked for v1.x: no physical CAN/electrical validation is
+implied, and this work neither flashes hardware nor installs Android.
+
+A clean Windows runner with Python **3.10** can restore either environment:
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File esp/setup-sdk.ps1 -Profile c5-v0.1 -Python C:/Python310/python.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File esp/setup-sdk.ps1 -Profile c5-v1.x -Python C:/Python310/python.exe
+powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1 -Profile c5-v0.1 -AppOnly -KeepDependencyFiles
+powershell -NoProfile -ExecutionPolicy Bypass -File esp/build-esp.ps1 -Profile c5-v1.x -AppOnly -KeepDependencyFiles
+python esp/package-firmware.py --build-v01 esp/build-idf-v01 --build-v1 esp/build-idf-v1 --output esp/dist/firmware
+python esp/tests/test_firmware_package.py
+```
+
+For independent CI matrix jobs, package each build using
+`--profile c5-v0.1 --build-dir esp/build-idf-v01 --output artifact-v01` (or its
+v1.x equivalent). The output contains only `descriptor.json` and `app.bin`.
+Combine the downloaded artifacts with
+`python esp/package-firmware.py --combine artifact-v01 artifact-v1 --output OUTPUT`.
+Both profiles are mandatory. The combined output contains `index.json` plus
+`c5-v0.1.bin` and `c5-v1.x.bin`, suitable for embedding below Android's
+`assets/firmware/` and protected by APK signing. No bootloader, partition table,
+LittleFS image, erase operation, OTA partition or repartitioning is included.
+
+The validator checks image/segment bounds, ESP checksum and appended SHA-256,
+chip ID, SDK revision range, app descriptor/version and ELF digest, flash size,
+app offset, unchanged partition layout, and listen-only/CD-disabled settings.
+The schema-1 index contains `profiles`, each with `id`, `version`, `chip_family`,
+`supported_revisions`, `flash_bytes`, `app_offset`, `app_partition_size`,
+`partition_table_sha256`, `image_size`, `image_sha256`, `app_elf_sha256`, `asset`.
+The partition digest covers all 0x1000 bytes at 0x8000, padding the build artifact
+with 0xff; ELF identity comes from the app descriptor, not a computed app-image
+hash. The combiner rechecks image identity, lengths/digests, profile allowlists,
+matching versions/layouts and safe asset basenames before emitting anything.
+
+Bundle verification can also be run without rebuilding:
+`python esp/package-firmware.py --verify-bundle esp/dist/firmware`.
+Android release builds require `-Release -FirmwareBundleDirectory esp/dist/firmware`
+and a complete verified two-profile bundle matching the Android manifest version
+before reading signing settings.
+The build stages assets separately below its output directory, never copying
+firmware into tracked sources. Development builds reject a supplied bundle and
+embed no firmware; they download the exact Android version from GitHub by default.
+`--verify-apk APK --bundle-dir DIRECTORY` checks that the signed APK contains
+exactly the validated firmware filenames and bytes, with no extra firmware asset.
+The release workflow builds both profiles first using `-Version X.Y.Z` from the
+Android manifest, uploads only descriptor/app artifacts between jobs, and verifies
+the complete bundle before Android release compilation. The release publishes
+`firmware-index.json` and both `.bin` files alongside the APK.
+
+## K706 USB diagnostics and application robustness
+
+On the physical K706 (UMS512, Android 10, kernel 4.14.133), MUSB Bulk-IN
+stalled even though enumeration and OUT worked. A whole head-unit restart
+restored RX; this is not evidence that a permanent kernel fix was installed.
+Do not read MUSB debugfs `regdump` or hot-rebind this vendor controller: the
+former produced a kernel Oops and the latter lost host role/rebooted the unit.
+See [operator notes](AGENTS.md#k706-usb-and-miniz-findings-2026-12-13).
+
+Before application hello, a bounded USB presence beacon is emitted every two
+seconds (also during startup), independently of the USB host-detection hint.
+It is diagnostic only: Android does not treat it as a valid CAN session.
+Normal console output stays off USB. See [protocol](PROTOCOL.md).
+
+Bundled miniz exports are namespaced `rt3_` to avoid C5 ROM ABI collisions.
+Both profile builds check actual ELF symbol bindings and storage stack budgets.
+DBC filenames encode the entire compressed SHA256 in unpadded base64url (50
+characters including prefix/suffix), fitting LittleFS's 63-character limit.
+The full raw/compressed hexadecimal hashes remain in metadata; existing legacy
+filenames can still be read and are cleaned only after successful replacement.

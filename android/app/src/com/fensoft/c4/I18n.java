@@ -7,6 +7,7 @@ import android.content.SharedPreferences;
 import android.os.Build;
 import android.widget.LinearLayout;
 import org.json.JSONObject;
+import org.json.JSONArray;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.ArrayList;
@@ -21,6 +22,7 @@ import java.util.Map;
 final class I18n {
     private static volatile Context application;
     private static final Map<String,Map<String,String>> catalogs=new HashMap<>();
+    private static Map<String,String> presetPageTitles;
     static void initialize(Context context){application=context.getApplicationContext();}
     private static Context context(Context value){if(value!=null)initialize(value);return application;}
     private static SharedPreferences preferences(Context c){return c.getSharedPreferences("canorama_i18n",Context.MODE_PRIVATE);}
@@ -65,6 +67,12 @@ final class I18n {
         return prefix.isEmpty()?source:t(prefix)+message(source.substring(prefix.length()),depth+1);
     }
     static String[] labels(String[] values){String[] translated=new String[values.length];for(int n=0;n<values.length;n++)translated[n]=t(values[n]);return translated;}
+    static String filterDescription(DecodedValueFilter filter){
+        if(filter.operator.equals("any"))return t("toutes les valeurs");
+        if(filter.operator.equals("between"))return numberText(filter.first)+t(" ≤ valeur ≤ ")+numberText(filter.second);
+        int index=0;for(int n=0;n<DecodedValueFilter.OPERATORS.length;n++)if(DecodedValueFilter.OPERATORS[n].equals(filter.operator))index=n;
+        return t("valeur ")+DecodedValueFilter.LABELS[index]+" "+numberText(filter.first);
+    }
     static List<String> labels(List<String> values){List<String> translated=new ArrayList<>();for(String value:values)translated.add(t(value));return translated;}
     static char decimalSeparator(){return java.text.DecimalFormatSymbols.getInstance(locale()).getDecimalSeparator();}
     static String number(double value,int decimals){return numberText(DashboardLayout.format(value,decimals));}
@@ -73,6 +81,18 @@ final class I18n {
         return value;
     }
     static String widgetTitle(DashboardLayout.Item item){return item.title!=null&&item.title.equals(DashboardLayout.type(item.type).name)?t(item.title):item.title;}
+    static synchronized String pageTitle(JSONArray pages,int index){
+        String title=DashboardPages.title(pages,index),id=DashboardPages.id(pages,index);
+        if(DashboardLayout.HOME_PAGE.equals(id)&&"Accueil".equals(title))return t(title);
+        if(presetPageTitles==null){
+            presetPageTitles=new HashMap<>();
+            if(application!=null)try{
+                JSONArray defaults=C4DashboardProfiles.load(application).pages;
+                for(int n=0;n<defaults.length();n++)presetPageTitles.put(DashboardPages.id(defaults,n),DashboardPages.title(defaults,n));
+            }catch(Exception ignored){/* Imported/custom names remain untouched. */}
+        }
+        return title.equals(presetPageTitles.get(id))?t(title):title;
+    }
     static String widgetStateText(DashboardLayout.Item item,boolean on){
         String value=on?item.onText:item.offText;
         String initial=item.type.equals("alarm")?(on?"ALERTE":"Normal"):(on?"Actif":"Inactif");

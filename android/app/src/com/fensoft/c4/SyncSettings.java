@@ -59,13 +59,13 @@ final class SyncSettings {
     private void saveManual(){
         if(!candidate.isEmpty()){Toast.makeText(activity,I18n.t("Attendez l’acceptation ou fermez cette fenêtre pour annuler la demande locale."),Toast.LENGTH_LONG).show();return;}
         try{String address=SyncAddress.serverAddress(url.getText().toString());prefs.edit().putString("url",address).putString("token",token.getText().toString().trim()).putString("device_name",name.getText().toString().trim()).apply();DbcUploadSync.request(activity);dialog.dismiss();}
-        catch(IllegalArgumentException error){url.setError("Une adresse HTTPS valide est requise");}
+        catch(IllegalArgumentException error){url.setError(I18n.t("Une adresse HTTPS valide est requise"));}
     }
     private void start(){
         if(closed||!candidate.isEmpty())return;
         try{server=SyncAddress.serverAddress(url.getText().toString());if(server.isEmpty())throw new IllegalArgumentException();}
-        catch(IllegalArgumentException error){url.setError("Une adresse HTTPS valide est requise");return;}
-        String label=name.getText().toString().trim();if(label.isEmpty()||label.length()>256){name.setError("Nom requis (256 caractères maximum)");return;}
+        catch(IllegalArgumentException error){url.setError(I18n.t("Une adresse HTTPS valide est requise"));return;}
+        String label=name.getText().toString().trim();if(label.isEmpty()||label.length()>256){name.setError(I18n.t("Nom requis (256 caractères maximum)"));return;}
         device=prefs.getString("device","");if(device.isEmpty()){
             device=UUID.randomUUID().toString();
             // Stable installation identity is not a request/token. Keep it even
@@ -115,11 +115,11 @@ final class SyncSettings {
     private void waitAgain(int operation,JSONObject info,String message){waitAgain(operation,info,message,false);}
     private void waitAgain(int operation,JSONObject info,String message,boolean submit){
         if(android.os.SystemClock.elapsedRealtime()>=deadline){finish("Demande expirée. Générez un nouveau token pour réessayer.");return;}
-        state.setText(message);ui.postDelayed(()->{if(active(operation))exchange(operation,info,submit);},3000);
+        state.setText(I18n.message(message));ui.postDelayed(()->{if(active(operation))exchange(operation,info,submit);},3000);
     }
     private void finish(String message){
         SyncPairing.clear(pending);pending=null;
-        candidate="";state.setText(message);generate.setEnabled(true);url.setEnabled(true);name.setEnabled(true);token.setEnabled(true);
+        candidate="";state.setText(I18n.message(message));generate.setEnabled(true);url.setEnabled(true);name.setEnabled(true);token.setEnabled(true);
         if(dialog.isShowing())dialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
     }
 }

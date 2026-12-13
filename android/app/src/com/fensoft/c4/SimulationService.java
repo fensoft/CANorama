@@ -69,6 +69,7 @@ public class SimulationService extends Service {
     static JSONObject snapshot(){synchronized(lock){try{
         if(running!=null)running.expireMeasurements();
         JSONObject state=simulation==null?new JSONObject():new JSONObject(simulation.toString());
+        if(state.has("canConnection"))state.put("canConnection",I18n.message(state.optString("canConnection")));
         for(Map.Entry<String,Object> value:measurements.snapshot().entrySet())state.put(value.getKey(),value.getValue());
         for(Map.Entry<String,Object> value:parkingRadar.snapshot().entrySet())state.put(value.getKey(),value.getValue());
         if(running!=null){long elapsed=android.os.SystemClock.elapsedRealtime();for(Map.Entry<String,Long> value:running.measurementTimes.entrySet())state.put("voiceFresh."+value.getKey(),elapsed>=value.getValue()&&elapsed-value.getValue()<=5000);}

@@ -285,9 +285,9 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
             }
             case "applications":{
                 LinearLayout applications=settingsCard(parent,I18n.t("Applications"),I18n.t("Gérer les applications de l’autoradio."));
+                CheckBox automaticApk=new CheckBox(this);automaticApk.setText(ApkUpdateTexts.get(this,"automatic"));automaticApk.setTextColor(theme().text);automaticApk.setChecked(AppUpdater.automaticEnabled(this));applications.addView(automaticApk);automaticApk.setOnCheckedChangeListener((control,enabled)->AppUpdater.setAutomaticEnabled(this,enabled));
                 settingsAction(applications,I18n.t("Vérifier les mises à jour de CANorama"),()->updater.check(true));
                 YLogSettings.settings(this,applications);
-                CheckBox automaticApk=new CheckBox(this);automaticApk.setText(ApkUpdateTexts.get(this,"automatic"));automaticApk.setTextColor(theme().text);automaticApk.setChecked(AppUpdater.automaticEnabled(this));applications.addView(automaticApk);automaticApk.setOnCheckedChangeListener((control,enabled)->AppUpdater.setAutomaticEnabled(this,enabled));
                 settingsAction(applications,I18n.t("Arrêter Zlink"),()->{try{getPackageManager().getApplicationInfo("com.zjinnova.zlink",0);android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);manager.killBackgroundProcesses("com.zjinnova.zlink");Toast.makeText(this,I18n.t("Pour arrêter complètement Zlink, choisissez Forcer l’arrêt."),Toast.LENGTH_LONG).show();startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.zjinnova.zlink")));}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,I18n.t("Zlink introuvable"),Toast.LENGTH_LONG).show();}catch(RuntimeException e){Toast.makeText(this,I18n.t("Impossible d’ouvrir les réglages de Zlink"),Toast.LENGTH_LONG).show();}});break;
             }
         }
@@ -510,14 +510,14 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private LinearLayout associationCard(LinearLayout parent,String heading){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(18,12,18,14);card.setBackground(rounded(theme().surface,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(4,6,4,8);parent.addView(card,lp);if(!heading.isEmpty())card.addView(associationText(heading,18,theme().accent));return card;}
     private Button associationButton(String label,Runnable task){Button button=button(label,task);button.setTextSize(15);button.setAllCaps(false);button.setTextColor(theme().text);button.setBackground(rounded(theme().raised,10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,4,10,4);button.setLayoutParams(lp);button.setPadding(16,8,16,8);return button;}
     private String associationDescription(String key){
-        if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));return function==null?"Fonction invalide":SixInputAssociationEditor.describe(function,vehicleDbc.catalogue());}
+        if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));return function==null?I18n.t("Fonction invalide"):SixInputAssociationEditor.describe(function,vehicleDbc.catalogue());}
         if(!key.startsWith("SIGNAL · "))return key;
-        DbcCatalogue catalogue=vehicleDbc.catalogue();String[] parts=key.split(" · ");if(parts.length!=4&&parts.length!=5)return "Signal enregistré";
-        if(catalogue==null||!parts[1].equals(catalogue.fingerprint))return "Signal d’une autre DBC · sélectionner la référence correspondante";
+        DbcCatalogue catalogue=vehicleDbc.catalogue();String[] parts=key.split(" · ");if(parts.length!=4&&parts.length!=5)return I18n.t("Signal enregistré");
+        if(catalogue==null||!parts[1].equals(catalogue.fingerprint))return I18n.t("Signal d’une autre DBC · sélectionner la référence correspondante");
         String sample=SignalAssociation.rawSample(parts);DbcCatalogue.DecodedSignal saved=catalogue.savedSignal(parts[2],parts[3],sample==null?"0":sample);
-        if(saved==null)return "Signal absent de la DBC active";
+        if(saved==null)return I18n.t("Signal absent de la DBC active");
         String value=SimulationService.signalValues(catalogue,vehicleDbc.selectionRevision()).get(parts[2]+";"+parts[3]);
-        return saved.info.message+" > "+saved.info.name+" · "+(value==null?"—":value.replace('.',','))+(saved.info.unit.isEmpty()?"":" "+saved.info.unit)+" · "+parts[2];
+        return saved.info.message+" > "+saved.info.name+" · "+(value==null?"—":I18n.numberText(value))+(saved.info.unit.isEmpty()?"":" "+saved.info.unit)+" · "+parts[2];
     }
     private TextView associationCell(String value,int size,int color){TextView cell=associationText(value,size,color);cell.setSingleLine(true);cell.setEllipsize(android.text.TextUtils.TruncateAt.END);cell.setPadding(8,0,8,0);if(android.os.Build.VERSION.SDK_INT>=26)cell.setTooltipText(value);return cell;}
     private void associationIcon(LinearLayout row,String icon,String description,boolean destructive,Runnable action){
@@ -532,32 +532,32 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         android.content.SharedPreferences prefs=getSharedPreferences("rt3_associations",MODE_PRIVATE);
         Map<String,?> all=prefs.getAll();
         ArrayList<String> keys=new ArrayList<>(all.keySet());keys.removeAll(DashboardConfig.migrated(this));Collections.sort(keys);
-        if(keys.isEmpty()){LinearLayout empty=associationCard(parent,"Commandes et automatismes");empty.addView(associationText(I18n.t("Aucune commande configurée. Les signaux d’affichage se choisissent dans chaque widget ou dans Réglages → Overlay."),16,theme().muted));}
+        if(keys.isEmpty()){LinearLayout empty=associationCard(parent,I18n.t("Commandes et automatismes"));empty.addView(associationText(I18n.t("Aucune commande configurée. Les signaux d’affichage se choisissent dans chaque widget ou dans Réglages → Overlay."),16,theme().muted));}
         if(!DashboardConfig.migrated(this).isEmpty())parent.addView(associationText(I18n.t("Les associations d’affichage simples ont été transférées dans les widgets et overlays. Leurs originaux sont conservés en archive ; les filtres et fonctions restent ici."),14,theme().muted));
         for(String key:keys){
-            String label=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");
+            String label=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,I18n.t("Bouton appris"));
             SixInputAssociation function=key.startsWith("GROUP · ")?SixInputAssociation.parse(prefs.getString(key,"")):null;
-            SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":"\nFiltre : "+rule.filter.description()),target=function==null?rule.action:function.action;if(LegacyDashboardMigration.isObsoleteAction(target))target=LegacyDashboardMigration.REASSIGN;
+            SignalAssociation rule=SignalAssociation.parse(prefs.getString(key,""));String description=associationDescription(key)+(function!=null||rule.legacy?"":I18n.t("\nFiltre : ")+I18n.filterDescription(rule.filter)),target=function==null?rule.action:function.action;if(LegacyDashboardMigration.isObsoleteAction(target))target=LegacyDashboardMigration.REASSIGN;
             LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setBackground(rounded(theme().surface,12));
             LinearLayout.LayoutParams rowParams=new LinearLayout.LayoutParams(-1,-2);rowParams.setMargins(4,4,4,4);parent.addView(card,rowParams);
             LinearLayout row=new LinearLayout(this);row.setGravity(android.view.Gravity.CENTER_VERTICAL);row.setPadding(10,4,8,4);card.addView(row,new LinearLayout.LayoutParams(-1,-2));
             boolean expanded=expandedAssociations.contains(key);
             TextView name=associationCell((expanded?"▾ ":"▸ ")+label,16,theme().text);name.setContentDescription((expanded?I18n.t("Replier « "):I18n.t("Déplier « "))+label+" »");
             row.addView(name,new LinearLayout.LayoutParams(0,-2,0.5f));
-            row.addView(associationCell("→ "+target,16,theme().accent),new LinearLayout.LayoutParams(0,-2,0.5f));
+            row.addView(associationCell("→ "+I18n.t(target),16,theme().accent),new LinearLayout.LayoutParams(0,-2,0.5f));
             TextView details=associationText(description.replace("\n"," · "),14,theme().muted);details.setPadding(18,6,18,14);details.setVisibility(expanded?View.VISIBLE:View.GONE);card.addView(details,new LinearLayout.LayoutParams(-1,-2));
-            if(key.startsWith("SIGNAL · "))associationValueRefreshes.add(()->details.setText((associationDescription(key)+(rule.legacy?"":I18n.t("\nFiltre : ")+rule.filter.description())).replace("\n"," · ")));
+            if(key.startsWith("SIGNAL · "))associationValueRefreshes.add(()->details.setText((associationDescription(key)+(rule.legacy?"":I18n.t("\nFiltre : ")+I18n.filterDescription(rule.filter))).replace("\n"," · ")));
             row.setOnClickListener(v->{boolean open=details.getVisibility()!=View.VISIBLE;if(open)expandedAssociations.add(key);else expandedAssociations.remove(key);details.setVisibility(open?View.VISIBLE:View.GONE);name.setText((open?"▾ ":"▸ ")+label);name.setContentDescription((open?I18n.t("Replier « "):I18n.t("Déplier « "))+label+" »");});
             for(int i=0;i<2;i++)row.getChildAt(i).setOnClickListener(v->row.performClick());
             details.setOnClickListener(v->row.performClick());
-            associationIcon(row,"lucide_pencil","Modifier « "+label+" »",false,()->chooseAssociationAction(key));
-            associationIcon(row,"lucide_trash","Supprimer « "+label+" »",true,()->new AlertDialog.Builder(this).setMessage(I18n.t("Supprimer « ")+label+" » ?").setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Supprimer"),(d,w)->{
+            associationIcon(row,"lucide_pencil",I18n.t("Modifier « ")+label+" »",false,()->chooseAssociationAction(key));
+            associationIcon(row,"lucide_trash",I18n.t("Supprimer « ")+label+" »",true,()->new AlertDialog.Builder(this).setMessage(I18n.t("Supprimer « ")+label+" » ?").setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Supprimer"),(d,w)->{
                 prefs.edit().remove(key).apply();getSharedPreferences("rt3_association_names",MODE_PRIVATE).edit().remove(key).apply();expandedAssociations.remove(key);showScreen();
             }).show());
         }
     }
     private void chooseAssociationAction(String key){
-        String name=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,"Bouton appris");DbcCatalogue catalogue=vehicleDbc.catalogue();
+        String name=getSharedPreferences("rt3_association_names",MODE_PRIVATE).getString(key,I18n.t("Bouton appris"));DbcCatalogue catalogue=vehicleDbc.catalogue();
         if(key.startsWith("GROUP · ")){SixInputAssociation function=SixInputAssociation.parse(getSharedPreferences("rt3_associations",MODE_PRIVATE).getString(key,""));if(function==null){Toast.makeText(this,I18n.t("Fonction invalide"),Toast.LENGTH_SHORT).show();return;}SixInputAssociationEditor.show(this,vehicleDbc,key,name,function,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->showScreen());return;}
         AssociationEditor.show(this,key,name,catalogue,ASSOCIATION_LABELS,ASSOCIATION_ACTIONS,()->!key.startsWith("SIGNAL · ")||(vehicleDbc.catalogue()!=null&&key.startsWith("SIGNAL · "+vehicleDbc.catalogue().fingerprint+" · ")),()->showScreen(),()->{});
     }
@@ -591,6 +591,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     }
     @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Réglages";settingsState.category="favorites";refreshLearningOnResume=true;}super.onStop();}
     @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);String target=intent.getStringExtra(VoiceActions.PAGE_EXTRA);intent.removeExtra(VoiceActions.PAGE_EXTRA);if(VoiceActions.pageAllowed(target)){page=target;showScreen();}}
+    @Override protected void onPause(){if(updater!=null)updater.onPause();super.onPause();}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,I18n.t("Apprentissage annulé en quittant l’écran"),Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null){android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");if(can instanceof CanSettingsLayout)((CanSettingsLayout)can).saveDraft();settingsPanel.save(out);}else settingsState.save(out);canSettingsState.save(out);}
     private boolean backCanSettings(){if(!"Réglages".equals(page)||!"can".equals(settingsState.category)||settingsPanel==null)return false;android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");return can instanceof CanSettingsLayout&&((CanSettingsLayout)can).back();}

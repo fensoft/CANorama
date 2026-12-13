@@ -55,7 +55,7 @@ final class DashboardGrid extends ViewGroup {
         scroll.addView(grid,new ScrollView.LayoutParams(-1,-2));
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(I18n.t("Choisir une page")).setView(scroll).setNegativeButton(I18n.t("Fermer"),null).create();
         for(int n=0;n<pages.length();n++){
-            String id=DashboardPages.id(pages,n),name=DashboardPages.title(pages,n);
+            String id=DashboardPages.id(pages,n),name=I18n.pageTitle(pages,n);
             boolean active=id.equals(currentPage);
             TextView cell=SettingsUi.label(activity,name,16,active?theme.accent:theme.text);
             cell.setGravity(Gravity.CENTER);
@@ -102,7 +102,7 @@ final class DashboardGrid extends ViewGroup {
         LinearLayout row=new LinearLayout(activity);row.setGravity(Gravity.CENTER_VERTICAL);pageBar.addView(row);
         DashboardThemes.Palette theme=ThemeUi.current(activity);
         for(int n=0;n<pages.length();n++){
-            String id=DashboardPages.id(pages,n),name=DashboardPages.title(pages,n);boolean active=id.equals(currentPage);
+            String id=DashboardPages.id(pages,n),name=I18n.pageTitle(pages,n);boolean active=id.equals(currentPage);
             TextView tab=SettingsUi.label(activity,name,14,active?theme.text:theme.muted);tab.setGravity(Gravity.CENTER);
             tab.setTypeface(null,active?Typeface.BOLD:Typeface.NORMAL);
             if(active){GradientDrawable pill=new GradientDrawable();pill.setColor(ThemeUi.alpha(theme.accent,42));pill.setCornerRadius(SettingsUi.dp(activity,16));pill.setStroke(SettingsUi.dp(activity,1),ThemeUi.alpha(theme.accent,150));tab.setBackground(new InsetDrawable(pill,SettingsUi.dp(activity,2),SettingsUi.dp(activity,4),SettingsUi.dp(activity,2),SettingsUi.dp(activity,4)));}
@@ -127,7 +127,7 @@ final class DashboardGrid extends ViewGroup {
     private void namePage(String id,String initial){
         EditText name=new EditText(activity);name.setSingleLine(true);name.setText(initial);name.setSelectAllOnFocus(true);name.setContentDescription(I18n.t("Nom de la page"));name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(60)});
         AlertDialog dialog=new AlertDialog.Builder(activity).setTitle(id==null?I18n.t("Ajouter une page"):I18n.t("Renommer la page")).setView(name).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Enregistrer"),null).create();dialog.setOnShowListener(ignored->dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(v->{
-            if(!editing){dialog.dismiss();return;}String title=name.getText().toString().trim();if(title.isEmpty()){name.setError("Donnez un nom à la page");return;}JSONArray pages=DashboardPages.load(activity);String selected=id==null?UUID.randomUUID().toString():id;if(id==null){if(pages.length()>=DashboardLayout.MAX_PAGES)return;pages.put(DashboardPages.page(selected,title));}else{int index=DashboardPages.index(pages,id);if(index<0)return;try{pages.put(index,DashboardPages.page(id,title));}catch(JSONException e){throw new IllegalArgumentException(e);}}DashboardConfig.prefs(activity).edit().putString("pages",pages.toString()).putString("selected_page",selected).apply();dialog.dismiss();reload();
+            if(!editing){dialog.dismiss();return;}String title=name.getText().toString().trim();if(title.isEmpty()){name.setError(I18n.t("Donnez un nom à la page"));return;}JSONArray pages=DashboardPages.load(activity);String selected=id==null?UUID.randomUUID().toString():id;if(id==null){if(pages.length()>=DashboardLayout.MAX_PAGES)return;pages.put(DashboardPages.page(selected,title));}else{int index=DashboardPages.index(pages,id);if(index<0)return;try{pages.put(index,DashboardPages.page(id,title));}catch(JSONException e){throw new IllegalArgumentException(e);}}DashboardConfig.prefs(activity).edit().putString("pages",pages.toString()).putString("selected_page",selected).apply();dialog.dismiss();reload();
         }));dialog.show();
     }
     private void deletePage(){

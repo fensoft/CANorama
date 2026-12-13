@@ -160,7 +160,7 @@ final class OverlayConditionEditor {
                         values.setError(null);
                     } catch (Exception e) {
                         put(node, "values", new JSONArray());
-                        values.setError("Saisissez des nombres séparés par ;");
+                        values.setError(I18n.t("Saisissez des nombres séparés par ;"));
                     }
                 }
             });

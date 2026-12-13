@@ -25,9 +25,9 @@ final class WidgetUi {
                 android.graphics.drawable.GradientDrawable edge=new android.graphics.drawable.GradientDrawable();edge.setColor(t.surface);edge.setCornerRadius(SettingsUi.dp(a,10));edge.setStroke(SettingsUi.dp(a,style==selected?3:1),style==selected?t.accent:t.muted);tile.setBackground(edge);
                 LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(0,-2,1);lp.setMargins(5,5,5,5);row.addView(tile,lp);
                 View preview=new View(a){final Paint p=new Paint(3);protected void onDraw(Canvas c){drawPreview(c,p,t,style,getWidth(),getHeight());}};tile.addView(preview,new LinearLayout.LayoutParams(-1,SettingsUi.dp(a,150)));
-                TextView name=new TextView(a);name.setText((style==selected?"✓ ":"")+style.name);name.setTextColor(t.text);name.setTextSize(17);name.setPadding(8,6,8,4);tile.addView(name);
-                TextView description=new TextView(a);description.setText(style.description);description.setTextColor(t.muted);description.setTextSize(13);description.setPadding(8,0,8,8);tile.addView(description);
-                tile.setContentDescription(I18n.t("Widgets : ")+style.name);tile.setSelected(style==selected);tile.setFocusable(true);
+                TextView name=new TextView(a);name.setText((style==selected?"✓ ":"")+I18n.t(style.name));name.setTextColor(t.text);name.setTextSize(17);name.setPadding(8,6,8,4);tile.addView(name);
+                TextView description=new TextView(a);description.setText(I18n.t(style.description));description.setTextColor(t.muted);description.setTextSize(13);description.setPadding(8,0,8,8);tile.addView(description);
+                tile.setContentDescription(I18n.t("Widgets : ")+I18n.t(style.name));tile.setSelected(style==selected);tile.setFocusable(true);
                 tile.setOnClickListener(v->{ThemeUi.preferences(a).edit().putString(DashboardWidgets.PREFERENCE,style.id).apply();dialog.dismiss();refresh.run();});
             }
         }
@@ -36,7 +36,7 @@ final class WidgetUi {
     static void drawPreview(Canvas c,Paint p,DashboardThemes.Palette t,DashboardWidgets.Style style,float w,float h){
         if(style==DashboardWidgets.HISTORY){ThemeUi.drawPreview(c,p,t,w,h);return;}
         p.setColor(t.surface);p.setStyle(Paint.Style.FILL);c.drawRoundRect(w*.04f,h*.04f,w*.96f,h*.96f,t.radius,t.radius,p);
-        draw(c,p,t,style,w,h,"VITESSE","km/h",86,0);
+        draw(c,p,t,style,w,h,I18n.t("VITESSE"),"km/h",86,0);
     }
     private static void centered(Canvas c,Paint p,String value,float x,float y,float size,float maxWidth,int color){
         p.setColor(color);p.setTextSize(size);float measured=p.measureText(value);if(measured>maxWidth&&measured>0)p.setTextSize(size*maxWidth/measured);c.drawText(value,x-p.measureText(value)/2,y,p);

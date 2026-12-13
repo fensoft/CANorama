@@ -1,4 +1,4 @@
-param([string]$Device='emulator-5554')
+param([string]$Device='emulator-5554',[string]$AppApk,[string]$BuildDirectory)
 $ErrorActionPreference='Stop'
 if($Device -notlike 'emulator-*'){throw 'Locale UI tests are restricted to an emulator.'}
 $project=Split-Path $PSScriptRoot -Parent
@@ -8,7 +8,8 @@ $platform=Join-Path $workspace 'tools/android-platform/android-10/android.jar'
 $buildTools=Join-Path $workspace 'tools/android-build-tools/android-15'
 $adb=Join-Path $workspace 'tools/platform-tools/adb.exe'
 $env:JAVA_HOME=$jdk;$env:PATH="$jdk/bin;"+$env:PATH
-$build=Join-Path $project 'build/locale-ui-tests'
+$build=if($BuildDirectory){[IO.Path]::GetFullPath($BuildDirectory)}else{Join-Path $project 'build/locale-ui-tests'}
+if(!$AppApk){$AppApk=Join-Path $project 'build/c4-vts-simulation.apk'}
 New-Item -ItemType Directory -Force "$build/classes","$build/dex" | Out-Null
 $manifest=@'
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.fensoft.c4.localetest"><uses-sdk android:minSdkVersion="23" android:targetSdkVersion="28"/><instrumentation android:name="com.fensoft.c4.localetest.LocaleInstrumentation" android:targetPackage="com.fensoft.c4"/><application android:label="CANorama locale tests"/></manifest>
@@ -25,7 +26,7 @@ Push-Location "$build/dex"
 try {& "$buildTools/aapt.exe" add "$build/test-unsigned.apk" classes.dex;if($LASTEXITCODE -ne 0){throw 'Locale UI test dex insertion failed'}}finally{Pop-Location}
 & "$buildTools/apksigner.bat" sign --ks "$project/build/debug.keystore" --ks-pass pass:android --key-pass pass:android --out "$build/locale-tests.apk" "$build/test-unsigned.apk"
 if($LASTEXITCODE -ne 0){throw 'Locale UI test signing failed'}
-& $adb -s $Device install -r "$project/build/c4-vts-simulation.apk"
+& $adb -s $Device install -r $AppApk
 if($LASTEXITCODE -ne 0){throw 'Updated app installation on emulator failed'}
 & $adb -s $Device install -r "$build/locale-tests.apk"
 if($LASTEXITCODE -ne 0){throw 'Locale test installation on emulator failed'}

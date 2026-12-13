@@ -46,6 +46,26 @@ public final class LocaleInstrumentation extends Instrumentation {
                 check(translate.invoke(null,context,"Actif",new Object[0]).equals(stateText.invoke(null,item,true)),language+" default LED state not translated");
                 Field onText=field(item.getClass(),"onText");onText.set(item,"Annuler");check("Annuler".equals(stateText.invoke(null,item,true)),language+" custom LED state was translated");onText.set(item,"Actif");
                 check(bridge.get(null)==originalBridge,language+" locale change restarted CAN bridge");
+                runOnMainSync(()->{try{category.set(state,"associations");show.invoke(current);}catch(Exception e){throw new RuntimeException(e);}});waitForIdleSync();
+                List<String> associationTexts=new ArrayList<>();runOnMainSync(()->texts(current.getWindow().getDecorView(),associationTexts));
+                String heading=(String)translate.invoke(null,context,"Commandes et automatismes",new Object[0]);
+                check(!associationTexts.contains("Commandes et automatismes")||heading.equals("Commandes et automatismes"),language+" untranslated association heading");
+                check(associationTexts.contains((String)translate.invoke(null,context,"Association",new Object[0])),language+" association screen was not rendered");
+                if(language.equals("en")){
+                    check("Reconnecting: ESP handshake required: Handshake required".equals(method(i18n,"message",String.class).invoke(null,"Reconnexion : Handshake ESP requis : Handshake requis")),"Nested connection status is not fully English");
+                    Class<?> pages=loader.loadClass("com.fensoft.c4.DashboardPages");
+                    Method pageTitle=method(i18n,"pageTitle",org.json.JSONArray.class,int.class);
+                    org.json.JSONArray defaults=new org.json.JSONArray().put(new org.json.JSONObject().put("id","vehicle-p01").put("title","Conduite"));
+                    check("Driving".equals(pageTitle.invoke(null,defaults,0)),"English built-in page title");
+                    defaults.getJSONObject(0).put("title","My dashboard");check("My dashboard".equals(pageTitle.invoke(null,defaults,0)),"renamed built-in page changed");
+                    defaults.getJSONObject(0).put("id","custom").put("title","Conduite");check("Conduite".equals(pageTitle.invoke(null,defaults,0)),"custom page title translated");
+                    Class<?> filter=loader.loadClass("com.fensoft.c4.DecodedValueFilter");
+                    java.lang.reflect.Constructor<?> constructor=filter.getDeclaredConstructor(String.class,String.class,String.class);constructor.setAccessible(true);
+                    Method description=method(i18n,"filterDescription",filter);
+                    check("all values".equals(description.invoke(null,constructor.newInstance("any","",""))),"English all-values filter");
+                    check("1.5 ≤ value ≤ 3".equals(description.invoke(null,constructor.newInstance("between","1.5","3"))),"English range filter and decimal point");
+                    check("value = 1.5".equals(description.invoke(null,constructor.newInstance("eq","1.5",""))),"English comparison filter");
+                }
                 Class<?> picker=loader.loadClass("com.fensoft.c4.DbcSignalPicker");Method busKey=method(picker,"canonicalBus",android.widget.Spinner.class);
                 final android.widget.Spinner[] buses={null};runOnMainSync(()->{buses[0]=new android.widget.Spinner(current);buses[0].setAdapter(new android.widget.ArrayAdapter<String>(current,android.R.layout.simple_spinner_item,new String[]{"Translated comfort","Translated CD"}));});
                 for(int index=0;index<2;index++){final int selected=index;runOnMainSync(()->buses[0].setSelection(selected));check((index==0?"Confort":"Chargeur CD").equals(busKey.invoke(null,buses[0])),language+" translated bus label leaked into canonical source key");}

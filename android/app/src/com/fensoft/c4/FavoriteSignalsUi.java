@@ -47,7 +47,7 @@ final class FavoriteSignalsUi {
     static void name(Activity a,String initial,String description,Named save){
         EditText name=new EditText(a);name.setSingleLine(true);name.setText(initial);name.selectAll();name.setContentDescription(I18n.t("Nom du signal favori"));name.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(128)});name.setImeOptions(android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI);
         AlertDialog dialog=new AlertDialog.Builder(a).setTitle(I18n.t("Nom du signal favori")).setMessage(description).setView(name).setPositiveButton(I18n.t("Enregistrer"),null).setNegativeButton(I18n.t("Annuler"),null).create();
-        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError("Indiquez un nom");return;}try{save.save(label);dialog.dismiss();}catch(Exception e){name.setError(e.getMessage());}}));dialog.show();
+        dialog.setOnShowListener(d->dialog.getButton(-1).setOnClickListener(v->{String label=name.getText().toString().trim();if(label.isEmpty()){name.setError(I18n.t("Indiquez un nom"));return;}try{save.save(label);dialog.dismiss();}catch(Exception e){name.setError(e.getMessage());}}));dialog.show();
     }
     private static void failure(Activity a,Exception e){Toast.makeText(a,e.getMessage(),Toast.LENGTH_LONG).show();}
 }

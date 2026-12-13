@@ -420,3 +420,115 @@ powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -Build
   exercises this behavior on the emulator connected to Windows CAN, with a KEY0
   command, category changes, shortcuts and activity recreation.
   It installs a test APK in the emulator and may restart the application.
+
+## Explicit C5 build profiles (2026-12-11)
+
+Use `build-esp.ps1 -Profile c5-v0.1` (default, `build-idf-v01`) or
+`-Profile c5-v1.x` (`build-idf-v1`). Shared defaults contain no silicon revision
+selection; profile defaults do. SDKs remain isolated and must not be modified.
+`setup-sdk.ps1 -Profile ... -Python <Python3.10exe>` restores either pinned SDK
+on a clean Windows runner. Shipping artifacts stay listen-only/CD-disabled.
+`package-firmware.py` validates both app images and emits an app-only bundle;
+unknown C5 revisions, other board pinouts/flash sizes and hardware deployment
+are not implicitly authorized. See README for matrix/combination commands.
+ESP-only hello/status firmware identity is documented in PROTOCOL; portable
+Windows must not claim ESP update support. No protocol write/OTA command exists.
+
+## Firmware release/dev source contract (2026-12-13)
+
+- Both silicon profiles must finish before the Android release APK is built.
+  The workflow passes `build-esp.ps1 -Version <Android manifest version>` so the
+  app descriptor is not derived from a potentially different Git description.
+- Release Android builds require the complete verified bundle at exactly the
+  Android version and embed both app-only images. Development builds reject
+  `-FirmwareBundleDirectory`, embed no firmware, and fetch a verified bundle from
+  the exact GitHub version tag by default (not latest).
+- Publish `firmware-index.json`, `c5-v0.1.bin`, and `c5-v1.x.bin` in the same
+  immutable release as the APK. No published-release overwrites or partial-profile
+  fallback. Download/cache preparation must finish before interrupting CAN or
+  entering the ROM loader; existing hardware/identity/layout/security checks stay.
+
+## Firmware alignment policy (latest user decision, 2026-12-13)
+
+- Android has no automatic-update checkbox. Choose from compatible published
+  GitHub firmware versions, defaulting to the Android version. Different stable
+  versions are automatically aligned, including a selected older stable version.
+- Never overwrite development firmware on the microcontroller: recognize
+  git-describe, -dirty/-dev and commit-hash identities. Unknown versions fail closed.
+  The ROM flasher repeats this protection before erase, not only the UI/policy.
+- Equal stable version numbers do not trigger automatic hash-based reflashing.
+  Preserve chip, revision, security, partition, pinned identity and cancellation
+  checks. Retry must not bypass development protection. ROM zero-write and stable
+  alignment tests run in hosted validation before signing.
+
+## Android-routed local maintenance (2026-12-13)
+
+- Use the operator tool documented in `../android/app/maintenance/README.md` only
+  for an explicitly authorized physical deployment. It retains the foreground
+  service and pauses/joins only its CAN USB reader; stopping the whole service in
+  instrumentation caused Android's foreground-start watchdog, without a flash.
+- Native C5 ROM status has four bytes but only the first determines success, as
+  in the pinned esptool loader. Real successful replies have reserved padding
+  `00 00 37 31`; rejecting all nonzero reserved bytes broke post-MD5 commands.
+- Configure detected 16 MiB geometry in the ROM RAM descriptor before MD5. Match
+  pinned esptool native USB RTC/SWD watchdog preparation; addresses depend on the
+  C5 silicon's ROM UART variable (legacy v0.1 versus modern v1.x).
+- A 100-percent upload can already be installed despite a later verification
+  deadline. Never blindly reflash: inspect boot version/ELF, use read-only Verify
+  for application MD5 and data checks, then activate the verified Android cache.
+  Keep no-stub/app-only, all identity/security/layout pins and preserved data.
+- Local operator provisioning is not GitHub publication and does not embed FW in
+  development APKs. The automatic updater still cannot overwrite dev firmware.
+
+## Permanent USB recovery (latest owner decision, 2026-12-13)
+
+- Owner explicitly authorized repartitioning and loss of LittleFS, then connected
+  the same C5 to PC. Preserve NVS/PHY via verified migration backups. New layout
+  and C5BL1 protocol/evidence are in [recovery/README.md](recovery/README.md).
+- New table is at 0x10000, NVS 0x11000, PHY 0x17000, application 0x20000 of size
+  0x1e0000; LittleFS remains 0x200000/0xe00000. Do not loosen legacy ROM constants
+  or silently migrate another device. Normal updates use C5BL1, app-only.
+- Initial long-read failure was fixed and physically validated: packetize <=64
+  bytes, wait before writes/flushes, terminal ZLP only after ready. Full 120 KiB
+  prefix read and actual C5BL1 app flash/readback passed; loader/table/NVS/PHY
+  unchanged. App->loader (no ROM reset), HOLD/BOOT and 30 s app heartbeat passed.
+  Frozen loader hashes and remaining Android hardware gate are in recovery README.
+
+## K706 USB and miniz findings (2026-12-13)
+
+- The head unit is Unisoc UIS7862S/UMS512, Android 10, kernel 4.14.133, MUSB HDRC
+  (`musb-sprd` parent). Enumeration/OUT can work while Bulk-IN is stuck. Whole
+  head-unit restart restored RX; application/port/cable changes alone did not.
+- **Do not read `/sys/kernel/debug/musb-hdrc.0.auto/regdump` on this unit.** A
+  read triggered a kernel Oops in `musb_regdump_show` / `musb_default_readl` and
+  reboot, confirmed in pstore. Hot-unbinding the controller is not a safe reset
+  workaround either: the child lost host role and the parent rebind rebooted the
+  unit. No driver/boot image was installed. DMA remained at its original `Y`.
+- ESP panic during DBC inflate was traced to an ABI collision: unprefixed
+  `tinfl_decompress`, `tdefl_init`, `tdefl_compress`, `mz_adler32` resolved as
+  absolute ROM symbols despite the bundled miniz objects. The project miniz
+  export shim now prefixes its public functions `rt3_`; never edit SDK ROM linker
+  files to work around this. `check_miniz_symbols.py` checks actual ELF bindings
+  in both profile builds. Native core suite passed 1064 checks with namespacing.
+- USB application presence beacons run every 2000 ms before session hello,
+  independently of host detection, bounded/nonblocking; no CAN TX. They report
+  startup phase, host detection and reset reason. Android never treats them as
+  CAN ready or update eligibility. Two-second passive receipt with zero outgoing
+  application commands was physically verified on the head unit.
+
+- DBC archive basenames must fit `CONFIG_LITTLEFS_OBJ_NAME_LEN=64` including NUL.
+  The old two-hex-hash name was 136 characters and failed physical activation.
+  New names use the entire compressed SHA256 in base64url (50 chars total),
+  retaining full raw/compressed hashes in JSON and fallback reading of legacy
+  names. Track the actual active path when replacing/deleting legacy files.
+  Native storage tests cover commit, reload, legacy read and alternate gzip
+  encoding; the core suite passes 1071 checks.
+
+- Final physical rev0.1 image is version 1.0.0, ELF
+  `3da7773f9d69bced5da6743b79001c07cecbf91fdd8e07690ab0ed3fc1f28989`,
+  bundle `dist/firmware-local-1.0.0-archive-fix`. K706 app-only C5BL1 END/hash,
+  unchanged protected prefix, actual Booting, DBC upload and 30-second stable
+  session passed. Separate read-only recovery/BOOT proved persisted DBC reload
+  and another 30-second stable session. Final passive USB beacon test received
+  three beacons at 2004 ms intervals with zero application TX bytes. Frozen v1
+  loaders were not rewritten; no permanent vendor-kernel repair is claimed.
