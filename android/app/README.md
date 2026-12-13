@@ -4,6 +4,56 @@ UI labels quoted in French below identify the application's current controls.
 English explanations describe their behavior; protocol identifiers and literal
 commands retain their original spelling.
 
+## CAN summary and dedicated settings pages
+
+The CAN category shows only three stable navigation rows: Connection, C5 firmware,
+and Diagnostics/captures. Configuration, firmware versions and diagnostics are
+native content-panel subpages with Back navigation, not dialogs or accordions.
+Status polling updates existing views; the activity owns the current route and
+unsaved draft so refresh/recreation does not replace typed text or the cursor.
+
+Connection contains USB/TCP tabs, mode-specific labelled fields and Apply. Only
+Apply changes stored connection settings. Captures/ZIP export and KEY testing live
+only in Diagnostics. The version list reads GitHub; unavailable stable releases
+remain visible disabled with a reason. The default continues following Android.
+
+Regression: `tests/run-can-settings-layout-tests.ps1 -Device <target>` exercises
+detached views, navigation/back, draft and saved-instance restoration, cursor,
+font scaling, fixed diagnostics rows and disabled choices without CAN actions.
+
+## ESP firmware sources and automatic alignment
+
+Release APKs include both C5 silicon profiles at the Android version. The workflow
+finishes both ESP builds and verifies the bundle before building/signing the APK.
+The exact index and binaries are also published as GitHub release assets.
+Development APKs embed no firmware, including when reusing release staging.
+
+The version picker reads GitHub Releases. Only stable, non-draft releases with
+`firmware-index.json`, `c5-v0.1.bin` and `c5-v1.x.bin` from the exact project/tag are
+selectable. The default is Same version as Android. There is no free-form version
+input or fallback to latest. Loading, empty, offline/error and retry states remain
+explicit. Missing legacy release assets do not make a release installable.
+
+There is no automatic-update checkbox. A connected microcontroller running a
+**different stable version** is automatically aligned to the selected version,
+including a deliberately selected older stable version. Equal versions are left
+alone even if the ELF differs. Development identifiers (git-describe, `-dirty`,
+`-dev`, or a Git hash) are preserved; unknown versions fail closed. The ROM flasher
+independently rejects development firmware before any erase, including retry paths.
+
+Before interrupting CAN, the complete bundle is downloaded, validated and cached
+in app-private storage. Cache reads recheck size/hash, version and image identity.
+Chip revision, security, partition, device identity and cancellation checks remain.
+Embedded release firmware works offline; other choices use that exact GitHub tag.
+
+Checks: `tests/run-firmware-source-tests.ps1` (repository/catalog/USB validation),
+`tests/run-c5-update-tests.ps1`, `tests/C5FlashTests.ps1`,
+`tests/run-release-workflow-tests.ps1` and `tests/run-firmware-mode-tests.ps1`.
+`tests/run-can-settings-layout-tests.ps1 -Device <target>` measures detached views
+without invoking CAN/firmware actions or modifying preferences.
+`tests/run-firmware-apk-tests.ps1` builds test-only release/dev APKs with synthetic
+images and a throwaway key, verifies their assets, and never deploys/flashes them.
+
 ## ESP plugin collection
 
 **Réglages → Plugin** (Settings → Plugin) displays Android-supplied plugins,
@@ -1036,3 +1086,17 @@ display contexts including portrait and enlarged font. It checks text ink rectan
 after Canvas transformation and fails on collision, overflow, or an incomplete
 matrix. PNG contact sheets complement this geometric check with visual inspection
 of diagrams and readability.
+
+## Explicit local C5 deployment through an Android head unit
+
+[Operator maintenance](maintenance/README.md) compiles/transfers verified local
+firmware through ADB and Android USB, with pinned ROM identity/layout checks. It is
+not a test and is used only for an explicitly requested hardware deployment. Normal
+automatic updates retain development-firmware protection; the signed operator tool
+has a separate explicit opt-in for replacing an identified development build.
+A successfully verified local bundle is cached privately and labelled Local; dev
+APKs still embed no firmware and nothing is published to GitHub by this procedure.
+
+Known ROM/IDF console lines (including colored logs and blanks) are not JSON CAN
+messages, even if delayed until after hello. They are filtered; malformed protocol
+JSON remains rejected. Heartbeat failures/timeouts re-establish the handshake.

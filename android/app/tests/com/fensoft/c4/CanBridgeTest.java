@@ -3,11 +3,31 @@ import java.io.*;
 import java.util.*;
 public class CanBridgeTest {
  public static void main(String[] args)throws Exception {
+  usbPresence();
   List<String> lines=new ArrayList<>(); CanWire.Lines parser=new CanWire.Lines();
   parser.feed("{\"a\":".getBytes("UTF-8"),lines::add); parser.feed("1}\r\n{}\n".getBytes("UTF-8"),lines::add);
   check(lines.equals(Arrays.asList("{\"a\":1}","{}")),"fragmented/concatenated lines");
   check(!CanWire.protocolCandidate("ESP-ROM:esp32c5-eco1-20240726"),"ROM boot banner before hello");
   check(CanWire.protocolCandidate(" {\"type\":\"hello\"}"),"JSON hello after ROM banner");
+  check(CanWire.serialConsoleLine("ESP-ROM:esp32c5-eco1-20240726"),"ROM banner is console noise even after handshake");
+  check(CanWire.serialConsoleLine("rst:0x15 (USB_UART_CHIP_RESET)"),"Native reset log classified without JSON parsing");
+  check(CanWire.serialConsoleLine("Core0 Saved PC:0x40800762"),"Native USB restart core log is not JSON");
+  check(CanWire.serialConsoleLine(""),"Empty serial line after handshake is not JSON");
+  check(CanWire.serialConsoleLine("\u001b[0;32mI (20) boot: app loaded\u001b[0m"),"Colored IDF boot log is console noise");
+  check(!CanWire.serialConsoleLine("{\"type\":\"can\"}"),"Never discard protocol JSON");
+  check(!CanWire.serialConsoleLine("unexpected garbage"),"Unknown post-handshake garbage remains an error");
+  check(CanWire.failedHeartbeat("error","heartbeat"),"Re-handshake after microcontroller session reset");
+  check(!CanWire.failedHeartbeat("error","a12"),"Do not disconnect for unrelated command failure");
+  check(!CanWire.acceptProtocolLine("SPI mode:DIO, clock div:1",true,true),"USB console is separate from protocol after hello");
+  check(!CanWire.acceptProtocolLine("Core0 Saved PC:0x40800762",true,true),"USB restart console does not force a JSON parse");
+  check(!CanWire.acceptProtocolLine("arbitrary serial log",true,true),"Mixed USB console is not a malformed JSON frame");
+  check(CanWire.acceptProtocolLine("unexpected garbage",false,true),"TCP protocol still rejects post-handshake garbage");
+  check(CanWire.acceptProtocolLine("{broken JSON",true,true),"Malformed JSON-shaped USB data must still reach strict parser");
+  check(CanWire.serialPreHelloNoise(true,false,"ready"),"Stale USB ready cannot establish a new session or force reopen");
+  check(CanWire.serialPreHelloNoise(true,false,"pong"),"Old USB heartbeat is ignored before new hello");
+  check(!CanWire.serialPreHelloNoise(false,false,"ready"),"TCP pre-hello protocol stays strict");
+  check(!CanWire.serialPreHelloNoise(true,true,"ready"),"Real ready reaches the handshaken session");
+  for(String type:new String[]{"hello","error","bootloader","usb_beacon"})check(!CanWire.serialPreHelloNoise(true,false,type),"Never suppress discovery/control: "+type);
   boolean rejected=false;try{parser.feed(new byte[2049],lines::add);}catch(IOException e){rejected=true;}check(rejected,"bounded lines");
   CanWire.Cursor c=new CanWire.Cursor("boot",5); c.hello("boot",3,10000000,20000);
   check(!c.accept(5),"dedup");check(c.accept(6),"contiguous");check(c.wall(8000000)==18000,"age uses clock snapshot");
@@ -73,6 +93,18 @@ public class CanBridgeTest {
   CanWire.Session replacement=transaction.attach(new CanWire.Output(){public void write(byte[] b){throw new AssertionError("old transfer reached replacement");}public void close(){}});transaction.ready(replacement);
   rejected=false;try{transaction.write(transfer,new byte[]{2});}catch(IOException e){rejected=true;}
   check(rejected&&sent.equals(java.util.Arrays.asList(1)),"DBC transaction cannot continue after reconnect");transaction.close(replacement);
+ }
+ static void usbPresence()throws Exception {
+  CanWire.UsbPresence presence=new CanWire.UsbPresence();
+  check(!presence.seen,"No presence before a beacon");
+  check(!presence.accept(true,"pong",1,"0","ready"),"Non-beacons follow normal protocol routing");
+  check(presence.accept(true,"usb_beacon",1,"18446744073709551615","starting")&&presence.seen,"USB beacon accepted before hello with unsigned uptime");
+  check(presence.accept(true,"usb_beacon",1,"2000","ready"),"Late USB beacon is harmless after hello");
+  Object[][] invalid={{false,1,"0","ready"},{true,2,"0","ready"},{true,1.0,"0","ready"},{true,"1","0","ready"},{true,1,0,"ready"},{true,1,"-1","ready"},{true,1,"18446744073709551616","ready"},{true,1,"1","other"}};
+  for(Object[] fields:invalid){boolean rejected=false;CanWire.UsbPresence fresh=new CanWire.UsbPresence();try{fresh.accept((Boolean)fields[0],"usb_beacon",fields[1],fields[2],fields[3]);}catch(IOException e){rejected=true;}check(rejected&&!fresh.seen,"Invalid/TCP beacon cannot report presence");}
+  CanWire.Sessions sessions=new CanWire.Sessions();CanWire.Session token=sessions.attach(new CanWire.Output(){public void write(byte[] b){}public void close(){}});
+  presence.accept(true,"usb_beacon",1,"2001","ready");boolean rejected=false;try{sessions.capture(true);}catch(IOException e){rejected=true;}
+  check(rejected&&!token.ready,"Presence never makes a CAN session ready");sessions.close(token);
  }
  static void check(boolean ok,String message){if(!ok)throw new AssertionError(message);}
  static void keyTestCountdown()throws Exception{

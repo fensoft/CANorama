@@ -4,9 +4,25 @@ import java.security.*;
 import java.util.zip.*;
 /** Transport-independent, bounded protocol primitives. */
 final class CanWire {
+ static boolean serialPreHelloNoise(boolean serial,boolean handshaken,String type){return serial&&!handshaken&&!"hello".equals(type)&&!"error".equals(type)&&!"bootloader".equals(type)&&!"usb_beacon".equals(type);}
  static final int RAW_LIMIT=2*1024*1024, ZIP_LIMIT=1024*1024;
  // ROM banners can precede application startup when opening the native USB port.
+ static boolean serialConsoleLine(String line){String value=line.replaceAll("\\x1B\\[[0-9;]*m","").trim();return value.isEmpty()||value.startsWith("ESP-ROM:")||value.startsWith("Build:")||value.startsWith("rst:")||value.startsWith("Saved PC:")||value.matches("Core[0-9]+ Saved PC:.*")||value.startsWith("SPIWP:")||value.startsWith("mode:")||value.startsWith("load:")||value.startsWith("entry ")||value.matches("[EWI] \\([0-9]+\\).*");}
+ static boolean failedHeartbeat(String type,String rid){return "error".equals(type)&&"heartbeat".equals(rid);}
+ // Native USB Serial/JTAG multiplexes firmware console text and JSON objects.
+ static boolean acceptProtocolLine(String line,boolean serial,boolean handshaken){return protocolCandidate(line)||(!serial&&handshaken);}
  static boolean protocolCandidate(String line){return line.trim().startsWith("{");}
+ // Presence is not a hello, heartbeat, identity or session-ready transition.
+ static final class UsbPresence {
+  boolean seen;
+  boolean accept(boolean serial,String type,Object version,Object uptime,Object phase)throws IOException {
+   if(!"usb_beacon".equals(type))return false;
+   if(!serial||!(version instanceof Integer||version instanceof Long)||((Number)version).longValue()!=1||!(uptime instanceof String)||!(phase instanceof String))throw new IOException("Invalid USB presence beacon");
+   String counter=(String)uptime;
+   if(!counter.matches("[0-9]{1,20}")||counter.length()==20&&counter.compareTo("18446744073709551615")>0||!("starting".equals(phase)||"ready".equals(phase)))throw new IOException("Invalid USB presence beacon");
+   seen=true;return true;
+  }
+ }
  static boolean dbcUploadRequired(String local,String remote)throws IOException {if(local==null||!local.matches("[0-9a-f]{64}")||remote==null||!remote.isEmpty()&&!remote.matches("[0-9a-f]{64}"))throw new IOException("Empreinte DBC invalide");return !local.equals(remote);}
  interface Output extends Closeable {void write(byte[] bytes)throws IOException;}
  interface Guard {void check()throws IOException;}

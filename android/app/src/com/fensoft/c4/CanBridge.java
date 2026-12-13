@@ -19,11 +19,12 @@ final class CanBridge implements Closeable {
  interface KeyTarget extends KeyTestSequence.Binding {void pulse(KeyTestSequence run)throws Exception;void release(CanWire.Guard guard)throws Exception;}
  private static final String USB_PERMISSION="com.fensoft.c4.CAN_USB_PERMISSION";
  private final Context context;private final Listener listener;private final SharedPreferences prefs;
+ private final C5FirmwareUpdater firmware;
  private final DbcReference reference;private volatile String dbcStatus="";
  private volatile CanWire.Session pulseSession;private volatile boolean pulseSupported;private KeyTestOverlay keyTestOverlay;
  private final Object lifecycle=new Object();
  private final CanWire.Sessions sessions=new CanWire.Sessions();
- private volatile boolean stopped;private volatile Thread thread;private volatile long lifecycleVersion;
+ private volatile boolean stopped,operatorMaintenance;private volatile Thread thread;private volatile long lifecycleVersion;
  private volatile String permissionRequested="",status="Déconnecté",lastError="";private volatile boolean connected;
  private final java.util.concurrent.atomic.AtomicLong request=new java.util.concurrent.atomic.AtomicLong();
  private final Map<String,Reply> pending=new ConcurrentHashMap<>();
@@ -35,9 +36,9 @@ final class CanBridge implements Closeable {
  private volatile CanWire.Session pluginLogSession;
  private volatile String pluginStatus="Plugin : non connecté";
  private volatile String captureStatus="";
- private final BroadcastReceiver receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){if(USB_PERMISSION.equals(i.getAction())&&i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false))restart();else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction()))restart();}};
+ private final BroadcastReceiver receiver=new BroadcastReceiver(){public void onReceive(Context c,Intent i){if(operatorMaintenance||(firmware!=null&&firmware.busy()))return;if(USB_PERMISSION.equals(i.getAction())&&i.getBooleanExtra(UsbManager.EXTRA_PERMISSION_GRANTED,false))restart();else if(UsbManager.ACTION_USB_DEVICE_DETACHED.equals(i.getAction()))restart();}};
  CanBridge(Context c,Listener listener){this(c,listener,()->VehicleDbc.getInstance(c.getApplicationContext()).bridgeBytes());}
- CanBridge(Context c,Listener listener,DbcReference reference){context=c.getApplicationContext();this.listener=listener;this.reference=reference;prefs=context.getSharedPreferences("can_bridge",0);IntentFilter filter=new IntentFilter(USB_PERMISSION);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);context.registerReceiver(receiver,filter);restart();}
+ CanBridge(Context c,Listener listener,DbcReference reference){context=c.getApplicationContext();this.listener=listener;this.reference=reference;prefs=context.getSharedPreferences("can_bridge",0);firmware=new C5FirmwareUpdater(context,USB_PERMISSION,()->{if(!stopped&&"usb".equals(prefs.getString("mode","tcp")))restart();});IntentFilter filter=new IntentFilter(USB_PERMISSION);filter.addAction(UsbManager.ACTION_USB_DEVICE_DETACHED);context.registerReceiver(receiver,filter);restart();}
  private static final class Reply {
   final CanWire.Session session;private final CountDownLatch ready=new CountDownLatch(1);private JSONObject value;private Exception error;
   Reply(CanWire.Session session){this.session=session;}
@@ -47,16 +48,16 @@ final class CanBridge implements Closeable {
  }
  private interface Link extends CanWire.Output {int read(byte[] b)throws IOException;}
  private static final class Connection {
-  final CanWire.Session token;final Link link;final CanWire.Cursor cursor;boolean hello,captureSupported,captureStarted,pluginSupported,pluginStarted,pluginCollections,pluginLogs;
+  final CanWire.Session token;final Link link;final CanWire.Cursor cursor;final CanWire.UsbPresence presence=new CanWire.UsbPresence();long lastHeartbeat=android.os.SystemClock.elapsedRealtime();boolean hello,captureSupported,captureStarted,pluginSupported,pluginStarted,pluginCollections,pluginLogs;
   Connection(CanWire.Session token,Link link,CanWire.Cursor cursor){this.token=token;this.link=link;this.cursor=cursor;}
  }
- String summary(){return I18n.message(status+(dbcStatus.isEmpty()?"":"\n"+dbcStatus)+(captureStatus.isEmpty()?"":"\n"+captureStatus)+(lastError.isEmpty()?"":"\n"+lastError));}
+ String summary(){return I18n.message(status+(dbcStatus.isEmpty()?"":"\n"+dbcStatus)+(captureStatus.isEmpty()?"":"\n"+captureStatus)+(lastError.isEmpty()?"":"\n"+lastError))+(firmware.status().isEmpty()?"":"\n"+firmware.status());}
  private void state(boolean up,String text){connected=up;status=text;if(!up)dbcStatus="";listener.state(up,text);}
  private void dbcState(CanWire.Session session,String text)throws IOException{synchronized(lifecycle){sessions.require(session);dbcStatus=text;}}
  void restart(){
   Thread oldThread,next=null;CanWire.Session old;long version;
   synchronized(lifecycle){
-   if(stopped)return;version=++lifecycleVersion;oldThread=thread;thread=null;old=sessions.detach();pulseSession=null;pulseSupported=false;
+   if(stopped||firmware.busy()||operatorMaintenance)return;version=++lifecycleVersion;oldThread=thread;thread=null;old=sessions.detach();pulseSession=null;pulseSupported=false;
    if(prefs.getBoolean("enabled",false)){final long ownerVersion=version;next=new Thread(()->run(ownerVersion),"can-bridge");thread=next;}
   }
   if(oldThread!=null)oldThread.interrupt();disconnect(old);state(false,next==null?"Déconnecté":"Connexion…");
@@ -69,7 +70,9 @@ final class CanBridge implements Closeable {
   sessions.close(token);
   for(Map.Entry<String,Reply> entry:pending.entrySet())if(entry.getValue().session==token&&pending.remove(entry.getKey(),entry.getValue()))entry.getValue().fail(new IOException("Liaison fermée ; commande non rejouée"));
  }
- private boolean owns(long version){return !stopped&&lifecycleVersion==version&&thread==Thread.currentThread();}
+ private boolean owns(long version){return !stopped&&!operatorMaintenance&&lifecycleVersion==version&&thread==Thread.currentThread();}
+ private static final class FirmwareRequest extends IOException {final UsbDevice device;final JSONObject hello;FirmwareRequest(UsbDevice device,JSONObject hello){super("C5 firmware inspection requested");this.device=device;this.hello=hello;}}
+ private static final class RecoveryRequest extends IOException {final UsbDevice device;final JSONObject hello;RecoveryRequest(UsbDevice device,JSONObject hello){super("C5 recovery detected");this.device=device;this.hello=hello;}}
  private void run(long version){
   Thread owner=Thread.currentThread();int failures=0;
   while(owns(version)&&!owner.isInterrupted()){
@@ -88,12 +91,23 @@ final class CanBridge implements Closeable {
      int n=opened.read(buffer);if(n<0)throw new EOFException("Source déconnectée");
      if(n>0){lastRx=android.os.SystemClock.elapsedRealtime();lines.feed(Arrays.copyOf(buffer,n),value->line(value,session));}
      long now=android.os.SystemClock.elapsedRealtime();
-     if(!session.hello&&now-openedAt>15000)throw new IOException("Handshake CAN absent");
+     if(!session.hello&&now-openedAt>15000)throw new IOException(session.presence.seen?CanLinkTexts.get(context,"usb_handshake_missing"):"Handshake CAN absent");
      if(!session.hello&&now-lastHello>=1000){send(session.token,new JSONObject().put("type","hello").put("version",1).put("boot",cursor.boot).put("after",Long.toString(cursor.seq)));lastHello=now;}
-     if(now-lastRx>15000)throw new IOException("Source silencieuse");
-     if(now-lastPing>=5000){send(session.token,new JSONObject().put("type","ping").put("rid","heartbeat"));lastPing=now;}
+     if(now-lastRx>15000||(session.hello&&now-session.lastHeartbeat>15000))throw new IOException("Source silencieuse");
+     if(session.hello&&now-lastPing>=5000){send(session.token,new JSONObject().put("type","ping").put("rid","heartbeat"));lastPing=now;}
      if(connected)failures=0;
     }
+   }catch(RecoveryRequest requested){
+    if(connection!=null){disconnect(connection.token);connection=null;}
+    if(!owns(version))return;
+    try{firmware.recovery(requested.device,requested.hello,false,()->!owns(version),text->state(false,text));lastError="";}catch(Exception error){lastError=error.getMessage()==null?error.toString():error.getMessage();state(false,"Recovery failed: "+lastError);}
+    failures=0;
+   }catch(FirmwareRequest requested){
+    if(connection!=null){disconnect(connection.token);connection=null;}
+    if(!owns(version))return;
+    state(false,"Déconnecté");
+    try{firmware.update(requested.device,requested.hello,()->!owns(version),text->state(false,text));lastError="";}catch(Exception error){lastError=error.getMessage()==null?error.toString():error.getMessage();}
+    failures=0;
    }catch(Exception e){if(!owns(version))return;lastError=e.getMessage()==null?e.toString():e.getMessage();state(false,"Reconnexion : "+lastError);}
    finally{if(connection!=null)disconnect(connection.token);}
    if(!owns(version))return;
@@ -102,13 +116,27 @@ final class CanBridge implements Closeable {
  }
  private void line(String line,Connection connection)throws IOException {
   sessions.require(connection.token);CanWire.Cursor cursor=connection.cursor;
-  if(!connection.hello&&!CanWire.protocolCandidate(line))return;
+  if(!CanWire.acceptProtocolLine(line,connection.link instanceof UsbLink,connection.hello)){if(!line.trim().isEmpty())android.util.Log.i("CanBridgeConsole",line);return;}
   try{
+   if(connection.link instanceof UsbLink&&!connection.hello&&line.startsWith("{\"type\":\"bootloader\"")){try{new JSONObject(line);}catch(JSONException partial){android.util.Log.i("CanBridgeConsole","Discarded partial recovery announcement");return;}}
    JSONObject m=new JSONObject(line);String type=m.getString("type");
+   if(connection.presence.accept(connection.link instanceof UsbLink,type,m.opt("version"),m.opt("uptime_ms"),m.opt("phase"))){
+    if(!connection.hello)state(false,CanLinkTexts.get(context,"usb_detected"));
+    return;
+   }
+   if(type.equals("bootloader")&&connection.link instanceof UsbLink){
+    if(m.optInt("protocol")!=1||!"C5BL1".equals(m.optString("loader")))throw new IOException("Unsupported recovery loader");
+    state(false,"Bootloader detected");sessions.write(connection.token,C5RecoveryWire.command(1,"HOLD").getBytes("US-ASCII"));
+    throw new RecoveryRequest(((UsbLink)connection.link).device,m);
+   }
+   if(type.equals("bl_reply")&&connection.link instanceof UsbLink&&!connection.hello)return;
+   if(connection.hello&&CanWire.failedHeartbeat(type,m.optString("rid")))throw new IOException("Handshake ESP requis : "+m.optString("message"));
+   if(CanWire.serialPreHelloNoise(connection.link instanceof UsbLink,connection.hello,type))return;
    if(!connection.hello&&!type.equals("hello")&&!type.equals("error"))throw new IOException("Handshake hello attendu");
    if(type.equals("hello")){
     if(connection.hello)throw new IOException("Hello répété");connection.hello=true;
-    if(m.getInt("version")!=1)throw new IOException("Version protocole incompatible");
+    if(m.getInt("version")!=1)throw new IOException("Version protocole incompatible");connection.lastHeartbeat=android.os.SystemClock.elapsedRealtime();
+    if(connection.link instanceof UsbLink&&firmware.shouldInspect(m,((UsbLink)connection.link).device))throw new FirmwareRequest(((UsbLink)connection.link).device,m);
     cursor.hello(m.getString("boot"),decimal(m,"oldest"),decimal(m,"clock_us"),System.currentTimeMillis());saveCursor(connection);
     synchronized(lifecycle){sessions.require(connection.token);pulseSession=connection.token;pulseSupported=Boolean.TRUE.equals(m.opt("key_pulse"));}
     connection.captureSupported=Boolean.TRUE.equals(m.opt("capture_gzip"));
@@ -116,6 +144,7 @@ final class CanBridge implements Closeable {
     connection.pluginCollections=m.optInt("esp_plugins_version",1)>=2;
     connection.pluginLogs=Boolean.TRUE.equals(m.opt("plugin_logs"));
     dbc.execute(()->syncDbc(connection.token,m.optJSONObject("dbc")));
+   }else if(type.equals("pong")&&"heartbeat".equals(m.optString("rid"))){connection.lastHeartbeat=android.os.SystemClock.elapsedRealtime();
    }else if(type.equals("gap")){
     cursor.gap(decimal(m,"oldest"));saveCursor(connection);lastError="Lacune CAN : "+m.optString("lost")+" pertes";
    }else if(type.equals("ready")){
@@ -138,7 +167,7 @@ final class CanBridge implements Closeable {
      if(type.equals("error"))result.fail(new IOException(m.optString("code")+": "+m.optString("message")));else result.complete(m);
     }
    }
-  }catch(IOException e){throw e;}catch(Exception e){throw new IOException("Protocole invalide",e);}
+  }catch(IOException e){throw e;}catch(Exception e){android.util.Log.w("CanBridgeProtocol","Invalid message: "+line,e);throw new IOException("Protocole invalide",e);}
  }
  private static long decimal(JSONObject m,String key)throws Exception {Object v=m.get(key);if(!(v instanceof String)||!((String)v).matches("[0-9]+"))throw new IOException("Compteur invalide : "+key);return Long.parseLong((String)v);}
  private static int integer(JSONObject m,String key)throws Exception {Object v=m.get(key);if(!(v instanceof Number))throw new IOException("Entier requis : "+key);double n=((Number)v).doubleValue();if(Double.isNaN(n)||Double.isInfinite(n)||n!=Math.rint(n)||n<Integer.MIN_VALUE||n>Integer.MAX_VALUE)throw new IOException("Entier invalide : "+key);return (int)n;}
@@ -302,28 +331,57 @@ final class CanBridge implements Closeable {
    final String text=result;activity.runOnUiThread(()->Toast.makeText(activity,text,Toast.LENGTH_LONG).show());
   },"can-captures-export").start();
  }
- private Link open()throws Exception {if(!prefs.getString("mode","tcp").equals("usb")){Socket socket=new Socket();socket.connect(new InetSocketAddress(prefs.getString("host","192.168.1.10"),prefs.getInt("port",29500)),5000);socket.setTcpNoDelay(true);socket.setSoTimeout(1000);return new Link(){public int read(byte[] b)throws IOException{try{return socket.getInputStream().read(b);}catch(SocketTimeoutException e){return 0;}}public void write(byte[] b)throws IOException{socket.getOutputStream().write(b);socket.getOutputStream().flush();}public void close()throws IOException{socket.close();}};}UsbManager manager=(UsbManager)context.getSystemService(Context.USB_SERVICE);String selected=prefs.getString("usb","");for(UsbDevice device:manager.getDeviceList().values())if(compatible(device)&&(selected.isEmpty()||selected.equals(device.getDeviceName()))){if(!manager.hasPermission(device)){Intent intent=new Intent(USB_PERMISSION).setPackage(context.getPackageName());int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?0x02000000:0);if(!permissionRequested.equals(device.getDeviceName())){permissionRequested=device.getDeviceName();manager.requestPermission(device,PendingIntent.getBroadcast(context,0,intent,flags));}throw new IOException("Autorisation USB requise");}return new UsbLink(manager,device);}throw new IOException("ESP32-C5 USB Serial/JTAG absent");}
- private static boolean compatible(UsbDevice d){if(d.getVendorId()!=0x303a||d.getProductId()!=0x1001)return false;for(int i=0;i<d.getInterfaceCount();i++)if(d.getInterface(i).getInterfaceClass()==10)return true;return false;}
- private static final class UsbLink implements Link {final UsbDeviceConnection connection;final UsbInterface data;final UsbEndpoint input,output;volatile boolean closed;
-  UsbLink(UsbManager manager,UsbDevice device)throws IOException {connection=manager.openDevice(device);if(connection==null)throw new IOException("Ouverture USB refusée");UsbInterface found=null,control=null;UsbEndpoint in=null,out=null;for(int i=0;i<device.getInterfaceCount();i++){UsbInterface it=device.getInterface(i);if(it.getInterfaceClass()==2)control=it;if(it.getInterfaceClass()==10){found=it;for(int j=0;j<it.getEndpointCount();j++){UsbEndpoint ep=it.getEndpoint(j);if(ep.getType()==UsbConstants.USB_ENDPOINT_XFER_BULK){if(ep.getDirection()==UsbConstants.USB_DIR_IN)in=ep;else out=ep;}}}}data=found;input=in;output=out;if(data==null||in==null||out==null||!connection.claimInterface(data,true)){connection.close();throw new IOException("Interface CDC-ACM indisponible");}if(control!=null){connection.claimInterface(control,true);byte[] coding={(byte)0x00,(byte)0xc2,1,0,0,0,8};connection.controlTransfer(0x21,0x20,0,control.getId(),coding,7,1000);connection.controlTransfer(0x21,0x22,3,control.getId(),null,0,1000);}}
-  public int read(byte[] b)throws IOException {if(closed)throw new IOException("USB fermé");int n=connection.bulkTransfer(input,b,b.length,1000);return Math.max(0,n);}
-  public void write(byte[] b)throws IOException {int offset=0;while(offset<b.length){int n=connection.bulkTransfer(output,b,offset,b.length-offset,2000);if(n<=0)throw new IOException("Écriture USB interrompue");offset+=n;}}
-  public void close(){closed=true;connection.releaseInterface(data);connection.close();}}
- void settings(Activity activity,LinearLayout parent,Runnable refresh){
-  SettingsUi.status(activity,parent,summary());
-  button(activity,parent,I18n.t("Configurer USB / TCP"),()->configure(activity,refresh));
-  button(activity,parent,prefs.getBoolean("enabled",false)?I18n.t("Déconnecter"):I18n.t("Connecter"),()->{prefs.edit().putBoolean("enabled",!prefs.getBoolean("enabled",false)).commit();permissionRequested="";restart();refresh.run();});
-  SettingsUi.status(activity,parent,I18n.t("Synchronisation DBC automatique à la connexion")).setTag(null);
-  button(activity,parent,I18n.t("Tester les sorties KEY"),()->{if(keyTestOverlay==null)keyTestOverlay=new KeyTestOverlay(context,this);keyTestOverlay.show(activity);});
-  SettingsUi.status(activity,parent,I18n.t("Archives autonomes récupérées : ")+CanCaptureArchive.completed(captureDirectory()).length);
-  button(activity,parent,I18n.t("Exporter les archives autonomes gzip (ZIP)"),()->activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703));
+ private Link open()throws Exception {if(!prefs.getString("mode","tcp").equals("usb")){Socket socket=new Socket();socket.connect(new InetSocketAddress(prefs.getString("host","192.168.1.10"),prefs.getInt("port",29500)),5000);socket.setTcpNoDelay(true);socket.setSoTimeout(1000);return new Link(){public int read(byte[] b)throws IOException{try{return socket.getInputStream().read(b);}catch(SocketTimeoutException e){return 0;}}public void write(byte[] b)throws IOException{socket.getOutputStream().write(b);socket.getOutputStream().flush();}public void close()throws IOException{socket.close();}};}UsbManager manager=(UsbManager)context.getSystemService(Context.USB_SERVICE);String selected=prefs.getString("usb","");if(selected.isEmpty()){int count=0;for(UsbDevice candidate:manager.getDeviceList().values())if(compatible(candidate))count++;if(count>1)throw new IOException(CanLinkTexts.get(context,"usb_ambiguous"));}for(UsbDevice device:manager.getDeviceList().values())if(compatible(device)&&(selected.isEmpty()||selected.equals(device.getDeviceName()))){if(!manager.hasPermission(device)){Intent intent=new Intent(USB_PERMISSION).setPackage(context.getPackageName());int flags=PendingIntent.FLAG_UPDATE_CURRENT|(Build.VERSION.SDK_INT>=31?0x02000000:0);if(!permissionRequested.equals(device.getDeviceName())){permissionRequested=device.getDeviceName();manager.requestPermission(device,PendingIntent.getBroadcast(context,0,intent,flags));}throw new IOException("Autorisation USB requise");}return new UsbLink(manager,device);}throw new IOException("ESP32-C5 USB Serial/JTAG absent");}
+ static boolean compatible(UsbDevice d){if(d.getVendorId()!=0x303a||d.getProductId()!=0x1001)return false;for(int i=0;i<d.getInterfaceCount();i++)if(d.getInterface(i).getInterfaceClass()==10)return true;return false;}
+ private static final class UsbLink implements Link {
+  final UsbDevice device;private final C5RomUsb stream;
+  UsbLink(UsbManager manager,UsbDevice device)throws IOException{this.device=device;stream=new C5RomUsb(manager,device);}
+  public int read(byte[] bytes)throws IOException{return stream.read(bytes,1000);}
+  public void write(byte[] bytes)throws IOException{stream.write(bytes);}
+  public void close(){stream.close();}
+ }
+ /** Explicit operator-only ownership: retain foreground service and all preferences. */
+ Closeable pauseForOperatorMaintenance()throws IOException{
+  Thread previous;
+  synchronized(lifecycle){if(stopped||operatorMaintenance||firmware.busy())throw new IOException("CAN/firmware owner unavailable for maintenance");operatorMaintenance=true;previous=thread;}
+  stopCurrent();
+  try{if(previous!=null)previous.join(5000);}catch(InterruptedException e){Thread.currentThread().interrupt();operatorMaintenance=false;restart();throw new IOException("Maintenance cancelled",e);}
+  if(previous!=null&&previous.isAlive()){operatorMaintenance=false;restart();throw new IOException("CAN owner did not release USB");}
+  return ()->{operatorMaintenance=false;restart();};
+ }
+ void operatorFirmwareCacheChanged(){if(operatorMaintenance)firmware.operatorCacheChanged();}
+ void settings(Activity activity,LinearLayout parent,CanSettingsState state){
+  CanSettingsLayout layout=new CanSettingsLayout(activity,state,new CanSettingsLayout.Actions(){
+   public CanConnectionOptions options(){return new CanConnectionOptions(prefs.getString("mode","tcp"),prefs.getString("host","192.168.1.10"),prefs.getInt("port",29500),prefs.getString("usb",""));}
+   public void apply(CanConnectionOptions selected){
+    if(firmware.busy()||operatorMaintenance)return;stopCurrent();prefs.edit().putString("mode",selected.mode).putString("host",selected.host).putInt("port",selected.port).putString("usb",selected.usb).putString("boot","").putLong("seq",0).commit();permissionRequested="";restart();refreshSettings(parent);
+   }
+   public void toggle(){if(firmware.busy()||operatorMaintenance)return;prefs.edit().putBoolean("enabled",!prefs.getBoolean("enabled",false)).commit();permissionRequested="";restart();refreshSettings(parent);}
+   public void version(String selected)throws IOException{if(operatorMaintenance)throw new IOException("Operator maintenance active");firmware.selectVersion(selected);refreshSettings(parent);}
+   public void keyTest(){if(firmware.busy()||operatorMaintenance)return;if(keyTestOverlay==null)keyTestOverlay=new KeyTestOverlay(context,CanBridge.this);keyTestOverlay.show(activity);}
+   public void export(){if(firmware.busy()||operatorMaintenance)return;activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703);}
+  });
+  parent.addView(layout,new LinearLayout.LayoutParams(-1,-2));refreshSettings(parent);firmware.prepare();
+ }
+ void refreshSettings(android.view.View root){
+  android.view.View found=root.findViewWithTag("can-settings-layout");if(!(found instanceof CanSettingsLayout))return;CanSettingsLayout layout=(CanSettingsLayout)found;
+  CanSettingsLayout.Snapshot model=new CanSettingsLayout.Snapshot();model.connection=I18n.message(status);model.endpoint="usb".equals(prefs.getString("mode","tcp"))?"USB \u00b7 ESP32-C5":"TCP \u00b7 "+prefs.getString("host","192.168.1.10")+":"+prefs.getInt("port",29500);
+  model.firmware=firmware.settingsStatus();model.target=firmware.versionLabel();model.running=firmware.reportedVersion();model.androidVersion=firmware.androidVersion();model.selection=firmware.selectionOverride();model.enabled=prefs.getBoolean("enabled",false);model.busy=firmware.busy()||operatorMaintenance;model.progress=firmware.progressPercent();model.captures=CanCaptureArchive.completed(captureDirectory()).length;
+  { // Every snapshot has the fixed diagnostic rows before entering that page.
+   model.connectionInfo=new String[][]{
+    {CanLinkTexts.get(context,"connection"),model.endpoint},
+    {CanLinkTexts.get(context,"usb_device"),prefs.getString("usb","").isEmpty()?CanLinkTexts.get(context,"usb_auto"):prefs.getString("usb","")},
+    {CanLinkTexts.get(context,"status"),I18n.message(status)},
+    {"DBC",I18n.message(dbcStatus)},
+    {CanLinkTexts.get(context,"error"),I18n.message(lastError)}
+   };model.firmwareInfo=firmware.information();
+  }
+  layout.update(model);
  }
  private void stopCurrent(){
   Thread oldThread;CanWire.Session old;
   synchronized(lifecycle){++lifecycleVersion;oldThread=thread;thread=null;old=sessions.detach();pulseSession=null;pulseSupported=false;}
   if(oldThread!=null)oldThread.interrupt();disconnect(old);
  }
- private static void button(Activity a,LinearLayout p,String label,Runnable task){SettingsUi.action(a,p,label,task);}
- private void configure(Activity a,Runnable refresh){LinearLayout fields=new LinearLayout(a);fields.setOrientation(1);Spinner mode=new Spinner(a);mode.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,I18n.labels(new String[]{"TCP IP:port","USB ESP32-C5 natif"})));mode.setSelection(prefs.getString("mode","tcp").equals("usb")?1:0);fields.addView(mode);EditText host=new EditText(a);host.setSingleLine();host.setHint(I18n.t("Adresse IP Windows"));host.setText(prefs.getString("host","192.168.1.10"));fields.addView(host);EditText port=new EditText(a);port.setInputType(2);port.setText(Integer.toString(prefs.getInt("port",29500)));fields.addView(port);ArrayList<String> devices=new ArrayList<>();for(UsbDevice d:((UsbManager)context.getSystemService(Context.USB_SERVICE)).getDeviceList().values())if(compatible(d))devices.add(d.getDeviceName());Spinner usb=new Spinner(a);usb.setAdapter(new ArrayAdapter<String>(a,android.R.layout.simple_spinner_dropdown_item,devices));int pos=devices.indexOf(prefs.getString("usb",""));if(pos>=0)usb.setSelection(pos);fields.addView(usb);new AlertDialog.Builder(a).setTitle(I18n.t("Transport CAN")).setView(fields).setNegativeButton(I18n.t("Annuler"),null).setPositiveButton(I18n.t("Enregistrer"),(d,w)->{try{int n=Integer.parseInt(port.getText().toString());if(n<1||n>65535||host.getText().toString().trim().isEmpty())throw new IllegalArgumentException();stopCurrent();prefs.edit().putString("mode",mode.getSelectedItemPosition()==1?"usb":"tcp").putString("host",host.getText().toString().trim()).putInt("port",n).putString("usb",usb.getSelectedItem()==null?"":usb.getSelectedItem().toString()).putString("boot","").putLong("seq",0).commit();permissionRequested="";restart();refresh.run();}catch(Exception e){Toast.makeText(a,I18n.t("Adresse ou port invalide"),1).show();}}).show();}
- public void close(){synchronized(lifecycle){stopped=true;}stopCurrent();if(keyTestOverlay!=null)keyTestOverlay.shutdown();dbc.shutdownNow();captures.shutdownNow();plugins.shutdownNow();context.unregisterReceiver(receiver);state(false,"Arrêté");}
+ public void close(){synchronized(lifecycle){stopped=true;}firmware.close();stopCurrent();if(keyTestOverlay!=null)keyTestOverlay.shutdown();dbc.shutdownNow();captures.shutdownNow();plugins.shutdownNow();context.unregisterReceiver(receiver);state(false,"Arrêté");}
 }

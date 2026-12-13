@@ -23,7 +23,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         if("CAN logger".equals(page)&&live!=null&&canDbcInfo!=null){
             // Background DBC/status updates must not replace the active search editor.
             canDbcInfo.setText(vehicleDbc.summary());refreshCaptureStatus();renderCanLog();
-        }else showScreen();
+        }else if("Réglages".equals(page)&&"can".equals(settingsState.category)&&settingsPanel!=null){if(SimulationService.canBridge!=null)SimulationService.canBridge.refreshSettings(settingsPanel);}
+        else showScreen();
     }
     @Override public void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -36,7 +37,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         vehicleStore=new VehicleStore(this);
         loadData();
         settingsState.category=getPreferences(MODE_PRIVATE).getString("settings_category","can");
-        settingsState.restore(saved);
+        settingsState.restore(saved);canSettingsState.restore(saved);
         layoutEditing=saved!=null&&saved.getBoolean("dashboard.editing",false);
         if(saved!=null){canSearch=saved.getString("can.search","");canLatest=saved.getBoolean("can.latest",false);if("CAN logger".equals(saved.getString("settings.screen")))page="CAN logger";}
         if(saved!=null&&"Réglages".equals(saved.getString("settings.screen")))page="Réglages";
@@ -77,6 +78,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private long lastDashboardClick;
     private SettingsPanel settingsPanel;
     private final SettingsPanel.State settingsState=new SettingsPanel.State();
+    private final CanSettingsState canSettingsState=new CanSettingsState();
     private TextView trash;
     private final ArrayList<String> shortcuts=new ArrayList<>();
     private final Set<String> expandedAssociations=new HashSet<>();
@@ -85,7 +87,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private GaugeView speedGauge,rpmGauge,tempGauge,consumptionGauge;
     private DashboardGrid dashboardGrid;
     private DashboardBackupUi dashboardBackup;
-    private final android.content.BroadcastReceiver navigationActions=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){if(i.getStringExtra("action")!=null&&i.getStringExtra("action").startsWith("Focus ")){UiNavigation.focus(MainActivity.this,i.getStringExtra("action"));return;}if("Accueil Android".equals(i.getStringExtra("action"))){while(UiNavigation.closeTop()){}page="Trajet";showScreen();}else if(!UiNavigation.closeTop()){page="Trajet";showScreen();}}};
+    private final android.content.BroadcastReceiver navigationActions=new android.content.BroadcastReceiver(){public void onReceive(android.content.Context c,android.content.Intent i){if(i.getStringExtra("action")!=null&&i.getStringExtra("action").startsWith("Focus ")){UiNavigation.focus(MainActivity.this,i.getStringExtra("action"));return;}if("Accueil Android".equals(i.getStringExtra("action"))){while(UiNavigation.closeTop()){}page="Trajet";showScreen();}else if(!UiNavigation.closeTop()&&!backCanSettings()){page="Trajet";showScreen();}}};
     private final ArrayList<Sample> history=new ArrayList<>();
     private String lastButton = "", output = "ouverte";
     private AppUpdater updater;
@@ -206,7 +208,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);
         int pad=SettingsUi.dp(this,18);card.setPadding(pad,pad,pad,pad);card.setBackground(SettingsUi.surface(this,surfaceColor(theme().surface),12));
         parent.addView(card,new LinearLayout.LayoutParams(-1,-2));
-        TextView title=SettingsUi.label(this,heading,24,theme().accent);title.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(title);
+        if(!heading.isEmpty()){TextView title=SettingsUi.label(this,heading,24,theme().accent);title.setTypeface(null,android.graphics.Typeface.BOLD);card.addView(title);}
         if(!description.isEmpty()){TextView detail=SettingsUi.label(this,description,15,theme().muted);detail.setPadding(0,SettingsUi.dp(this,7),0,SettingsUi.dp(this,14));detail.setLineSpacing(SettingsUi.dp(this,2),1f);card.addView(detail);}return card;
     }
     private void settingsAction(LinearLayout card,String label,Runnable task){SettingsUi.action(this,card,label,task);}
@@ -222,8 +224,8 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
                 EspPluginsSettings.render(this,plugins);break;
             }
             case "can":{
-                LinearLayout can=settingsCard(parent,I18n.t("Liaison CAN"),I18n.t("Connecter l’autoradio à l’ESP en USB ou au simulateur Windows par IP."));
-                if(SimulationService.canBridge!=null){SimulationService.canBridge.settings(this,can,()->showScreen());live=(TextView)can.findViewWithTag(SettingsUi.STATUS_TAG);}
+                LinearLayout can=settingsCard(parent,"","");
+                if(SimulationService.canBridge!=null){SimulationService.canBridge.settings(this,can,canSettingsState);live=(TextView)can.findViewWithTag(SettingsUi.STATUS_TAG);}
                 else SettingsUi.status(this,can,I18n.t("Démarrage du service CAN…"));
                 break;
             }
@@ -503,7 +505,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         page="Apprendre";showScreen();
     }
     private void returnFromLearning(){closeSignalLearning();settingsState.category="favorites";page="Réglages";showScreen();}
-    @Override public void onBackPressed(){if(page.equals("Apprendre"))returnFromLearning();else super.onBackPressed();}
+    @Override public void onBackPressed(){if(page.equals("Apprendre"))returnFromLearning();else if(!UiNavigation.closeTop()&&!backCanSettings())super.onBackPressed();}
     private TextView associationText(String value,int size,int color){TextView text=new TextView(this);text.setText(value);text.setTextSize(size);text.setTextColor(color);text.setPadding(0,4,0,6);return text;}
     private LinearLayout associationCard(LinearLayout parent,String heading){LinearLayout card=new LinearLayout(this);card.setOrientation(LinearLayout.VERTICAL);card.setPadding(18,12,18,14);card.setBackground(rounded(theme().surface,16));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.setMargins(4,6,4,8);parent.addView(card,lp);if(!heading.isEmpty())card.addView(associationText(heading,18,theme().accent));return card;}
     private Button associationButton(String label,Runnable task){Button button=button(label,task);button.setTextSize(15);button.setAllCaps(false);button.setTextColor(theme().text);button.setBackground(rounded(theme().raised,10));LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-2,-2);lp.setMargins(0,4,10,4);button.setLayoutParams(lp);button.setPadding(16,8,16,8);return button;}
@@ -585,15 +587,15 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         live.setText(tripStart==0?I18n.t("En attente"):I18n.t("● En cours"));long elapsed=tripStart==0?0:(now-tripStart)/1000;tripDuration.setText(String.format(I18n.locale(),"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60));tripDistance.setText(tripStart==0?"—":String.format(I18n.locale(),I18n.t("%.2f km"),distance));tripClimate.setText(climate);speedGauge.invalidate();rpmGauge.invalidate();tempGauge.invalidate();consumptionGauge.invalidate();break;
         case "Entretien":live.setText(!s.has("fault")?I18n.t("Défaut moteur : indisponible\nAssociez un signal DBC"):s.optBoolean("fault")?I18n.t("Défaut moteur signalé\nCode diagnostic non lu"):I18n.t("Aucun défaut moteur signalé\nCode diagnostic non lu"));break;
         case "CAN logger":refreshCaptureStatus();if(!paused)renderCanLog();break;
-        case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("sync".equals(settingsState.category))refreshSyncSettings();else if("can".equals(settingsState.category))live.setText(SimulationService.canBridge==null?I18n.t("CAN : arrêté"):SimulationService.canBridge.summary());break;}
+        case "Réglages":if("vehicle".equals(settingsState.category))live.setText(vehicleDbc.summary());else if("sync".equals(settingsState.category))refreshSyncSettings();else if("can".equals(settingsState.category)){if(SimulationService.canBridge!=null)SimulationService.canBridge.refreshSettings(live.getRootView());else live.setText(I18n.t("CAN : arrêté"));}break;}
     }
     @Override protected void onStop(){if(learningScreen!=null){closeSignalLearning();page="Réglages";settingsState.category="favorites";refreshLearningOnResume=true;}super.onStop();}
     @Override protected void onNewIntent(android.content.Intent intent){super.onNewIntent(intent);setIntent(intent);String target=intent.getStringExtra(VoiceActions.PAGE_EXTRA);intent.removeExtra(VoiceActions.PAGE_EXTRA);if(VoiceActions.pageAllowed(target)){page=target;showScreen();}}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,I18n.t("Apprentissage annulé en quittant l’écran"),Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
-    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null)settingsPanel.save(out);else settingsState.save(out);}
-    @Override protected void onPause(){if(updater!=null)updater.onPause();super.onPause();}
+    @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null){android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");if(can instanceof CanSettingsLayout)((CanSettingsLayout)can).saveDraft();settingsPanel.save(out);}else settingsState.save(out);canSettingsState.save(out);}
+    private boolean backCanSettings(){if(!"Réglages".equals(page)||!"can".equals(settingsState.category)||settingsPanel==null)return false;android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");return can instanceof CanSettingsLayout&&((CanSettingsLayout)can).back();}
     @Override public boolean onKeyDown(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){event.startTracking();return true;}return super.onKeyDown(code,event);}
-    @Override public boolean onKeyUp(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){if(!event.isCanceled())UiNavigation.closeTop();return true;}return super.onKeyUp(code,event);}
+    @Override public boolean onKeyUp(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){if(!event.isCanceled()&&!UiNavigation.closeTop())backCanSettings();return true;}return super.onKeyUp(code,event);}
     @Override public boolean onKeyLongPress(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){while(UiNavigation.closeTop()){}page="Trajet";showScreen();return true;}return super.onKeyLongPress(code,event);}
     @Override public void onDestroy() {try{unregisterReceiver(navigationActions);}catch(IllegalArgumentException ignored){} if(updater!=null)updater.close(); closeSignalLearning(); handler.removeCallbacks(tick);if(vehicleDbc!=null)vehicleDbc.close(this); super.onDestroy(); }
 }
