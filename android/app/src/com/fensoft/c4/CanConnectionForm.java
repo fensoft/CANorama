@@ -14,11 +14,11 @@ final class CanConnectionForm extends LinearLayout {
  CanConnectionForm(Activity activity,CanSettingsState state){
   super(activity);this.activity=activity;this.state=state;manager=(UsbManager)activity.getSystemService(Context.USB_SERVICE);setOrientation(VERTICAL);
   LinearLayout tabs=new LinearLayout(activity);addView(tabs,new LayoutParams(-1,dp(48)));
-  usbTab=CanSettingsWidgets.button(activity,"can-config-usb","USB",()->select("usb"));tcpTab=CanSettingsWidgets.button(activity,"can-config-tcp","TCP / IP",()->select("tcp"));tabs.addView(usbTab,new LayoutParams(0,-1,1));LayoutParams tab=new LayoutParams(0,-1,1);tab.leftMargin=dp(8);tabs.addView(tcpTab,tab);
+  usbTab=CanSettingsWidgets.button(activity,"can-config-usb","USB",()->select("usb"));tcpTab=CanSettingsWidgets.button(activity,"can-config-tcp",I18n.t(activity,"Réseau (TCP)"),()->select("tcp"));tabs.addView(usbTab,new LayoutParams(0,-1,1));LayoutParams tab=new LayoutParams(0,-1,1);tab.leftMargin=dp(8);tabs.addView(tcpTab,tab);
   LinearLayout region=new LinearLayout(activity);region.setOrientation(VERTICAL);region.setMinimumHeight(dp(190));addView(region,new LayoutParams(-1,-2));
   usbPanel=new LinearLayout(activity);usbPanel.setOrientation(VERTICAL);usbPanel.setTag("can-config-usb-fields");tcpPanel=new LinearLayout(activity);tcpPanel.setOrientation(VERTICAL);tcpPanel.setTag("can-config-tcp-fields");region.addView(usbPanel);region.addView(tcpPanel);
   usbHint=SettingsUi.label(activity,"",14,ThemeUi.current(activity).muted);usbHint.setLines(2);usbHint.setEllipsize(android.text.TextUtils.TruncateAt.END);usbPanel.addView(usbHint,new LayoutParams(-1,dp(40)));devices=new RadioGroup(activity);devices.setTag("can-config-devices");usbPanel.addView(devices);
-  usbPanel.addView(CanSettingsWidgets.button(activity,"can-usb-refresh",CanLinkTexts.get(activity,"refresh"),this::scan),new LayoutParams(-1,dp(44)));
+  usbPanel.addView(CanSettingsWidgets.button(activity,"can-usb-refresh",CanLinkTexts.get(activity,"refresh"),this::scan),new LayoutParams(-1,dp(48)));
   tcpPanel.addView(SettingsUi.label(activity,CanLinkTexts.get(activity,"host"),14,ThemeUi.current(activity).muted));
   address=new EditText(activity);address.setTag("can-config-host");address.setSingleLine();address.setInputType(InputType.TYPE_CLASS_TEXT|InputType.TYPE_TEXT_VARIATION_URI);address.setTextColor(ThemeUi.current(activity).text);address.setText(state.host);address.setSelection(Math.min(state.hostCursor,address.length()));tcpPanel.addView(address);
   hostError=error();tcpPanel.addView(hostError,new LayoutParams(-1,dp(20)));
@@ -34,7 +34,7 @@ final class CanConnectionForm extends LinearLayout {
  private void scan(){
   if(busy)return;List<UsbDevice> found=new ArrayList<>();for(UsbDevice d:manager.getDeviceList().values())if(CanBridge.compatible(d))found.add(d);Collections.sort(found,(a,b)->a.getDeviceName().compareTo(b.getDeviceName()));
   devices.setOnCheckedChangeListener(null);devices.removeAllViews();RadioButton automatic=radio(1,"",CanLinkTexts.get(activity,"usb_auto"));devices.addView(automatic);int choice=state.usb.isEmpty()?1:-1;
-  for(int n=0;n<found.size();n++){UsbDevice device=found.get(n);String product=CanConnectionOptions.displayName(device.getProductName());String label=product.isEmpty()?"ESP32-C5":product;if(found.size()>1)label+=" #"+(n+1);RadioButton row=radio(n+2,device.getDeviceName(),label);devices.addView(row);if(device.getDeviceName().equals(state.usb))choice=n+2;}
+  for(int n=0;n<found.size();n++){UsbDevice device=found.get(n);String label="CAN Gateway";if(found.size()>1)label+=" #"+(n+1);RadioButton row=radio(n+2,device.getDeviceName(),label);devices.addView(row);if(device.getDeviceName().equals(state.usb))choice=n+2;}
   devices.check(choice);devices.setOnCheckedChangeListener((group,id)->{View row=group.findViewById(id);if(row!=null&&!busy){state.usb=(String)row.getTag();state.feedback="";}});usbHint.setText(CanLinkTexts.get(activity,found.isEmpty()?"usb_none":"usb_hint"));
  }
  private RadioButton radio(int id,String tag,String text){RadioButton row=new RadioButton(activity);row.setId(id);row.setTag(tag);row.setText(text);row.setTextSize(15);row.setTextColor(ThemeUi.current(activity).text);row.setMinHeight(dp(48));return row;}

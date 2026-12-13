@@ -15,7 +15,7 @@ def strings(text):
 def presentation_keys():
     required = set()
     for path in SRC.glob("*.java"):
-        if path.name.startswith("Voice"):
+        if path.name.startswith("Voice") and path.name != "VoiceSettings.java":
             continue
         text = path.read_text(encoding="utf-8")
         if path.name == "I18n.java":
@@ -45,10 +45,30 @@ def presentation_keys():
         text = (SRC / name).read_text(encoding="utf-8")
         for match in re.finditer(r'\b(?:[A-Z_]*NAMES)\s*=\s*(?:new String\[\])?\s*\{([^}]+)\}', text):
             required.update(strings(match[1]))
-    text = (SRC / "SettingsPanel.java").read_text(encoding="utf-8")
-    block = text.split("CATEGORIES=", 1)[1].split("};", 1)[0]
-    for match in re.finditer(r'\{([^}]+)\}', block):
-        required.add(strings(match[1])[1])
+    text = (SRC / "SettingsRoutes.java").read_text(encoding="utf-8")
+    routes = []
+    for match in re.finditer(r'^\s*(add|family|leaf)\(([^\n]+)', text, re.MULTILINE):
+        values = strings(match[2])
+        # add: id, parent (possibly null), family, title, icon, aliases;
+        # family: id, title, icon; leaf: id, parent, title, aliases.
+        title = values[-3] if match[1] == "add" else values[1 if match[1] == "family" else 2]
+        routes.append(values[0])
+        required.add(title)
+    expected_routes = {"overview", "vehicle_group", "display_group", "commands_group", "connections_group", "data_group", "system_group", "vehicle", "favorites", "appearance", "dashboard", "overlays", "associations", "voice", "voice_preferences", "plugins", "can", "sync", "sync_status", "sources", "esp_info", "backup_save", "backup_restore", "exports", "updates", "android_updates", "esp_firmware", "permissions", "applications", "diagnostics", "about"}
+    assert expected_routes <= set(routes) and len(routes) == len(set(routes)), "settings route title coverage"
+    # These ternary labels are intentionally not captured by the literal-call scan.
+    required.update(("Action activée", "Action désactivée"))
+    # Display-only reference metadata and dynamic plugin-state keys are assembled
+    # outside literal I18n.t calls; keep their five-language coverage explicit.
+    required.update(("Véhicule %s", "Architecture %s", "Bus %s",
+                     "%s : définitions concurrentes exclues",
+                     "%s : deux variantes exclues car ambiguës.",
+                     "DBC confort embarquée précédente",
+                     "Les transports ISO-TP restent bruts dans la DBC.",
+                     "Vérification du plugin…", "Plugin en cours d’exécution",
+                     "Plugin installé · arrêté", "Plugin retiré de la passerelle",
+                     "Suppression en attente de connexion", "État du plugin indisponible",
+                     "Plugin suspendu", "Retirer de la passerelle", "Réessayer la suppression"))
     text = (SRC / "DashboardThemes.java").read_text(encoding="utf-8")
     for match in re.finditer(r'\bp\(([^\n]+)', text):
         required.update(strings(match[1])[1:3])

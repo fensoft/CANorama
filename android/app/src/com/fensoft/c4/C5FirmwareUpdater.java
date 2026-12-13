@@ -27,7 +27,7 @@ final class C5FirmwareUpdater {
     private C5UpdatePolicy.Profile pending;private String pendingId="";
     C5FirmwareUpdater(Context context,String permissionAction,Runnable prepared){this.prepared=prepared;this.context=context.getApplicationContext();this.permissionAction=permissionAction;manager=(UsbManager)context.getSystemService(Context.USB_SERVICE);preferences=context.getSharedPreferences("c5_firmware_updates",0);}
     boolean busy(){return busy;}
-    String status(){if(C5FirmwareVersion.development(observedVersion)||"development".equals(phase))return CanLinkTexts.get(context,"dev");String key=phase;if(key.isEmpty())return "";return C5UpdateTexts.get(context,key)+(progress>=0?" "+progress+" %":"")+("failed".equals(key)?detail:"");}
+    String status(){if(C5FirmwareVersion.development(observedVersion)||"development".equals(phase))return CanLinkTexts.get(context,"dev");String key=phase;if(key.isEmpty())return "";return C5UpdateTexts.get(context,key)+(progress>=0?" "+progress+" %":"")+("failed".equals(key)?C5UpdateTexts.diagnostic(detail):"");}
     String settingsStatus(){
         if(C5FirmwareVersion.development(observedVersion)||!"failed".equals(phase))return status();
         if(bundle==null)return CanLinkTexts.get(context,"fw_unavailable");
@@ -186,7 +186,7 @@ final class C5FirmwareUpdater {
             {CanLinkTexts.get(context,"identity"),observedId.isEmpty()?unknown:observedId},
             {CanLinkTexts.get(context,"source"),current==null?unknown:current.source},
             {CanLinkTexts.get(context,"status"),status()},
-            {CanLinkTexts.get(context,"error"),detail}
+            {CanLinkTexts.get(context,"error"),C5UpdateTexts.diagnostic(detail)}
         };
     }
     String reportedVersion(){return observedVersion;}
