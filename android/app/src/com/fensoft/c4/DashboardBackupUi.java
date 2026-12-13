@@ -18,10 +18,17 @@ final class DashboardBackupUi {
     DashboardBackupUi(Activity a,Host host){this(a,host,DashboardCloudClient::new);}
     DashboardBackupUi(Activity a,Host host,DashboardCloudUi.Factory factory){this.a=a;this.host=host;cloud=new DashboardCloudUi(a,host,factory,document->chooseItems(document,"Cloud"));}
     void settings(LinearLayout form){
+        saveSettings(form);
+        restoreSettings(form);
+    }
+    void saveSettings(LinearLayout form){
         DashboardEditor.label(a,form,I18n.t("Sauvegardez ou restaurez uniquement la configuration d’affichage : pages et widgets, overlays, signaux favoris. Les modèles embarqués sont disponibles hors connexion."));
+        SettingsUi.action(a,form,I18n.t("Sauvegarder"),this::chooseExport);
+    }
+    void restoreSettings(LinearLayout form){
+        DashboardEditor.label(a,form,I18n.t("Restauration d’affichage uniquement. Aucun changement de DBC, d’association CAN/KEY ou de réglage d’intégration."));
         if(!host.editing())DashboardEditor.label(a,form,I18n.t("Les actions de restauration sont verrouillées hors du mode Disposition. Activez-le ci-dessous pour les utiliser."));
         if(!host.editing())SettingsUi.action(a,form,I18n.t("Activer le mode Disposition"),host::enableEditing);
-        SettingsUi.action(a,form,I18n.t("Sauvegarder"),this::chooseExport);
         SettingsUi.action(a,form,I18n.t("Restaurer"),this::chooseRestore,host.editing());
         if(DashboardConfig.prefs(a).contains("previous_backup"))SettingsUi.action(a,form,I18n.t("Annuler la dernière restauration"),()->{try{DashboardBackup.Document previous=DashboardBackup.parse(DashboardConfig.prefs(a).getString("previous_backup",""));undo(previous);}catch(Exception e){failure(e);}},host.editing());
     }

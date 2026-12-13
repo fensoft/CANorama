@@ -7,6 +7,10 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.Settings;
 import android.widget.Toast;
+import android.widget.LinearLayout;
+import android.widget.TextView;
+import android.widget.Switch;
+import android.view.View;
 import org.json.JSONObject;
 import java.io.*;
 import java.net.*;
@@ -16,6 +20,8 @@ import java.lang.ref.WeakReference;
 /** GitHub release updater. Downloaded code is never executed by this process. */
 final class AppUpdater {
     private static final ApkUpdateEngine ENGINE=new ApkUpdateEngine();
+    private static volatile String updatePhase="";
+    private static volatile String verifiedSettingsKey="";
     private final Activity activity;
     private final SharedPreferences prefs;
     private volatile boolean closed;
@@ -25,6 +31,66 @@ final class AppUpdater {
     static boolean automaticEnabled(Context c){return preferences(c).getBoolean("automatic",true);}
     static void setAutomaticEnabled(Context c,boolean enabled){preferences(c).edit().putBoolean("automatic",enabled).apply();if(enabled)backgroundTick(c);}
     static void backgroundTick(Context c){start(c.getApplicationContext(),false,null);}
+    /** Read-only overview snapshot: never downloads or computes APK checksums here. */
+    String settingsSummary(){
+        if(!updatePhase.isEmpty())return I18n.t(activity,updatePhase);
+        if(!verifiedSettingsKey.isEmpty()&&verifiedSettingsKey.equals(settingsCacheKey(activity)))return ApkUpdateTexts.get(activity,"ready");
+        if("failed".equals(prefs.getString("last_result","")))return failureText(activity,prefs.getString("last_failure",""));
+        if("current".equals(prefs.getString("last_result","")))return ApkUpdateTexts.get(activity,"current");
+        String version=prefs.getString("latest_version","");return version.isEmpty()?I18n.t(activity,"Non vérifiée"):I18n.t(activity,"Version disponible : %s",version);
+    }
+    private static String settingsCacheKey(Context c){
+        SharedPreferences p=preferences(c);String name=p.getString("verified_file","");File file=new File(new File(c.getCacheDir(),"apk-updates"),name);
+        return name+":"+p.getString("verified_metadata","")+":"+file.length()+":"+file.lastModified();
+    }
+    private static String failureText(Context c,String reason){return "Signature APK différente de CANorama installé".equals(reason)?I18n.t(c,reason):ApkUpdateTexts.get(c,"failed");}
+    void settings(LinearLayout parent){
+        parent.addView(new SettingsPage(),new LinearLayout.LayoutParams(-1,-2));
+        refreshSettings(parent);
+    }
+    void refreshSettings(View root){
+        View found=root.findViewWithTag("apk-update-settings");
+        if(found instanceof AppUpdater.SettingsPage)((SettingsPage)found).refresh();
+    }
+    /** A view reads persisted state and verifies local cache; actions remain explicit. */
+    private final class SettingsPage extends LinearLayout {
+        final TextView installed,available,state,last;final View install,check;final Switch automatic;
+        boolean detached,verifying,ready;long generation;String verifiedKey="",readyVersion="";
+        SettingsPage(){
+            super(activity);setOrientation(VERTICAL);setTag("apk-update-settings");
+            installed=slot("apk-installed");installed.setLines(1);available=slot("apk-available");available.setLines(2);
+            check=SettingsUi.action(activity,this,I18n.t(activity,"Rechercher les mises à jour"),()->{AppUpdater.this.check(true);refresh();});check.setTag("apk-check");
+            state=slot("apk-status");state.setLines(3);
+            install=SettingsUi.action(activity,this,ApkUpdateTexts.get(activity,"install"),()->{if(ready)showReady(true);},false);install.setTag("apk-install");
+            automatic=new Switch(activity);automatic.setTag("apk-automatic");automatic.setText(ApkUpdateTexts.get(activity,"automatic"));automatic.setTextColor(ThemeUi.current(activity).text);automatic.setMinHeight(SettingsUi.dp(activity,56));automatic.setChecked(automaticEnabled(activity));
+            automatic.setOnCheckedChangeListener((button,enabled)->{if(enabled!=automaticEnabled(activity))setAutomaticEnabled(activity,enabled);});addView(automatic,new LinearLayout.LayoutParams(-1,-2));
+            last=slot("apk-last-check");last.setLines(2);
+            TextView explanation=slot("apk-install-explanation");explanation.setText(ApkUpdateTexts.get(activity,"install_prompt"));
+        }
+        TextView slot(String tag){TextView text=SettingsUi.label(activity,"",16,ThemeUi.current(activity).text);text.setTag(tag);text.setLines(3);text.setEllipsize(android.text.TextUtils.TruncateAt.END);text.setPadding(0,SettingsUi.dp(activity,6),0,SettingsUi.dp(activity,6));addView(text,new LinearLayout.LayoutParams(-1,-2));return text;}
+        void refresh(){
+            if(closed||detached)return;
+            String version="";try{version=activity.getPackageManager().getPackageInfo(activity.getPackageName(),0).versionName;}catch(Exception ignored){}
+            CanSettingsWidgets.text(installed,I18n.t(activity,"Version installée : %s",version));
+            String latest=prefs.getString("latest_version",null);CanSettingsWidgets.text(available,I18n.t(activity,"Version disponible : %s",ready?readyVersion:latest==null?I18n.t(activity,"Non vérifiée"):latest.isEmpty()?I18n.t(activity,"Aucune version plus récente"):latest));
+            long checked=prefs.getLong("last_attempt",0);String when=checked==0?I18n.t(activity,"Jamais"):java.text.DateFormat.getDateTimeInstance(java.text.DateFormat.SHORT,java.text.DateFormat.SHORT,I18n.locale(activity)).format(new Date(checked));
+            CanSettingsWidgets.text(last,I18n.t(activity,"Dernière vérification : %s",when));
+            String result=!updatePhase.isEmpty()?I18n.t(activity,updatePhase):ready?ApkUpdateTexts.get(activity,"ready"):verifying?I18n.t(activity,"Vérification du téléchargement…"):prefs.getString("last_result","").equals("failed")?failureText(activity,prefs.getString("last_failure","")):prefs.getString("last_result","").equals("current")?ApkUpdateTexts.get(activity,"current"):I18n.t(activity,"Aucun téléchargement vérifié");
+            CanSettingsWidgets.text(state,result);check.setEnabled(updatePhase.isEmpty());check.setAlpha(check.isEnabled()?1f:0.5f);install.setEnabled(ready&&updatePhase.isEmpty());install.setAlpha(install.isEnabled()?1f:0.5f);
+            if(automatic.isChecked()!=automaticEnabled(activity))automatic.setChecked(automaticEnabled(activity));
+            String key=settingsCacheKey(activity);
+            if(!verifying&&!key.equals(verifiedKey))verifyCache(key);
+        }
+        void verifyCache(String key){
+            verifying=true;ready=false;install.setEnabled(false);final long request=++generation;Context c=activity.getApplicationContext();WeakReference<SettingsPage> page=new WeakReference<>(this);WeakReference<AppUpdater> owner=new WeakReference<>(AppUpdater.this);
+            new Thread(()->{
+                String validVersion="";try{verifiedFile(c,verifiedUri(c));UpdatePolicy.Release release=parse(c,preferences(c).getString("verified_metadata",""));if(release!=null)validVersion=release.versionName;}catch(Exception ignored){}final String verifiedVersion=validVersion;
+                dispatch(owner,u->{SettingsPage p=page.get();if(p==null||p.detached||p.generation!=request)return;p.verifying=false;p.ready=!verifiedVersion.isEmpty();p.readyVersion=verifiedVersion;p.verifiedKey=key;p.refresh();});
+            },"CANorama-apk-settings").start();
+        }
+        @Override protected void onAttachedToWindow(){super.onAttachedToWindow();detached=false;refresh();}
+        @Override protected void onDetachedFromWindow(){detached=true;generation++;verifying=false;super.onDetachedFromWindow();}
+    }
     void close(){closed=true;foreground.close();}
     void onPause(){foreground.pause();}
     void check(boolean manual){
@@ -39,13 +105,15 @@ final class AppUpdater {
     private static void start(Context context,boolean manual,WeakReference<AppUpdater> owner){
         Backend backend=new Backend(context);long now=System.currentTimeMillis();
         if(!ENGINE.claim(backend,manual,now))return;
+        updatePhase="Recherche de mises à jour…";
         if(manual)deliver(owner,u->u.message(ApkUpdateTexts.get(context,"checking")));
         new Thread(()->{
             try{
-                int result=ENGINE.execute(backend,now);
+                int result=ENGINE.execute(backend,now);backend.prefs.edit().putString("last_result",result==ApkUpdateEngine.READY?"ready":"current").apply();
                 if(result==ApkUpdateEngine.READY)dispatch(owner,u->u.showReady(manual));
                 else if(manual)deliver(owner,u->u.message(ApkUpdateTexts.get(context,"current")));
-            }catch(Exception e){if(manual)deliver(owner,u->u.message(ApkUpdateTexts.get(context,"failed")));}
+            }catch(Exception e){String reason=e.getMessage();backend.prefs.edit().putString("last_result","failed").putString("last_failure","Signature APK différente de CANorama installé".equals(reason)?reason:"").apply();if(manual)deliver(owner,u->u.message(failureText(context,reason)));}
+            finally{updatePhase="";}
         },"CANorama-apk-update").start();
     }
     private interface Delivery{void run(AppUpdater updater);}
@@ -62,10 +130,11 @@ final class AppUpdater {
         public long lastAttempt(){return prefs.getLong("last_attempt",0);}
         public void attempted(long now){prefs.edit().putLong("last_attempt",now).apply();}
         public void succeeded(long now){prefs.edit().putLong("last_success",now).apply();}
-        public UpdatePolicy.Release latest()throws Exception{return parse(context,readMetadata());}
+        public UpdatePolicy.Release latest()throws Exception{String raw=readMetadata();UpdatePolicy.Release release=parse(context,raw);prefs.edit().putString("latest_version",release==null?"":release.versionName).apply();return release;}
         public boolean ready(UpdatePolicy.Release r){return cachedRelease(context,r);}
         public void clean(UpdatePolicy.Release r)throws Exception{cleanCache(context,r);}
         public void download(UpdatePolicy.Release release)throws Exception{
+            updatePhase="Téléchargement de la mise à jour…";
             File temp=File.createTempFile("download-",".part",directory(context));
             try{
                 HttpURLConnection connection=connect(release.apkUrl);
@@ -213,7 +282,7 @@ final class AppUpdater {
         JSONObject m=new JSONObject();try{m.put("versionName",release.versionName);m.put("versionCode",release.versionCode);m.put("packageName","com.fensoft.c4");m.put("minSdk",release.minSdk);m.put("apkUrl",release.apkUrl);m.put("sha256",release.sha256);m.put("sizeBytes",release.sizeBytes);m.put("releaseUrl",release.releaseUrl);}catch(org.json.JSONException e){target.delete();throw new IOException(e);}
         if(!p.edit().putString("verified_file",target.getName()).putString("verified_metadata",m.toString()).commit()){target.delete();throw new IOException("Impossible de mémoriser le téléchargement");}
         if(old.matches("update-[a-f0-9-]{36}\\.apk"))new File(dir,old).delete();
-        return verifiedUri(context);
+        verifiedSettingsKey=settingsCacheKey(context);return verifiedUri(context);
     }
     private static void verifyContents(File file,UpdatePolicy.Release release)throws IOException{
         try(InputStream in=new FileInputStream(file)){UpdatePolicy.copyVerified(in,new OutputStream(){public void write(int b){}public void write(byte[] b,int off,int len){}},release);}
@@ -224,7 +293,7 @@ final class AppUpdater {
         try{
             UpdatePolicy.Release release=parse(context,preferences(context).getString("verified_metadata",""));
             UpdatePolicy.require(release!=null,"Mise à jour déjà installée ou ancienne");
-            File file=new File(directory(context),uri.getLastPathSegment());verifyContents(file,release);verifyArchive(context,file,release);return file;
+            File file=new File(directory(context),uri.getLastPathSegment());verifyContents(file,release);verifyArchive(context,file,release);verifiedSettingsKey=settingsCacheKey(context);return file;
         }catch(IOException e){throw e;}catch(Exception e){throw new IOException("APK vérifié indisponible",e);}
     }
 }

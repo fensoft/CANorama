@@ -156,19 +156,23 @@ public final class CockpitAndroidEvents {
             });
     }
     public static void addSettings(final Activity activity, LinearLayout parent, final Runnable refresh) {
+        addSettings(activity,parent,refresh,true);
+    }
+    static void addSettings(final Activity activity, LinearLayout parent, final Runnable refresh, boolean diagnostics) {
         final CockpitAndroidEvents events = get(activity);
-        TextView description = new TextView(activity);
+        TextView description = SettingsUi.label(activity,"",16,ThemeUi.current(activity).text);
         description.setText(I18n.t("Sources Android : notifications / média / appels / navigation. ")
-            + I18n.t("Observations toujours activées ; accès aux notifications dans Réglages > Autorisations. ")
+            + I18n.t("Observations toujours activées ; accès aux notifications dans Système > Autorisations Android. ")
             + I18n.t("Aucune donnée sans cet accès ; navigation = texte de notification, pas guidage structuré."));
         parent.addView(description);
-        TextView label = new TextView(activity);
+        TextView label = SettingsUi.label(activity,"",16,ThemeUi.current(activity).text);
         label.setText(I18n.t("Fournisseur navigation (facultatif, application installée requise)"));
         parent.addView(label);
         final String[] packages = {
             "", "com.google.android.apps.maps", "com.waze", "net.osmand", "net.osmand.plus", "com.here.app.maps"};
-        String[] names = {"Aucun", "Google Maps", "Waze", "OsmAnd", "OsmAnd+", "HERE WeGo"};
+        String[] names = {I18n.t("Aucun"), "Google Maps", "Waze", "OsmAnd", "OsmAnd+", "HERE WeGo"};
         Spinner spinner = new Spinner(activity);
+        spinner.setMinimumHeight(SettingsUi.dp(activity,48));
         ArrayAdapter<String> adapter = new ArrayAdapter<String>(activity, android.R.layout.simple_spinner_item, names);
         adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
         spinner.setAdapter(adapter);
@@ -178,13 +182,15 @@ public final class CockpitAndroidEvents {
                 spinner.setSelection(i);
         spinner.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener() {
             public void onItemSelected(AdapterView<?> p, View view, int position, long id) {
-                events.preferences.edit().putString("navigation_package", packages[position]).apply();
-                if (refresh != null)
+                boolean changed=!packages[position].equals(events.preferences.getString("navigation_package",""));
+                if(changed)events.preferences.edit().putString("navigation_package", packages[position]).apply();
+                if (changed&&refresh != null)
                     refresh.run();
             }
             public void onNothingSelected(AdapterView<?> p) {}
         });
         parent.addView(spinner);
+        if(!diagnostics)return;
         Button voice = new Button(activity);
         voice.setText(I18n.t("Diagnostic vocal · transcription seule"));
         voice.setOnClickListener(v -> activity.startActivity(new Intent(activity,CockpitVoiceActivity.class)));

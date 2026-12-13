@@ -292,7 +292,9 @@ final class CanBridge implements Closeable {
   for(int offset=0;offset<a.gzip.length;){int n=Math.min(768,a.gzip.length-offset);JSONObject ack=call(session,new JSONObject().put("type","dbc_chunk").put("offset",offset).put("data",Base64.encodeToString(Arrays.copyOfRange(a.gzip,offset,offset+n),Base64.NO_WRAP)));offset+=n;if(ack.getInt("offset")!=offset)throw new IOException("Offset DBC invalide");}
   JSONObject ack=call(session,new JSONObject().put("type","dbc_commit"));if(!a.hash.equals(ack.getJSONObject("dbc").getString("hash")))throw new IOException("Accusé DBC invalide");
  }
- private File captureDirectory(){return new File(context.getFilesDir(),"can-captures");}
+ private static File captureDirectory(Context context){return new File(context.getFilesDir(),"can-captures");}
+ private File captureDirectory(){return captureDirectory(context);}
+ static int capturedArchiveCount(Context context){return CanCaptureArchive.completed(captureDirectory(context)).length;}
  private void captureState(CanWire.Session session,String text)throws IOException {synchronized(lifecycle){sessions.require(session);captureStatus=text;}}
  private void recoverCaptures(CanWire.Session session){
   try{
@@ -352,7 +354,12 @@ final class CanBridge implements Closeable {
   return ()->{operatorMaintenance=false;restart();};
  }
  void operatorFirmwareCacheChanged(){if(operatorMaintenance)firmware.operatorCacheChanged();}
- void settings(Activity activity,LinearLayout parent,CanSettingsState state){
+ interface SettingsNavigation {void open(String route);}
+ String settingsConnectionStatus(){return status.startsWith("Reconnexion")?I18n.t(context,"Reconnexion…"):I18n.message(status);}
+ String settingsFirmwareVersion(){String version=firmware.reportedVersion();return version.isEmpty()?CanLinkTexts.get(context,"unknown"):version;}
+ String settingsFirmwareStatus(){return firmware.settingsStatus();}
+ void settings(Activity activity,LinearLayout parent,CanSettingsState state){settingsPage(activity,parent,state,null,null);}
+ void settingsPage(Activity activity,LinearLayout parent,CanSettingsState state,String route,SettingsNavigation navigation){
   CanSettingsLayout layout=new CanSettingsLayout(activity,state,new CanSettingsLayout.Actions(){
    public CanConnectionOptions options(){return new CanConnectionOptions(prefs.getString("mode","tcp"),prefs.getString("host","192.168.1.10"),prefs.getInt("port",29500),prefs.getString("usb",""));}
    public void apply(CanConnectionOptions selected){
@@ -362,12 +369,12 @@ final class CanBridge implements Closeable {
    public void version(String selected)throws IOException{if(operatorMaintenance)throw new IOException("Operator maintenance active");firmware.selectVersion(selected);refreshSettings(parent);}
    public void keyTest(){if(firmware.busy()||operatorMaintenance)return;if(keyTestOverlay==null)keyTestOverlay=new KeyTestOverlay(context,CanBridge.this);keyTestOverlay.show(activity);}
    public void export(){if(firmware.busy()||operatorMaintenance)return;activity.startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703);}
-  });
-  parent.addView(layout,new LinearLayout.LayoutParams(-1,-2));refreshSettings(parent);firmware.prepare();
+  },route,navigation);
+  parent.addView(layout,new LinearLayout.LayoutParams(-1,-2));refreshSettings(parent);
  }
  void refreshSettings(android.view.View root){
   android.view.View found=root.findViewWithTag("can-settings-layout");if(!(found instanceof CanSettingsLayout))return;CanSettingsLayout layout=(CanSettingsLayout)found;
-  CanSettingsLayout.Snapshot model=new CanSettingsLayout.Snapshot();model.connection=I18n.message(status);model.endpoint="usb".equals(prefs.getString("mode","tcp"))?"USB \u00b7 ESP32-C5":"TCP \u00b7 "+prefs.getString("host","192.168.1.10")+":"+prefs.getInt("port",29500);
+  CanSettingsLayout.Snapshot model=new CanSettingsLayout.Snapshot();model.connection=I18n.message(status);model.endpoint="usb".equals(prefs.getString("mode","tcp"))?"USB \u00b7 CAN Gateway":I18n.t(context,"Réseau (TCP)")+" \u00b7 "+prefs.getString("host","192.168.1.10")+":"+prefs.getInt("port",29500);
   model.firmware=firmware.settingsStatus();model.target=firmware.versionLabel();model.running=firmware.reportedVersion();model.androidVersion=firmware.androidVersion();model.selection=firmware.selectionOverride();model.enabled=prefs.getBoolean("enabled",false);model.busy=firmware.busy()||operatorMaintenance;model.progress=firmware.progressPercent();model.captures=CanCaptureArchive.completed(captureDirectory()).length;
   { // Every snapshot has the fixed diagnostic rows before entering that page.
    model.connectionInfo=new String[][]{

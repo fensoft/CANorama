@@ -3,15 +3,25 @@ package com.fensoft.c4;
 import android.app.*;
 import android.content.*;
 import android.content.pm.ResolveInfo;
-import android.graphics.Color;
 import android.speech.tts.*;
 import android.widget.*;
 import java.util.*;
 
 final class VoiceSettings {
+    private static final class CatalogueState {String query="",group="";}
+    private static final Map<Activity,CatalogueState> catalogues=new WeakHashMap<>();
     static void render(Activity a,LinearLayout parent,Runnable refresh){
+        renderPreferences(a,parent,refresh);
+        renderCatalogue(a,parent,refresh,null);
+    }
+    static void renderCatalogue(Activity a,LinearLayout parent,Runnable refresh,Runnable openPreferences){
+        if(openPreferences!=null)SettingsUi.action(a,parent,I18n.t(a,"Voix et navigation"),openPreferences);
+        SettingsUi.status(a,parent,I18n.t(a,"Aucune écoute au repos. Touche CAN « Assistant vocal » : un appui pour parler, un second pour annuler. Google peut traiter la voix en ligne."));
+        SettingsUi.status(a,parent,I18n.t(a,"Expressions : une formulation par ligne ; {destination} pour une adresse. Sans correspondance unique, aucune action."));
+        catalogue(a,parent,new VoicePreferences(a));
+    }
+    static void renderPreferences(Activity a,LinearLayout parent,Runnable refresh){
         VoicePreferences config=new VoicePreferences(a);
-        SettingsUi.status(a,parent,VoiceUi.t(a,"Aucune carte ni écoute au repos. Associez une touche CAN à « Assistant vocal » : un appui pour parler, un deuxième pour annuler. Google peut traiter la voix en ligne."));
         toggle(a,parent,VoiceUi.t(a,"Lire les réponses aux questions"),config,"tts",true);
         toggle(a,parent,VoiceUi.t(a,"Lire aussi les confirmations d'action"),config,"confirm",false);
         String selectedVoice=config.voice();SettingsUi.action(a,parent,VoiceUi.t(a,"Voix Google · ")+(selectedVoice.isEmpty()?VoiceUi.t(a,"Voix par défaut de la langue"):selectedVoice),()->voices(a,config,refresh));
@@ -22,14 +32,38 @@ final class VoiceSettings {
             SettingsUi.action(a,parent,VoiceUi.t(a,"Destination maison"),()->value(a,config,"home",VoiceUi.t(a,"Adresse de la maison"),refresh));
             SettingsUi.action(a,parent,VoiceUi.t(a,"Destination travail"),()->value(a,config,"work",VoiceUi.t(a,"Adresse du travail"),refresh));
         }
-        SettingsUi.status(a,parent,VoiceUi.t(a,"Expressions : une formulation par ligne. Pour la destination libre, utiliser {destination}. Aucune correspondance ou plusieurs actions possibles : rien n'est exécuté. Les informations véhicule dépendent des signaux réellement disponibles."));
-        for(VoiceCommands.Action command:VoiceCommands.catalog(I18n.language(a))){
-            android.view.View row=SettingsUi.action(a,parent,(config.prefs.getBoolean("enabled."+command.id,true)?"✓ ":"— ")+command.group+" · "+command.label,()->edit(a,config,command,refresh));
-            String missing=VoiceSourceStatus.missing(a,config,command.id);if(missing!=null&&row instanceof LinearLayout){
-                TextView badge=SettingsUi.label(a,"KO",12,Color.rgb(255,215,215));badge.setTypeface(null,android.graphics.Typeface.BOLD);badge.setGravity(android.view.Gravity.CENTER);badge.setBackground(SettingsUi.surface(a,Color.rgb(120,43,51),16));badge.setContentDescription(VoiceUi.t(a,"Signal KO : ")+missing);if(android.os.Build.VERSION.SDK_INT>=26)badge.setTooltipText(missing);
-                LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(SettingsUi.dp(a,32),SettingsUi.dp(a,32));lp.setMargins(SettingsUi.dp(a,8),0,SettingsUi.dp(a,4),0);LinearLayout group=(LinearLayout)row;group.addView(badge,Math.max(0,group.getChildCount()-1),lp);row.setContentDescription(command.label+VoiceUi.t(a," · Signal KO : ")+missing);
+    }
+    private static void catalogue(Activity a,LinearLayout parent,VoicePreferences config){
+        CatalogueState state=catalogues.get(a);if(state==null){state=new CatalogueState();catalogues.put(a,state);}final CatalogueState selected=state;
+        List<VoiceCommands.Action> commands=VoiceCommands.catalog(I18n.language(a));
+        List<String> groups=new ArrayList<>();for(VoiceCommands.Action command:commands)if(!groups.contains(command.group))groups.add(command.group);
+        if(!groups.contains(selected.group))selected.group="";
+        SettingsUi.status(a,parent,I18n.t(a,"Catalogue vocal"));
+        EditText search=new EditText(a);search.setId(0x00c40131);search.setSingleLine(true);search.setTextSize(18);search.setTextColor(SettingsUi.theme(a).text);search.setHintTextColor(SettingsUi.theme(a).muted);search.setHint(I18n.t(a,"Rechercher une commande ou une expression"));search.setContentDescription(I18n.t(a,"Rechercher une commande ou une expression"));search.setMinimumHeight(SettingsUi.dp(a,48));search.setText(selected.query);parent.addView(search,new LinearLayout.LayoutParams(-1,-2));
+        String[] names=new String[groups.size()+1];names[0]=I18n.t(a,"Tous les groupes");for(int i=0;i<groups.size();i++)names[i+1]=groups.get(i);
+        Spinner group=new Spinner(a,Spinner.MODE_DIALOG);group.setId(0x00c40132);group.setMinimumHeight(SettingsUi.dp(a,48));group.setPrompt(I18n.t(a,"Filtrer les commandes par groupe"));group.setContentDescription(I18n.t(a,"Filtrer les commandes par groupe"));
+        ArrayAdapter<String> adapter=new ArrayAdapter<String>(a,android.R.layout.simple_spinner_item,names){
+            @Override public android.view.View getView(int position,android.view.View recycled,android.view.ViewGroup container){return style(super.getView(position,recycled,container));}
+            @Override public android.view.View getDropDownView(int position,android.view.View recycled,android.view.ViewGroup container){return style(super.getDropDownView(position,recycled,container));}
+            private android.view.View style(android.view.View view){if(view instanceof TextView){TextView text=(TextView)view;text.setSingleLine(false);text.setTextSize(18);text.setTextColor(SettingsUi.theme(a).text);text.setMinHeight(SettingsUi.dp(a,48));text.setGravity(android.view.Gravity.CENTER_VERTICAL);}return view;}
+        };adapter.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);group.setAdapter(adapter);group.setSelection(selected.group.isEmpty()?0:groups.indexOf(selected.group)+1);parent.addView(group,new LinearLayout.LayoutParams(-1,-2));
+        TextView count=SettingsUi.status(a,parent,"");LinearLayout results=new LinearLayout(a);results.setOrientation(LinearLayout.VERTICAL);parent.addView(results,new LinearLayout.LayoutParams(-1,-2));
+        Runnable[] update=new Runnable[1];update[0]=()->{
+            results.removeAllViews();int visible=0;
+            for(VoiceCommands.Action command:commands){
+                if(!VoiceCatalogueFilter.matches(selected.group,selected.query,command.group,command.label,command.id,config.expressions(command)))continue;
+                visible++;boolean enabled=config.prefs.getBoolean("enabled."+command.id,true);
+                String label=command.group+" · "+command.label+"\n"+I18n.t(a,enabled?"Action activée":"Action désactivée");
+                String missing=VoiceSourceStatus.missing(a,config,command.id);
+                if(missing!=null)label+="\n"+I18n.t(a,"Source indisponible : ")+missing;
+                SettingsUi.action(a,results,label,()->edit(a,config,command,update[0]));
             }
-        }
+            count.setText(I18n.t(a,"Commandes affichées : ")+visible+" / "+commands.size());
+            if(visible==0)SettingsUi.status(a,results,I18n.t(a,"Aucune commande ne correspond. Modifiez la recherche ou le groupe."));
+        };
+        group.setOnItemSelectedListener(new AdapterView.OnItemSelectedListener(){public void onItemSelected(AdapterView<?> list,android.view.View view,int position,long id){String value=position==0?"":groups.get(position-1);if(!selected.group.equals(value)){selected.group=value;update[0].run();}}public void onNothingSelected(AdapterView<?> list){}});
+        search.addTextChangedListener(new android.text.TextWatcher(){public void beforeTextChanged(CharSequence s,int start,int count,int after){}public void onTextChanged(CharSequence s,int start,int before,int count){selected.query=s.toString();update[0].run();}public void afterTextChanged(android.text.Editable s){}});
+        update[0].run();
     }
     private static void toggle(Activity a,LinearLayout p,String label,VoicePreferences config,String key,boolean fallback){Switch s=new Switch(a);s.setText(label);s.setTextColor(SettingsUi.theme(a).text);s.setTextSize(18);s.setPadding(12,14,12,14);s.setChecked(config.prefs.getBoolean(key,fallback));s.setOnCheckedChangeListener((b,v)->config.prefs.edit().putBoolean(key,v).apply());p.addView(s);}
     private static void favorites(Activity a,VoicePreferences c,Runnable refresh){

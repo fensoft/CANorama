@@ -4,13 +4,46 @@ UI labels quoted in French below identify the application's current controls.
 English explanations describe their behavior; protocol identifiers and literal
 commands retain their original spelling.
 
-## CAN summary and dedicated settings pages
+## Settings overview and dedicated pages
 
-The CAN category shows only three stable navigation rows: Connection, C5 firmware,
-and Diagnostics/captures. Configuration, firmware versions and diagnostics are
-native content-panel subpages with Back navigation, not dialogs or accordions.
-Status polling updates existing views; the activity owns the current route and
-unsaved draft so refresh/recreation does not replace typed text or the cursor.
+Settings has a fixed seven-entry rail: **Overview, Vehicle, Screen, Commands,
+Connections, Data, System**. CAN Gateway is the public name of the gateway; USB
+and Network (TCP) are transport choices, not separate product/platform names.
+Search finds translated page titles and common
+aliases. Each setting has one owner; contextual links open the same page.
+
+- **Vehicle:** vehicle/DBC reference, reusable signal favorites and learning.
+- **Screen:** language/appearance, dashboard pages/widgets and overlays.
+- **Commands:** key/signal automations, searchable voice commands, separate
+  voice/navigation preferences, and the Android-managed gateway plugin catalogue.
+- **Connections:** CAN Gateway over USB/network, read-only gateway information, Home
+  Assistant pairing/sync and optional Android sources.
+- **Data:** separate save/restore pages for display configuration, and distinct
+  active DBC, CAN CSV and autonomous ESP ZIP exports. Cached ESP archives can be
+  exported offline; an empty archive collection disables that export.
+- **System:** Android/CAN Gateway updates, permissions, startup/apps, diagnostics and
+  maintenance, and About. Zlink opens its Android application settings; YLog
+  cleanup and KEY actions remain explicit maintenance operations.
+
+Overview and status polling update existing views, without rebuilding the page.
+Navigation/recreation retain per-page scroll, cursor, focus and unsaved drafts.
+The firmware version list returns to firmware first, then to the update center.
+Long HA sync status has a stable, explicitly refreshed detail page. Opening ESP
+information/diagnostics does not prepare firmware or restart USB ownership.
+
+The update center retains all existing version/development/signature guards.
+The Android leaf reports checking, availability, verified readiness and signature
+incompatibility; installation still requires an explicit action and Android
+confirmation. Firmware has no automatic-update checkbox and defaults to the
+Android version. Display backups never silently include connection credentials,
+DBC selection or CAN/KEY associations.
+
+Emulator regressions: `tests/run-settings-hub-tests.ps1` (optional
+`-FontScale 1.3`), existing sidebar/KEY UI tests and native locale UI tests. The
+hub suite covers canonical routes, no firmware preparation-on-view, drafts,
+recreation, external-settings return, Back, APK states/detachment, search and
+five-language geometry. It refuses physical devices and invokes no flash/KEY
+output/plugin/cleanup actions.
 
 Connection contains USB/TCP tabs, mode-specific labelled fields and Apply. Only
 Apply changes stored connection settings. Captures/ZIP export and KEY testing live
@@ -54,19 +87,30 @@ without invoking CAN/firmware actions or modifying preferences.
 `tests/run-firmware-apk-tests.ps1` builds test-only release/dev APKs with synthetic
 images and a throwaway key, verifies their assets, and never deploys/flashes them.
 
-## ESP plugin collection
+## CAN Gateway plugins
 
-**Réglages → Plugin** (Settings → Plugin) displays Android-supplied plugins,
-with **CDCEmu** first. Each plugin offers only **Lancer** (Start, becoming
-**Arrêter**, Stop, when running) and **Voir le log** (View log), without a separate
-status line. No addition, JSON editing, import, deletion, or manual synchronization
-in the interface. Definitions are listed in
+**Réglages → Commandes → Plugins de la passerelle** (Settings → Commands →
+Gateway plugins) displays Android-supplied plugins, with **CDCEmu** first.
+**Installer** (Install) transfers and loads an absent plugin without starting it;
+it is available even when CAN transmission is unavailable. **Lancer** (Run) is
+separate and only available for an installed plugin when transmission is allowed.
+**Arrêter** (Stop) removes its LittleFS file and
+unloads its gateway runtime; an installed-but-idle plugin also has an explicit
+removal action. The Android source definition is retained for a later installation.
+Status distinguishes checking, installed, running, removal pending and confirmed
+removal. Read-only CAN blocks Run with an explanation, never a listen-only bypass.
+Log viewing is unavailable after unloading. No JSON editing/import or manual
+synchronization is introduced. Definitions are listed in
 [assets/plugins/index.json](assets/plugins/index.json); the CDC profile is in
 [assets/plugins/CDCEmu.jsonc](assets/plugins/CDCEmu.jsonc).
 
-At each compatible connection and before starting, the Android catalog is
-authoritative: remote IDs outside the catalog are removed, and differing JSON
-is replaced with application definitions using SHA-256 and block transfer.
+At each compatible connection, nonremoved Android catalogue entries remain
+authoritative: unknown IDs are removed, and differing JSON is replaced using
+SHA-256 and block transfer. Explicit removal intent is durable and never silently
+reinstalled on reconnect. Per-ID generations prevent older operations from
+overriding newer requests; removal is confirmed only after the gateway ACK and
+absence checks. Incomplete cleanup stays pending and retryable. Reconciliation
+never automatically runs/rearms a plugin; Run is always explicit.
 Old editable preferences are retained but no longer used. A validated update is
 saved to LittleFS and stays stopped until explicitly started. Identical content
 retains its execution state. Several plugins can run without Android. An
@@ -169,7 +213,7 @@ captures, trips, favorites, DBCs, fill-ups, and reminders are not deleted.
 Preserving old logbooks does not promise a new dedicated interface. An old backup
 containing these cards announces their removal in the import summary before confirmation.
 
-Ready-to-copy templates are found only in **Réglages → Sauvegarde / restauration →
+Ready-to-copy templates are found only in **Réglages → Données →
 Restaurer → Modèles** (Settings → Backup / restore → Restore → Templates).
 **Tableau de bord véhicule** (Vehicle dashboard) combines **38 pages** and
 **24 overlays**, all optional and available offline. Nothing is selected or
@@ -187,7 +231,7 @@ around a top view. Grouped information uses compact cards rather than text lists
 reminders. Updated templates are copied again through normal restore; the
 application does not automatically replace already customized pages.
 
-**Réglages → Overlay** (Settings → Overlay) retains only the shared generic
+**Réglages → Écran → Superpositions** (Settings → Overlay) retains only the shared generic
 catalog, added instances, and Android overlay permission. Generic panels cover
 doors/openings, climate, multiple values, alerts, trip, media, call, navigation,
 tires, and connection. Each instance can use CAN/DBC, Android, or local sources,
@@ -728,7 +772,7 @@ internal measurement, the first enabled instance with a DBC source owns it;
 their individual displays remain independent. Title, color, or layout changes
 do not invalidate trip measurements.
 
-**Réglages → Overlay → Ajouter un overlay** (Settings → Overlay → Add overlay)
+**Réglages → Écran → Superpositions → Ajouter un overlay** (Settings → Overlay → Add overlay)
 offers **32 templates**, ordered parking radar, volume, brightness, then
 instruments, alerts, and information. Each overlay is configured, enabled, and
 deleted independently: signal, style, nine anchor positions, 50–200% size,
@@ -779,7 +823,7 @@ Checks:
 
 ## Backups, restore, and templates
 
-In **Réglages → Sauvegarde / restauration** (Settings → Backup / restore),
+In **Réglages → Données** (Settings → Backup / restore),
 **Sauvegarder** (Back up) asks which sections to include: pages with their widgets,
 overlays, favorite signals. The document is frozen before choosing **Fichier local**
 (Local file), **Cloud**, or **Cloud et fichier local** (Cloud and local file),
@@ -862,7 +906,7 @@ conversions, triggers). These are software/emulator checks, not vehicle acceptan
 
 # HA pairing without copying a token
 
-In **Réglages → Synchronisation · HA → Configurer la connexion Home Assistant**
+In **Réglages → Connexions → Home Assistant → Configurer la connexion Home Assistant**
 (Settings → Synchronization · HA → Configure Home Assistant connection), enter
 the server and device name, then **Générer un token et demander l’accès** (Generate
 a token and request access). Keep the window open and accept the request in HA's
@@ -896,7 +940,7 @@ In **Layout mode**:
 - **Configurer le widget → Disposition → Page du widget** (Configure widget →
   Layout → Widget page) moves the widget to another page. Collisions are checked
   only at the destination.
-- **Réglages → Apparence → Gérer les pages du dashboard** (Settings → Appearance →
+- **Réglages → Écran → Pages et widgets → Gérer les pages du dashboard** (Settings → Appearance →
   Manage dashboard pages) enables this mode and opens management. Widget-drag
   gestures retain priority during editing.
 
@@ -942,7 +986,7 @@ charts, bars, and small widgets. Long text still fits the available width.
 
 ### Unified section and selective restore
 
-**Réglages → Sauvegarde / restauration** (Settings → Backup / restore) now groups
+**Réglages → Données** (Settings → Backup / restore) now groups
 JSON backup, Local file / Cloud / Templates restore, and undo. Duplicate links
 in Appearance and Overlay have been removed. DBC and CAN CSV exports are also
 in this category under **Exports de données** (Data exports), instead of vehicle/logger.
@@ -980,7 +1024,7 @@ data changed by dashboard JSON restore.
 After selecting Pages and widgets / Overlays / Favorite signals, **Sauvegarder**
 (Back up) offers **Fichier local** (Local file), **Cloud**, or **Cloud et fichier
 local** (Cloud and local file). Cloud uses the HTTPS server, accepted token, and
-device identifier from **Réglages → Synchronisation** (Settings → Synchronization).
+device identifier from **Réglages → Connexions → Home Assistant** (Settings → Synchronization).
 Each backup is named and timestamped. The document contains no login identifiers
 or connection tokens.
 

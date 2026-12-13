@@ -23,7 +23,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         if("CAN logger".equals(page)&&live!=null&&canDbcInfo!=null){
             // Background DBC/status updates must not replace the active search editor.
             canDbcInfo.setText(vehicleDbc.summary());refreshCaptureStatus();renderCanLog();
-        }else if("Réglages".equals(page)&&"can".equals(settingsState.category)&&settingsPanel!=null){if(SimulationService.canBridge!=null)SimulationService.canBridge.refreshSettings(settingsPanel);}
+        }else if("Réglages".equals(page)&&settingsPanel!=null){refreshSettingsHub();}
         else showScreen();
     }
     @Override public void onCreate(Bundle saved) {
@@ -36,7 +36,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(service); else startService(service);
         vehicleStore=new VehicleStore(this);
         loadData();
-        settingsState.category=getPreferences(MODE_PRIVATE).getString("settings_category","can");
+        settingsState.category=getPreferences(MODE_PRIVATE).getString("settings_category","overview");
         settingsState.restore(saved);canSettingsState.restore(saved);
         layoutEditing=saved!=null&&saved.getBoolean("dashboard.editing",false);
         if(saved!=null){canSearch=saved.getString("can.search","");canLatest=saved.getBoolean("can.latest",false);if("CAN logger".equals(saved.getString("settings.screen")))page="CAN logger";}
@@ -44,11 +44,12 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         vehicleDbc=VehicleDbc.getInstance(this);
         dashboardBackup=new DashboardBackupUi(this,new DashboardBackupUi.Host(){public boolean editing(){return layoutEditing;}public void enableEditing(){setLayoutEditing(true);}public void refreshed(){showScreen();}});
         String voicePage=getIntent().getStringExtra(VoiceActions.PAGE_EXTRA);getIntent().removeExtra(VoiceActions.PAGE_EXTRA);if(VoiceActions.pageAllowed(voicePage))page=voicePage;
+        updater=new AppUpdater(this);
         showScreen();
         vehicleDbc.restore(this,()->showScreen());
         handler.post(tick);
         registerReceiver(navigationActions,new android.content.IntentFilter("com.fensoft.c4.UI_NAVIGATION"),"com.fensoft.c4.permission.INTERNAL_CAMERA",null);
-        updater=new AppUpdater(this);handler.post(()->updater.check(false));
+        handler.post(()->updater.check(false));
         if(!getPreferences(MODE_PRIVATE).getBoolean("home_prompt_shown",false)){getPreferences(MODE_PRIVATE).edit().putBoolean("home_prompt_shown",true).apply();new AlertDialog.Builder(this).setTitle(I18n.t("Écran d’accueil par défaut")).setMessage(I18n.t("Utiliser CANorama comme écran d’accueil de l’autoradio ? Android vous proposera de choisir l’application par défaut.")).setNegativeButton(I18n.t("Plus tard"),null).setPositiveButton(I18n.t("Choisir"),(dialog,which)->openHomeSettings()).show();}
     }
     private void openHomeSettings(){try{if(android.os.Build.VERSION.SDK_INT>=29){android.app.role.RoleManager roles=(android.app.role.RoleManager)getSystemService(ROLE_SERVICE);if(roles!=null&&roles.isRoleAvailable(android.app.role.RoleManager.ROLE_HOME)){if(roles.isRoleHeld(android.app.role.RoleManager.ROLE_HOME)){Toast.makeText(this,I18n.t("CANorama est déjà l’écran d’accueil"),Toast.LENGTH_SHORT).show();return;}startActivityForResult(roles.createRequestRoleIntent(android.app.role.RoleManager.ROLE_HOME),1001);return;}}startActivity(new android.content.Intent(android.provider.Settings.ACTION_HOME_SETTINGS));}catch(RuntimeException e){Toast.makeText(this,I18n.t("Ouvrez les paramètres Android pour choisir l’écran d’accueil"),Toast.LENGTH_LONG).show();}}
@@ -217,81 +218,117 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         body.addView(settingsPanel,new LinearLayout.LayoutParams(-1,0,1));
     }
     private void renderSettingsCategory(String category,LinearLayout parent){
-        live=null;
+        parent.setTag("settings-leaf-"+category);live=null;syncRetry=null;associationValueRefreshes.clear();
+        if("overview".equals(category)){SettingsHubPages.overview(this,parent,settingsOverview(),this::openSettingsRoute);return;}
+        if(category.endsWith("_group")){SettingsHubPages.family(this,parent,category,this::openSettingsRoute);return;}
         switch(category){
-            case "plugins":{
-                LinearLayout plugins=settingsCard(parent,I18n.t("Plugin"),I18n.t("Profils exécutés par l’ESP."));
-                EspPluginsSettings.render(this,plugins);break;
-            }
-            case "can":{
-                LinearLayout can=settingsCard(parent,"","");
-                if(SimulationService.canBridge!=null){SimulationService.canBridge.settings(this,can,canSettingsState);live=(TextView)can.findViewWithTag(SettingsUi.STATUS_TAG);}
-                else SettingsUi.status(this,can,I18n.t("Démarrage du service CAN…"));
+            case "plugins":EspPluginsSettings.render(this,parent);break;
+            case "can":case "esp_firmware":case "esp_info":case "diagnostics":{
+                if(SimulationService.canBridge!=null)SimulationService.canBridge.settingsPage(this,parent,canSettingsState,category,this::openSettingsRoute);
+                else{TextView waiting=SettingsUi.status(this,parent,I18n.t("Démarrage du service CAN…"));waiting.setTag("settings-can-starting");}
+                if("diagnostics".equals(category)){
+                    SettingsUi.action(this,parent,I18n.t("Diagnostic vocal · transcription seule"),()->startActivity(new android.content.Intent(this,CockpitVoiceActivity.class)));
+                    SettingsUi.status(this,parent,I18n.t("Diagnostic uniquement : aucune commande exécutée."));
+                    SettingsUi.status(this,parent,I18n.t("Maintenance YLog"));YLogSettings.settings(this,parent);
+                }
                 break;
             }
+            case "updates":{
+                String version=SettingsHubPages.version(this);
+                SettingsHubPages.row(this,parent,"update-summary-android",I18n.t("Mise à jour Android"),"CANorama "+version+(updater==null?"":" · "+updater.settingsSummary()),()->openSettingsRoute("android_updates"));
+                String esp=SimulationService.canBridge==null?I18n.t("ESP non connecté"):SimulationService.canBridge.settingsFirmwareVersion();
+                SettingsHubPages.row(this,parent,"update-summary-esp",I18n.t("Firmware ESP"),esp,()->openSettingsRoute("esp_firmware"));
+                SettingsUi.status(this,parent,I18n.t("Android demande une confirmation pour installer l’application. Le firmware ESP suit la version cible choisie ; les versions de développement restent protégées."));break;
+            }
+            case "android_updates":if(updater!=null)updater.settings(parent);break;
             case "vehicle":{
-                LinearLayout vehicle=settingsCard(parent,I18n.t("Véhicule et DBC"),I18n.t("Choisir la référence utilisée pour interpréter les trames CAN."));
-                vehicleDbc.settings(this,vehicle,()->showScreen());live=(TextView)vehicle.findViewWithTag(SettingsUi.STATUS_TAG);break;
+                vehicleDbc.settings(this,parent,()->showScreen());live=(TextView)parent.findViewWithTag(SettingsUi.STATUS_TAG);break;
             }
-            case "favorites":{
-                LinearLayout favorites=settingsCard(parent,I18n.t("Signaux favoris"),I18n.t("Découvrir, nommer et conserver les signaux réutilisables partout."));
-                FavoriteSignalsUi.render(this,vehicleDbc,favorites,this::startCanLearning,()->showScreen());break;
-            }
+            case "favorites":FavoriteSignalsUi.render(this,vehicleDbc,parent,this::startCanLearning,()->showScreen());break;
             case "associations":buildAssociations(parent);break;
             case "appearance":{
                 I18n.settings(this,parent,()->refreshTheme());
-                LinearLayout appearance=settingsCard(parent,I18n.t("Apparence"),I18n.t("Thème et fond du tableau de bord. Chaque widget se configure directement depuis l’accueil."));
-                CheckBox disposition=new CheckBox(this);disposition.setText(I18n.t("Mode Disposition"));disposition.setContentDescription(I18n.t("Mode Disposition"));disposition.setTextColor(theme().text);disposition.setChecked(layoutEditing);appearance.addView(disposition);disposition.setOnCheckedChangeListener((control,enabled)->setLayoutEditing(enabled));
-                DashboardEditor.label(this,appearance,I18n.t("Un appui long sur la barre de menu active ou désactive ce mode. Le bouton + permet alors d’ajouter une icône ou un widget."));
-                settingsAction(appearance,I18n.t("DARK Android · écran sombre"),()->DarkScreen.show(this));
-                settingsAction(appearance,I18n.t("Choisir un thème · ")+I18n.t(theme().name),()->ThemeUi.choose(this,()->refreshTheme()));
-                settingsAction(appearance,I18n.t("Configurer les widgets de l’accueil"),()->{setLayoutEditing(true);page="Trajet";showScreen();});
-                settingsAction(appearance,I18n.t("Gérer les pages du dashboard"),()->{setLayoutEditing(true);page="Trajet";showScreen();dashboardGrid.managePages();});
-
-                settingsAction(appearance,I18n.t("Changer le fond · ")+I18n.t(DashboardBackgrounds.NAMES[selectedBackground()]),()->chooseBackground());break;
+                settingsAction(parent,I18n.t("Choisir un thème · ")+I18n.t(theme().name),()->ThemeUi.choose(this,()->refreshTheme()));
+                settingsAction(parent,I18n.t("Changer le fond · ")+I18n.t(DashboardBackgrounds.NAMES[selectedBackground()]),()->chooseBackground());
+                settingsAction(parent,I18n.t("DARK Android · écran sombre"),()->DarkScreen.show(this));break;
+            }
+            case "dashboard":{
+                CheckBox disposition=new CheckBox(this);disposition.setText(I18n.t("Mode Disposition"));disposition.setContentDescription(I18n.t("Mode Disposition"));disposition.setTextColor(theme().text);disposition.setChecked(layoutEditing);parent.addView(disposition);disposition.setOnCheckedChangeListener((control,enabled)->setLayoutEditing(enabled));
+                DashboardEditor.label(this,parent,I18n.t("Un appui long sur la barre de menu active ou désactive ce mode. Le bouton + permet alors d’ajouter une icône ou un widget."));
+                settingsAction(parent,I18n.t("Configurer les widgets de l’accueil"),()->{setLayoutEditing(true);page="Trajet";showScreen();});
+                settingsAction(parent,I18n.t("Gérer les pages du dashboard"),()->{setLayoutEditing(true);page="Trajet";showScreen();dashboardGrid.managePages();});break;
             }
             case "overlays":DashboardEditor.overlaySettings(this,parent,()->showScreen());break;
             case "sources":{
-                LinearLayout sources=settingsCard(parent,I18n.t("Sources / intégrations"),I18n.t("Sources Android facultatives : notifications, média, appels et navigation. Elles se choisissent ensuite dans les entrées de chaque widget ou overlay ; aucune association véhicule n’est imposée."));
-                CockpitAndroidEvents.addSettings(this,sources,null);break;
+                CockpitAndroidEvents.addSettings(this,parent,null,false);
+                settingsAction(parent,I18n.t("Gérer les autorisations Android"),()->openSettingsRoute("permissions"));break;
             }
-            case "backup":{
-                LinearLayout backup=settingsCard(parent,I18n.t("Sauvegarde / restauration"),I18n.t("Choisir les pages, les widgets, les overlays et les signaux favoris à conserver ou à restaurer."));dashboardBackup.settings(backup);
-                LinearLayout exports=settingsCard(parent,I18n.t("Exports de données"),I18n.t("Fichiers de référence et captures CAN, indépendants du tableau de bord."));vehicleDbc.exportSettings(this,exports);
-                settingsAction(exports,I18n.t("Exporter les captures CAN en CSV"),this::exportCanCsv);break;
+            case "backup_save":dashboardBackup.saveSettings(parent);break;
+            case "backup_restore":dashboardBackup.restoreSettings(parent);break;
+            case "exports":{
+                SettingsUi.status(this,parent,I18n.t("Fichiers de référence et captures CAN, indépendants du tableau de bord."));
+                vehicleDbc.exportSettings(this,parent);
+                settingsAction(parent,I18n.t("Exporter les captures CAN en CSV"),this::exportCanCsv);
+                TextView archives=SettingsUi.status(this,parent,"");archives.setTag("settings-export-count");archives.setLines(1);
+                View zip=SettingsUi.action(this,parent,I18n.t("Exporter les captures autonomes ESP en ZIP"),()->{
+                    startActivityForResult(new android.content.Intent(android.content.Intent.ACTION_CREATE_DOCUMENT).addCategory(android.content.Intent.CATEGORY_OPENABLE).setType("application/zip").putExtra(android.content.Intent.EXTRA_TITLE,"captures-can-gzip.zip"),703);
+                },CanBridge.capturedArchiveCount(this)>0);zip.setTag("settings-export-esp");refreshExportStatus(parent);break;
             }
             case "sync":{
-                LinearLayout connection=settingsCard(parent,I18n.t("Intégration Home Assistant"),I18n.t("Synchroniser les captures CAN, les trajets et les références DBC avec l’intégration C4 VTS de Home Assistant (HA)."));
-                settingsAction(connection,I18n.t("Configurer la connexion Home Assistant"),()->configureSync());
-                settingsAction(connection,I18n.t("Adresses favorites · Home Assistant"),()->startActivity(new android.content.Intent(this,FavoriteAddressesActivity.class)));
-                live=SettingsUi.status(this,connection,"");
-                syncRetry=SettingsUi.action(this,connection,I18n.t("Réessayer"),()->{requestCaptureSync();syncRetry.setVisibility(View.GONE);});
-                settingsAction(connection,I18n.t("Options avancées"),this::showSyncAdvanced);
-                refreshSyncSettings();
-                break;
+                settingsAction(parent,I18n.t("Configurer la connexion Home Assistant"),()->configureSync());
+                settingsAction(parent,I18n.t("Adresses favorites · Home Assistant"),()->startActivity(new android.content.Intent(this,FavoriteAddressesActivity.class)));
+                live=SettingsUi.status(this,parent,"");
+                live.setLines(6);live.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                settingsAction(parent,I18n.t("État de la synchronisation"),()->openSettingsRoute("sync_status"));
+                LinearLayout retrySlot=new LinearLayout(this);retrySlot.setMinimumHeight(SettingsUi.dp(this,64));parent.addView(retrySlot);
+                syncRetry=SettingsUi.action(this,retrySlot,I18n.t("Réessayer"),()->{requestCaptureSync();syncRetry.setVisibility(View.INVISIBLE);});
+                settingsAction(parent,I18n.t("Envois CAN en attente"),this::showSyncAdvanced);refreshSyncSettings();break;
+            }
+            case "sync_status":{
+                TextView text=SettingsUi.status(this,parent,syncStatusText());text.setTextIsSelectable(true);
+                settingsAction(parent,I18n.t("Actualiser"),()->showScreen());break;
             }
             case "permissions":{
-                LinearLayout display=settingsCard(parent,I18n.t("Autorisations"),I18n.t("Accès Android nécessaires aux fonctions de l’autoradio."));
-                AdbStartup.settings(this,display);
-                CockpitAndroidEvents.addPermissionSettings(this,display);
-                settingsAction(display,I18n.t("Choisir l’écran d’accueil par défaut"),()->openHomeSettings());
-                settingsAction(display,I18n.t("Microphone vocal · ")+(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED?I18n.t("autorisé"):I18n.t("à autoriser")),()->startActivity(new android.content.Intent(this,VoicePermissionActivity.class)));
-                settingsAction(display,I18n.t("Luminosité · ")+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.System.canWrite(this)?I18n.t("autorisée"):I18n.t("autorisation requise")),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,I18n.t("Réglage autorisé"),Toast.LENGTH_SHORT).show();});
-                settingsAction(display,I18n.t("Superposition · ")+(android.os.Build.VERSION.SDK_INT<23||android.provider.Settings.canDrawOverlays(this)?I18n.t("autorisée"):I18n.t("autorisation requise")),()->{if(android.os.Build.VERSION.SDK_INT>=23&&!android.provider.Settings.canDrawOverlays(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,I18n.t("Superposition autorisée"),Toast.LENGTH_SHORT).show();});break;
+                CockpitAndroidEvents.addPermissionSettings(this,parent);
+                settingsAction(parent,I18n.t("Choisir l’écran d’accueil par défaut"),()->openHomeSettings());
+                settingsAction(parent,I18n.t("Microphone vocal · ")+(checkSelfPermission(android.Manifest.permission.RECORD_AUDIO)==android.content.pm.PackageManager.PERMISSION_GRANTED?I18n.t("autorisé"):I18n.t("à autoriser")),()->startActivity(new android.content.Intent(this,VoicePermissionActivity.class)));
+                settingsAction(parent,I18n.t("Luminosité · ")+(android.provider.Settings.System.canWrite(this)?I18n.t("autorisée"):I18n.t("autorisation requise")),()->{if(!android.provider.Settings.System.canWrite(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_WRITE_SETTINGS,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,I18n.t("Réglage autorisé"),Toast.LENGTH_SHORT).show();});
+                settingsAction(parent,I18n.t("Superposition · ")+(android.provider.Settings.canDrawOverlays(this)?I18n.t("autorisée"):I18n.t("autorisation requise")),()->{if(!android.provider.Settings.canDrawOverlays(this))startActivity(new android.content.Intent(android.provider.Settings.ACTION_MANAGE_OVERLAY_PERMISSION,android.net.Uri.parse("package:"+getPackageName())));else Toast.makeText(this,I18n.t("Superposition autorisée"),Toast.LENGTH_SHORT).show();});break;
             }
-            case "voice":{
-                LinearLayout vocal=settingsCard(parent,I18n.t("Commandes vocales"),I18n.t("Touche CAN, petite carte et expressions personnalisées."));
-                VoiceSettings.render(this,vocal,()->showScreen());break;
-            }
+            case "voice":VoiceSettings.renderCatalogue(this,parent,()->showScreen(),()->openSettingsRoute("voice_preferences"));break;
+            case "voice_preferences":VoiceSettings.renderPreferences(this,parent,()->showScreen());break;
             case "applications":{
-                LinearLayout applications=settingsCard(parent,I18n.t("Applications"),I18n.t("Gérer les applications de l’autoradio."));
-                CheckBox automaticApk=new CheckBox(this);automaticApk.setText(ApkUpdateTexts.get(this,"automatic"));automaticApk.setTextColor(theme().text);automaticApk.setChecked(AppUpdater.automaticEnabled(this));applications.addView(automaticApk);automaticApk.setOnCheckedChangeListener((control,enabled)->AppUpdater.setAutomaticEnabled(this,enabled));
-                settingsAction(applications,I18n.t("Vérifier les mises à jour de CANorama"),()->updater.check(true));
-                YLogSettings.settings(this,applications);
-                settingsAction(applications,I18n.t("Arrêter Zlink"),()->{try{getPackageManager().getApplicationInfo("com.zjinnova.zlink",0);android.app.ActivityManager manager=(android.app.ActivityManager)getSystemService(ACTIVITY_SERVICE);manager.killBackgroundProcesses("com.zjinnova.zlink");Toast.makeText(this,I18n.t("Pour arrêter complètement Zlink, choisissez Forcer l’arrêt."),Toast.LENGTH_LONG).show();startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.zjinnova.zlink")));}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,I18n.t("Zlink introuvable"),Toast.LENGTH_LONG).show();}catch(RuntimeException e){Toast.makeText(this,I18n.t("Impossible d’ouvrir les réglages de Zlink"),Toast.LENGTH_LONG).show();}});break;
+                AdbStartup.settings(this,parent);
+                settingsAction(parent,I18n.t("Gérer Zlink"),()->{try{getPackageManager().getApplicationInfo("com.zjinnova.zlink",0);startActivity(new android.content.Intent(android.provider.Settings.ACTION_APPLICATION_DETAILS_SETTINGS,android.net.Uri.parse("package:com.zjinnova.zlink")));}catch(android.content.pm.PackageManager.NameNotFoundException e){Toast.makeText(this,I18n.t("Zlink introuvable"),Toast.LENGTH_LONG).show();}catch(RuntimeException e){Toast.makeText(this,I18n.t("Impossible d’ouvrir les réglages de Zlink"),Toast.LENGTH_LONG).show();}});break;
             }
+            case "about":SettingsHubPages.about(this,parent);break;
+            default:SettingsHubPages.family(this,parent,"overview",this::openSettingsRoute);break;
         }
     }
+    private void openSettingsRoute(String route){if(settingsPanel!=null)settingsPanel.navigate(route);}
+    private SettingsHubPages.Snapshot settingsOverview(){
+        SettingsHubPages.Snapshot model=new SettingsHubPages.Snapshot();
+        model.vehicle=vehicleDbc==null?I18n.t("En attente"):vehicleDbc.summary().replace('\n',' ');
+        CanBridge bridge=SimulationService.canBridge;model.connection=bridge==null?I18n.t("CAN : arrêté"):bridge.settingsConnectionStatus();
+        String address=getSharedPreferences("sync",MODE_PRIVATE).getString("url","");
+        model.homeAssistant=address.isEmpty()?I18n.t("Non configuré"):I18n.message(SimulationService.captureSyncStatus);
+        model.versions="CANorama "+SettingsHubPages.version(this)+" · CAN Gateway "+(bridge==null?"—":bridge.settingsFirmwareVersion())+(updater==null?"":" · "+updater.settingsSummary());
+        model.permissions=SettingsHubPages.permissionSummary(this);return model;
+    }
+    private void refreshSettingsHub(){
+        if(settingsPanel==null)return;
+        CanBridge bridge=SimulationService.canBridge;
+        if(bridge!=null&&settingsPanel.findViewWithTag("settings-can-starting")!=null){settingsPanel.refresh();return;}
+        if(bridge!=null)bridge.refreshSettings(settingsPanel);
+        if(updater!=null)updater.refreshSettings(settingsPanel);
+        SettingsHubPages.refresh(settingsPanel,settingsOverview());
+        SettingsHubPages.refreshUpdates(settingsPanel,"CANorama "+SettingsHubPages.version(this)+(updater==null?"":" · "+updater.settingsSummary()),bridge==null?I18n.t("ESP non connecté"):bridge.settingsFirmwareVersion()+" · "+bridge.settingsFirmwareStatus());
+        if("vehicle".equals(settingsState.category)&&live!=null){String text=vehicleDbc.summary();if(!live.getText().toString().equals(text))live.setText(text);}
+        if("sync".equals(settingsState.category)&&live!=null)refreshSyncSettings();
+        if("exports".equals(settingsState.category))refreshExportStatus(settingsPanel);
+    }
+    private void refreshExportStatus(View root){int count=CanBridge.capturedArchiveCount(this);View value=root.findViewWithTag("settings-export-count");if(value instanceof TextView){String text=String.format(I18n.locale(),I18n.t("%d archive(s) ESP disponible(s) hors connexion"),count);if(!((TextView)value).getText().toString().equals(text))((TextView)value).setText(text);}View button=root.findViewWithTag("settings-export-esp");if(button!=null){button.setEnabled(count>0);button.setFocusable(count>0);button.setAlpha(count>0?1f:0.42f);}}
+
     private DashboardThemes.Palette theme(){return ThemeUi.current(this);}
     private void refreshTheme(){
         if(settingsPanel!=null)settingsPanel.remember();
@@ -565,9 +602,10 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
         SyncSettings.show(this);
     }
     private void refreshSyncSettings(){
-        live.setText(I18n.message(SimulationService.captureSyncStatus+"\n"+vehicleStore.captureUploadStatus()+"\n"+DbcUploadSync.status)+I18n.t("\nNouvelle tentative automatique toutes les 30 secondes."));
-        if(syncRetry!=null)syncRetry.setVisibility(SimulationService.syncNeedsRetry?View.VISIBLE:View.GONE);
+        String text=syncStatusText();if(!live.getText().toString().equals(text))live.setText(text);
+        if(syncRetry!=null)syncRetry.setVisibility(SimulationService.syncNeedsRetry?View.VISIBLE:View.INVISIBLE);
     }
+    private String syncStatusText(){return I18n.message(SimulationService.captureSyncStatus+"\n"+vehicleStore.captureUploadStatus()+"\n"+DbcUploadSync.status)+I18n.t("\nNouvelle tentative automatique toutes les 30 secondes.");}
     private void showSyncAdvanced(){
         new AlertDialog.Builder(this).setTitle(I18n.t("Synchronisation HA · options avancées"))
             .setItems(new String[]{I18n.t("Annuler les envois CAN en attente")},(dialog,index)->
@@ -581,7 +619,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     private static String measurement(JSONObject state,String key,String format,String unit){
         double value=state.optDouble(key,Double.NaN);return Double.isNaN(value)?"—":String.format(I18n.locale(),format,value)+" "+unit;
     }
-    private void refreshLive(JSONObject s,long now){if(dashboardGrid!=null&&"Trajet".equals(page))dashboardGrid.update();if(live==null)return;
+    private void refreshLive(JSONObject s,long now){if(dashboardGrid!=null&&"Trajet".equals(page))dashboardGrid.update();if("Réglages".equals(page)){refreshSettingsHub();return;}if(live==null)return;
         String climate=measurement(s,"climate","%.1f","°C");
         switch(page){case "Trajet":
         live.setText(tripStart==0?I18n.t("En attente"):I18n.t("● En cours"));long elapsed=tripStart==0?0:(now-tripStart)/1000;tripDuration.setText(String.format(I18n.locale(),"%02d:%02d:%02d",elapsed/3600,(elapsed/60)%60,elapsed%60));tripDistance.setText(tripStart==0?"—":String.format(I18n.locale(),I18n.t("%.2f km"),distance));tripClimate.setText(climate);speedGauge.invalidate();rpmGauge.invalidate();tempGauge.invalidate();consumptionGauge.invalidate();break;
@@ -594,7 +632,7 @@ public class MainActivity extends Activity implements VehicleDbc.Listener {
     @Override protected void onPause(){if(updater!=null)updater.onPause();super.onPause();}
     @Override protected void onResume(){super.onResume();if(updater!=null)updater.onResume();if(refreshLearningOnResume&&vehicleDbc!=null){refreshLearningOnResume=false;showScreen();Toast.makeText(this,I18n.t("Apprentissage annulé en quittant l’écran"),Toast.LENGTH_SHORT).show();}else if("Réglages".equals(page)&&settingsPanel!=null&&settingsPanel.isLaidOut())showScreen();}
     @Override protected void onSaveInstanceState(Bundle out){super.onSaveInstanceState(out);out.putString("settings.screen",page);out.putBoolean("dashboard.editing",layoutEditing);out.putString("can.search",canSearch);out.putBoolean("can.latest",canLatest);if(settingsPanel!=null){android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");if(can instanceof CanSettingsLayout)((CanSettingsLayout)can).saveDraft();settingsPanel.save(out);}else settingsState.save(out);canSettingsState.save(out);}
-    private boolean backCanSettings(){if(!"Réglages".equals(page)||!"can".equals(settingsState.category)||settingsPanel==null)return false;android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");return can instanceof CanSettingsLayout&&((CanSettingsLayout)can).back();}
+    private boolean backCanSettings(){if(!"Réglages".equals(page)||settingsPanel==null)return false;android.view.View can=settingsPanel.findViewWithTag("can-settings-layout");if(can instanceof CanSettingsLayout&&((CanSettingsLayout)can).back())return true;return settingsPanel.back();}
     @Override public boolean onKeyDown(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){event.startTracking();return true;}return super.onKeyDown(code,event);}
     @Override public boolean onKeyUp(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){if(!event.isCanceled()&&!UiNavigation.closeTop())backCanSettings();return true;}return super.onKeyUp(code,event);}
     @Override public boolean onKeyLongPress(int code,android.view.KeyEvent event){if(code==android.view.KeyEvent.KEYCODE_ESCAPE){while(UiNavigation.closeTop()){}page="Trajet";showScreen();return true;}return super.onKeyLongPress(code,event);}
