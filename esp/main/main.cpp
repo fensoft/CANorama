@@ -16,6 +16,7 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "physical_can.hpp"
+#include "panic_snapshot.hpp"
 #include "soc/uart_pins.h"
 #include <algorithm>
 #include <atomic>
@@ -312,6 +313,7 @@ void startNetwork() {
 }
 } // namespace
 extern "C" void app_main() {
+  initializePanicSnapshot();
   auto nvs = nvs_flash_init();
   if (nvs != ESP_OK) {
     ESP_LOGE(Tag, "NVS indisponible: %s (aucun effacement automatique)",

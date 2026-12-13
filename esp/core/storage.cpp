@@ -81,20 +81,40 @@ static bool validHash(const std::string &s) {
       return false;
   return true;
 }
-static std::string archiveName(const DbcMeta &m) {
+static std::string legacyArchiveName(const DbcMeta &m) {
   return "dbc-" + m.hash + (m.archive.empty() ? "" : "-" + m.archive) + ".gz";
 }
-std::string Storage::dbcPath() const { return path(archiveName(dbc_)); }
+static std::string archiveName(const DbcMeta &m) {
+  // Full SHA256 encoded as unpadded base64url: 50 chars, below LittleFS's
+  // 63-character filename limit. Keep both full hexadecimal hashes in JSON.
+  const auto &hash = m.archive.empty() ? m.hash : m.archive;
+  if (!validHash(hash)) return legacyArchiveName(m);
+  std::string bytes;
+  bytes.reserve(32);
+  auto nibble = [](char c) { return c <= '9' ? c - '0' : c - 'a' + 10; };
+  for (size_t i = 0; i < hash.size(); i += 2)
+    bytes += char((nibble(hash[i]) << 4) | nibble(hash[i + 1]));
+  auto encoded = base64Encode(bytes);
+  for (auto &c : encoded) {
+    if (c == '+') c = '-';
+    else if (c == '/') c = '_';
+  }
+  while (!encoded.empty() && encoded.back() == '=') encoded.pop_back();
+  return "dbc-" + encoded + ".gz";
+}
+std::string Storage::dbcPath() const {
+  return dbcFile_.empty() ? path(archiveName(dbc_)) : dbcFile_;
+}
 static std::string hashFile(const std::string &path) {
   std::unique_ptr<FILE, decltype(&fclose)> f(std::fopen(path.c_str(), "rb"),
                                              fclose);
   if (!f)
     fail("Archive inaccessible");
-  char bytes[4096];
+  auto bytes=std::make_unique<std::array<char,4096>>();
   size_t n;
   Sha256 sha;
-  while ((n = std::fread(bytes, 1, sizeof(bytes), f.get())))
-    sha.update(bytes, n);
+  while ((n = std::fread(bytes->data(), 1, bytes->size(), f.get())))
+    sha.update(bytes->data(), n);
   if (std::ferror(f.get()))
     fail("Erreur lecture archive");
   return sha.finish();
@@ -148,7 +168,10 @@ static void validateGzip(const std::string &path, const DbcMeta &m) {
     mz_stream *s;
     ~End() { mz_inflateEnd(s); }
   } end{&stream};
-  std::array<unsigned char, 4096> in{}, out{};
+  // These buffers are live below Storage::commit on a 12 KiB ESP task stack.
+  // Keep them on the heap: the former nested frame alone exceeded that budget.
+  struct Buffers {std::array<unsigned char,4096> input{},output{};};
+  auto buffers=std::make_unique<Buffers>();auto &in=buffers->input;auto &out=buffers->output;
   Sha256 hash;
   uint32_t crc = 0;
   size_t total = 0;
@@ -222,6 +245,10 @@ Storage::Storage(std::string dir) : dir_(std::move(dir)) {
         fail("Métadonnées DBC invalides");
       auto file = path(archiveName(m));
       FILE *f = std::fopen(file.c_str(), "rb");
+      if (!f) {
+        file = path(legacyArchiveName(m));
+        f = std::fopen(file.c_str(), "rb");
+      }
       if (!f)
         fail("Archive DBC absente");
       std::fseek(f, 0, SEEK_END);
@@ -230,7 +257,8 @@ Storage::Storage(std::string dir) : dir_(std::move(dir)) {
       if (size < 0 || size_t(size) != m.compressed)
         fail("Archive DBC tronquée");
       validateGzip(file, m);
-      dbc_ = m;
+      dbc_ = std::move(m);
+      dbcFile_ = std::move(file);
     }
   } catch (const std::exception &e) {
     error = e.what();
@@ -245,7 +273,7 @@ std::string Storage::read(const std::string &name, size_t max) const {
     fail("Ouverture fichier impossible");
   }
   std::string out;
-  std::array<char, 4096> b;
+  auto buffer=std::make_unique<std::array<char,4096>>();auto &b=*buffer;
   size_t n;
   while ((n = std::fread(b.data(), 1, b.size(), f.get()))) {
     if (out.size() + n > max)
@@ -316,6 +344,7 @@ void Storage::commit() {
     fail("Transfert DBC incomplet");
   std::string staged;
   try {
+    const auto previous = dbc_.hash.empty() ? std::string() : dbcPath();
     validateGzip(path("dbc-upload.tmp"), upload_);
     upload_.archive = hashFile(path("dbc-upload.tmp"));
     staged = path(archiveName(upload_));
@@ -326,12 +355,12 @@ void Storage::commit() {
     metadata.put("archive", upload_.archive);
     if (!writeAtomic("dbc.json", metadata.dump()))
       fail("Sauvegarde métadonnées DBC impossible");
-    auto old = dbc_;
-    dbc_ = upload_;
+    dbc_ = std::move(upload_);
+    dbcFile_ = std::move(staged);
     uploading_ = false;
     offset_ = 0;
-    if (!old.hash.empty() && archiveName(old) != archiveName(dbc_))
-      std::remove(path(archiveName(old)).c_str());
+    if (!previous.empty() && previous != dbcFile_)
+      std::remove(previous.c_str());
     error.clear();
   } catch (...) {
     if (!staged.empty() && staged != dbcPath())

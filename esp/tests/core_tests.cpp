@@ -16,6 +16,7 @@ static void check(bool ok, const char *why) {
 }
 #include "plugin_tests.hpp"
 #include "vehicle_rx_tests.hpp"
+#include "storage_archive_tests.hpp"
 struct CapturePhysicalBackend final : CanBackend {
   bool start() override { return true; }
   void stop() override {}
@@ -682,6 +683,7 @@ static void checkKeyPulse() {
 }
 int main() {
   try {
+    checkDbcArchiveNames();
     checkKeyPulse();
     check(
         sha256("abc") ==

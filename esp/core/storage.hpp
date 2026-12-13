@@ -14,7 +14,7 @@ struct DbcMeta {
   Json json() const;
 };
 class Storage {
-  std::string dir_;
+  std::string dir_, dbcFile_;
   DbcMeta dbc_, upload_;
   size_t offset_ = 0;
   bool uploading_ = false;
