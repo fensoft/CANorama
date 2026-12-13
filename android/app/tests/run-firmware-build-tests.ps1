@@ -34,3 +34,8 @@ $index | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $manifest
 Assert-Rejected 'firmware and Android versions differ'
 [IO.File]::WriteAllText($manifest,$original,(New-Object Text.UTF8Encoding($false)))
 Write-Output 'PASS firmware build preflight negative matrix (no signing or compilation)'
+# Each expected validator rejection leaves a nonzero native status behind.
+# GitHub's pwsh wrapper exits with LASTEXITCODE, even when every assertion passed.
+# Reset it only after the complete negative matrix has succeeded; thrown failures
+# above still terminate the script and must never be converted into success.
+$global:LASTEXITCODE=0
