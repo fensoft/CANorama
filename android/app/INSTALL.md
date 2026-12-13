@@ -160,7 +160,7 @@ This script refuses to overwrite an existing identity. To rebuild with an
 already-created key, do not rerun initialization:
 
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -Release -BuildOnly
+powershell -NoProfile -ExecutionPolicy Bypass -File android/app/build.ps1 -Release -BuildOnly -FirmwareBundleDirectory esp/dist/firmware
 ```
 
 Release mode checks key access before building, signs with v1/v2/v3, verifies the
@@ -195,3 +195,21 @@ Set-Clipboard -Value ''
 This step is not performed automatically. Verify restoration of the copy and
 password before relying on this backup. Without the same key, future direct
 updates of the existing package may become impossible.
+
+## Current firmware build modes
+
+Release builds require both C5 profiles at the exact manifest version, supplied
+using `-Release -FirmwareBundleDirectory <verified-bundle>`. The hosted workflow
+builds both ESPs first with `esp/build-esp.ps1 -Version <Android-version>` and
+publishes their index/binaries alongside the final APK. Development builds use
+`-BuildOnly` without a bundle; supplying one is an error. They retrieve firmware
+from the matching GitHub tag, or from the explicitly chosen version, then cache
+and verify the complete bundle before any USB update. There is no latest fallback.
+See [firmware behavior](README.md#esp-firmware-sources).
+
+Firmware selection is a GitHub-backed list, with Same version as Android as the
+default. There is no automatic-update toggle: differing stable firmware versions
+are aligned automatically to the selection, including older stable choices.
+Development firmware on the microcontroller is protected; unknown identities are
+not overwritten. USB/TCP setup only applies changes on Save; USB does not require
+validating inactive TCP fields. See the current Android README for diagnostics.

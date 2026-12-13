@@ -1,4 +1,4 @@
-name: Signed Android release
+name: ESP firmware then Android release
 
 on:
   push:
@@ -18,7 +18,66 @@ defaults:
     shell: pwsh
 
 jobs:
+  recovery:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Verify permanent recovery lifecycle and application-only write bounds
+        shell: bash
+        run: |
+          cc -std=c11 -O1 -UNDEBUG -Wall -Wextra -Werror esp/recovery/recovery.c esp/tests/recovery_tests.c -o /tmp/c5-recovery-tests
+          /tmp/c5-recovery-tests
+          c++ -std=c++17 -O1 -UNDEBUG -Wall -Wextra -Werror esp/tests/usb_beacon_tests.cpp -o /tmp/c5-usb-beacon-tests
+          /tmp/c5-usb-beacon-tests
+  firmware:
+    needs: recovery
+    runs-on: windows-2022
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        profile: [c5-v0.1, c5-v1.x]
+        include:
+          - profile: c5-v0.1
+            build-dir: esp/build-idf-v01
+          - profile: c5-v1.x
+            build-dir: esp/build-idf-v1
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: python
+        with:
+          python-version: '3.10'
+      - name: Restore pinned silicon-specific SDK and build app only
+        env:
+          FIRMWARE_PROFILE: ${{ matrix.profile }}
+          FIRMWARE_BUILD: ${{ matrix.build-dir }}
+          BASE_PYTHON: ${{ steps.python.outputs.python-path }}
+        run: |
+          $ErrorActionPreference='Stop'
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          ./esp/setup-sdk.ps1 -Profile $env:FIRMWARE_PROFILE -Python $env:BASE_PYTHON
+          ./esp/build-esp.ps1 -Profile $env:FIRMWARE_PROFILE -AppOnly -KeepDependencyFiles -Version $version.VersionName
+          & $env:BASE_PYTHON ./esp/tests/test_firmware_package.py
+          if($LASTEXITCODE -ne 0){throw 'Firmware package tests failed'}
+          & $env:BASE_PYTHON ./esp/package-firmware.py --profile $env:FIRMWARE_PROFILE --build-dir $env:FIRMWARE_BUILD --output "$env:RUNNER_TEMP/firmware-artifact"
+          if($LASTEXITCODE -ne 0){throw 'Firmware profile validation failed'}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-${{ matrix.profile }}
+          path: |
+            ${{ runner.temp }}/firmware-artifact/descriptor.json
+            ${{ runner.temp }}/firmware-artifact/app.bin
+          if-no-files-found: error
+          retention-days: 7
+
   validate:
+    needs: firmware
     runs-on: windows-2022
     timeout-minutes: 20
     steps:
@@ -29,6 +88,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: firmware-*
+          path: ${{ runner.temp }}/firmware-inputs
+          merge-multiple: false
+      - name: Combine and verify both app-only firmware profiles
+        run: |
+          $ErrorActionPreference='Stop'
+          python ./esp/package-firmware.py --combine "$env:RUNNER_TEMP/firmware-inputs/firmware-c5-v0.1" "$env:RUNNER_TEMP/firmware-inputs/firmware-c5-v1.x" --output "$env:RUNNER_TEMP/firmware-bundle"
+          if($LASTEXITCODE -ne 0){throw 'Firmware artifact combination failed'}
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          python ./esp/package-firmware.py --verify-bundle "$env:RUNNER_TEMP/firmware-bundle" --expected-version $version.VersionName
+          if($LASTEXITCODE -ne 0){throw 'Firmware bundle verification failed'}
       - name: Validate release version and tests before signing secrets
         run: |
           $ErrorActionPreference='Stop'
@@ -38,8 +114,16 @@ jobs:
           if(!(Test-Path "android/app/RELEASE_NOTES_$($version.VersionName).md")){throw 'Version release notes missing.'}
           ./android/app/tests/run-release-metadata-tests.ps1
           ./android/app/tests/run-release-workflow-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/run-build-path-tests.ps1
+          ./android/app/tests/run-firmware-mode-tests.ps1
+          ./android/app/tests/run-firmware-source-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/run-c5-update-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/run-c5-recovery-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/run-c5-usb-tests.ps1 -JdkPath $env:JAVA_HOME
+          ./android/app/tests/C5FlashTests.ps1 -JdkPath $env:JAVA_HOME
           ./android/app/tests/run-update-tests.ps1 -JdkPath $env:JAVA_HOME
-          ./android/app/test-release-signing.ps1
+          ./android/app/test-release-signing.ps1 -FirmwareBundleDirectory "$env:RUNNER_TEMP/firmware-bundle"
+          ./android/app/tests/run-firmware-build-tests.ps1 -FirmwareBundleDirectory "$env:RUNNER_TEMP/firmware-bundle"
       - name: Install explicit Android toolchain
         run: |
           & "$env:ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager.bat" --sdk_root="$env:ANDROID_SDK_ROOT" 'platforms;android-29' 'build-tools;35.0.0'
@@ -63,6 +147,23 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.10'
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: firmware-*
+          path: ${{ runner.temp }}/firmware-inputs
+          merge-multiple: false
+      - name: Combine and verify both app-only firmware profiles
+        run: |
+          $ErrorActionPreference='Stop'
+          python ./esp/package-firmware.py --combine "$env:RUNNER_TEMP/firmware-inputs/firmware-c5-v0.1" "$env:RUNNER_TEMP/firmware-inputs/firmware-c5-v1.x" --output "$env:RUNNER_TEMP/firmware-bundle"
+          if($LASTEXITCODE -ne 0){throw 'Firmware artifact combination failed'}
+          . ./android/app/release-metadata.ps1
+          $version=Get-CanoramaReleaseVersion ./android/app/AndroidManifest.xml
+          python ./esp/package-firmware.py --verify-bundle "$env:RUNNER_TEMP/firmware-bundle" --expected-version $version.VersionName
+          if($LASTEXITCODE -ne 0){throw 'Firmware bundle verification failed'}
       - name: Install explicit Android toolchain
         run: |
           & "$env:ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager.bat" --sdk_root="$env:ANDROID_SDK_ROOT" 'platforms;android-29' 'build-tools;35.0.0'
@@ -103,7 +204,7 @@ jobs:
             [IO.File]::WriteAllBytes($key,[Convert]::FromBase64String($env:ANDROID_KEYSTORE_BASE64))
             $env:ANDROID_KEYSTORE_BASE64=$null
             $env:CANORAMA_KEYSTORE=$key
-            ./android/app/build.ps1 -Release -BuildOnly -JdkPath $env:JAVA_HOME -AndroidJar "$env:ANDROID_SDK_ROOT/platforms/android-29/android.jar" -BuildToolsPath "$env:ANDROID_SDK_ROOT/build-tools/35.0.0" -BuildDirectory "$env:RUNNER_TEMP/canorama-release"
+            ./android/app/build.ps1 -Release -BuildOnly -JdkPath $env:JAVA_HOME -AndroidJar "$env:ANDROID_SDK_ROOT/platforms/android-29/android.jar" -BuildToolsPath "$env:ANDROID_SDK_ROOT/build-tools/35.0.0" -BuildDirectory "$env:RUNNER_TEMP/canorama-release" -FirmwareBundleDirectory "$env:RUNNER_TEMP/firmware-bundle"
           } finally {
             if(Test-Path -LiteralPath $key){Remove-Item -LiteralPath $key -Force}
             $env:CANORAMA_KEYSTORE=$null
@@ -138,6 +239,12 @@ jobs:
           $tag='v'+$version.VersionName
           $apk="$env:RUNNER_TEMP/canorama-release/canorama-$($version.VersionName).apk"
           $metadata="$env:RUNNER_TEMP/canorama-release/update.json"
+          $bundle="$env:RUNNER_TEMP/firmware-bundle"
+          python ./esp/package-firmware.py --verify-bundle $bundle --expected-version $version.VersionName
+          if($LASTEXITCODE -ne 0){throw 'Firmware release assets failed final verification'}
+          $firmwareIndex="$env:RUNNER_TEMP/canorama-release/firmware-index.json"
+          Copy-Item -LiteralPath "$bundle/index.json" -Destination $firmwareIndex
+          $files=@($apk,($apk+'.sha256'),$metadata,$firmwareIndex,"$bundle/c5-v0.1.bin","$bundle/c5-v1.x.bin")
           $existing=& gh release list --repo $env:GITHUB_REPOSITORY --limit 1000 --json tagName,isDraft
           if($LASTEXITCODE -ne 0){throw 'Cannot inspect release state'}
           $match=@(($existing | ConvertFrom-Json) | Where-Object tagName -CEQ $tag)
@@ -147,13 +254,13 @@ jobs:
             & gh release create $tag --repo $env:GITHUB_REPOSITORY --verify-tag --draft --title "CANorama $($version.VersionName)" --notes-file "android/app/RELEASE_NOTES_$($version.VersionName).md"
             if($LASTEXITCODE -ne 0){throw 'Draft release creation failed'}
           }
-          & gh release upload $tag $apk ($apk+'.sha256') $metadata --repo $env:GITHUB_REPOSITORY --clobber
+          & gh release upload $tag @files --repo $env:GITHUB_REPOSITORY --clobber
           if($LASTEXITCODE -ne 0){throw 'Draft asset upload failed; draft retained for retry'}
           $state=& gh release view $tag --repo $env:GITHUB_REPOSITORY --json isDraft,assets
           if($LASTEXITCODE -ne 0){throw 'Cannot verify uploaded assets'}
           $state=$state | ConvertFrom-Json
           if(!$state.isDraft){throw 'Release state changed unexpectedly'}
-          foreach($file in @($apk,($apk+'.sha256'),$metadata)){
+          foreach($file in $files){
             $asset=@($state.assets | Where-Object name -CEQ ([IO.Path]::GetFileName($file)))
             if($asset.Count -ne 1 -or $asset[0].size -ne (Get-Item -LiteralPath $file).Length){throw 'Incomplete release assets; draft retained'}
           }

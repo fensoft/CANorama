@@ -11,6 +11,7 @@
 
 # Generated builds, emulator/browser profiles, screenshots and caches.
 **/build/
+/android/app/build-*/
 /esp/build-*/
 **/__pycache__/
 *.py[cod]

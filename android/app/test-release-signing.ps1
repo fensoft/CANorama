@@ -1,4 +1,4 @@
-param([switch]$Integration)
+param([switch]$Integration,[string]$FirmwareBundleDirectory)
 $ErrorActionPreference='Stop'
 $buildScript=Join-Path $PSScriptRoot 'build.ps1'
 . (Join-Path $PSScriptRoot 'release-metadata.ps1')
@@ -6,17 +6,24 @@ $version=Get-CanoramaReleaseVersion (Join-Path $PSScriptRoot 'AndroidManifest.xm
 $apkName='canorama-'+$version.VersionName+'.apk'
 $previous=$env:CANORAMA_KEYSTORE
 try {
-    $env:CANORAMA_KEYSTORE=Join-Path $PSScriptRoot 'build/missing-release-test.p12'
     $message=''
     try { & $buildScript -Release -BuildOnly -JdkPath 'missing-jdk' } catch { $message=$_.Exception.Message }
-    if($message -notmatch 'Release signing: keystore missing'){throw "FAIL release must reject missing signing configuration before toolchain/compilation; got: $message"}
-    Write-Output 'PASS release rejects missing signing configuration before compilation'
+    if($message -notmatch 'Release firmware:'){throw "FAIL release must reject absent firmware before signing configuration; got: $message"}
+    Write-Output 'PASS release rejects absent firmware before signing configuration'
+    $env:CANORAMA_KEYSTORE=Join-Path $PSScriptRoot 'build/missing-release-test.p12'
+    if($FirmwareBundleDirectory){
+        $message=''
+        try { & $buildScript -Release -BuildOnly -JdkPath 'missing-jdk' -FirmwareBundleDirectory $FirmwareBundleDirectory } catch { $message=$_.Exception.Message }
+        if($message -notmatch 'Release signing: keystore missing'){throw "FAIL release must reject missing signing configuration before toolchain/compilation; got: $message"}
+        Write-Output 'PASS release rejects missing signing configuration before compilation'
+    }
     $message=''
     try { & $buildScript -BuildOnly -JdkPath 'missing-jdk' } catch { $message=$_.Exception.Message }
     if($message -notmatch 'JDK missing'){throw "FAIL debug must retain toolchain validation; got: $message"}
     Write-Output 'PASS debug retains existing toolchain validation'
 } finally { $env:CANORAMA_KEYSTORE=$previous }
 if($Integration){
+    if(!$FirmwareBundleDirectory){throw 'Signing integration requires an explicit verified -FirmwareBundleDirectory.'}
     $canonical=Join-Path $PSScriptRoot ('build/'+$apkName)
     $canonicalHash=if(Test-Path -LiteralPath $canonical){(Get-FileHash -LiteralPath $canonical).Hash}else{''}
     $workspace=Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
@@ -46,12 +53,12 @@ if($Integration){
         Write-Output 'PASS fixture credentials decrypt with DPAPI and ACL restricts access to current user and SYSTEM'
         $env:CANORAMA_KEY_PASSWORD='intentionally-wrong-fixture-password'
         $message=''
-        try { & $buildScript -Release -BuildOnly -JdkPath $jdk } catch { $message=$_.Exception.Message }
+        try { & $buildScript -Release -BuildOnly -JdkPath $jdk -FirmwareBundleDirectory $FirmwareBundleDirectory } catch { $message=$_.Exception.Message }
         if($message -notmatch 'Release signing: keystore password, private key or alias invalid'){throw "FAIL wrong key password must fail signing preflight; got: $message"}
         $env:CANORAMA_KEY_PASSWORD=$null
         Write-Output 'PASS invalid private-key password rejected before compilation'
         # Deliberately omit -BuildOnly; invalid adb proves that release never deploys.
-        & $buildScript -Release -JdkPath $jdk -AdbPath 'missing-adb-must-never-be-used' -BuildDirectory $artifacts
+        & $buildScript -Release -JdkPath $jdk -AdbPath 'missing-adb-must-never-be-used' -BuildDirectory $artifacts -FirmwareBundleDirectory $FirmwareBundleDirectory
         $apk=Join-Path $artifacts $apkName
         $expected=(Get-FileHash -LiteralPath $apk -Algorithm SHA256).Hash.ToLowerInvariant()+'  '+$apkName
         if((Get-Content -LiteralPath ($apk+'.sha256') -Raw).Trim() -ne $expected){throw 'FAIL release checksum mismatch'}
