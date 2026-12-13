@@ -3,6 +3,21 @@ ROOT=pathlib.Path(__file__).resolve().parents[1]
 spec=importlib.util.spec_from_file_location('package_firmware',ROOT/'package-firmware.py')
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class FirmwareTests(unittest.TestCase):
+ def test_transmitting_profiles_require_confirmed_cache_safe_driver(self):
+  for profile in m.PROFILES:
+   with self.subTest(profile=profile), tempfile.TemporaryDirectory() as d:
+    p=pathlib.Path(d);self.fixture(p,profile);config=p/'sdkconfig'
+    active=config.read_text().replace('CONFIG_CAN_LISTEN_ONLY=y','CONFIG_CAN_LISTEN_ONLY=n')
+    config.write_text(active)
+    with self.assertRaises(ValueError):m.describe(p,profile)
+    config.write_text(active+'CONFIG_CAN_TX_CONFIRMATION=y\n')
+    with self.assertRaises(ValueError):m.describe(p,profile)
+    active+='CONFIG_CAN_TX_CONFIRMATION=y\nCONFIG_TWAI_ISR_CACHE_SAFE=y\n'
+    config.write_text(active)
+    if profile=='c5-v0.1':
+     with self.assertRaises(ValueError):m.describe(p,profile)
+     active+='CONFIG_RT3_TWAI_CONFIRMED_TX=y\n';config.write_text(active)
+    self.assertEqual(m.describe(p,profile)['id'],profile)
  def test_bootloader_structure_digest_and_segment_bounds(self):
   with tempfile.TemporaryDirectory() as d:
    image=self.fixture(pathlib.Path(d));m.validate_esp_image(image,'c5-v0.1',0xe000)

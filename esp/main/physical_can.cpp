@@ -185,11 +185,11 @@ bool IRAM_ATTR EspCanBackend::onTransmit(twai_node_handle_t,
                                          const twai_tx_done_event_data_t *event,
                                          void *ctx) {
   auto &c = *static_cast<Channel *>(ctx);
-#if CONFIG_ESP32C5_REV_MIN_FULL < 100
+#if CONFIG_ESP32C5_REV_MIN_FULL < 100 && !defined(RT3_TWAI_HAS_TX_SUCCESS_RESULT)
   (void)event;
   c.txSuccess = false;
 #else
-  c.txSuccess = event->is_tx_success;
+  c.txSuccess = event && event->done_tx_frame == &c.tx && event->is_tx_success;
 #endif
   c.txTimestamp = uint64_t(esp_timer_get_time());
   BaseType_t woken = pdFALSE;
@@ -228,6 +228,9 @@ bool EspCanBackend::send(const Frame &f) {
   c.tx.header.dlc = f.dlc;
   c.tx.buffer = c.bytes;
   c.tx.buffer_len = f.dlc;
+  xSemaphoreTake(c.done, 0);
+  c.txSuccess = false;
+  c.txTimestamp = 0;
   c.pending = true;
   if (!check(twai_node_transmit(c.node, &c.tx, 0), "Emission TWAI")) {
     c.pending = false;

@@ -218,12 +218,14 @@ wiring sheet; they must match the actual assembly. The two bus labels do not
 prove there are two separate vehicle networks: do not connect two channels to
 the same bus by default.
 
-On the **v0.1** board, the driver stays **listen-only**: real reception without
-CAN transmission or acknowledgment. The latest compatible SDK does not distinguish
-TX success from an attempt/error completion in its public API: transmissions
-are therefore neither reported as successful nor enabled on this board.
-With a v1.x board and its explicit SDK, disabling listen-only at build time
-allows `send` commands and explicit replays. The driver accepts classic CAN,
+The explicit v0.1 and v1.x profiles enable normal CAN operation. The v0.1
+profile selects the project-owned [pinned driver backport](compat/c5-v01/esp_driver_twai/README.rt3.md):
+only hardware buffer status TOK confirms a successful transmission; a generic
+TX completion, error, abort or timeout never does. The v1.x profile uses its
+SDK's native success result. Unsupported drivers retain the listen-only fallback.
+The owner confirmed one physical bus: the production CDCEmu catalogue uses bus 0
+for both its inputs and outputs, with controller 1 disabled. No second wiring or
+automatic plugin start is implied. The driver accepts classic CAN,
 standard/extended, DLC 0–8; FD and RTR frames are not published.
 
 Reception passes through a 512-frame ISR queue, drained without blocking into
@@ -434,7 +436,7 @@ on the vehicle still need verification. No implicit APK installation.
 `build-idf-v1/`. Each build has its own generated sdkconfig, with shared board
 settings in `sdkconfig.defaults` and revision selection in `sdkconfig.c5-*`.
 The script refuses a mismatched SDK/profile instead of lowering revision checks.
-Both shipping profiles are listen-only, with Chargeur CD disabled. The board
+Both explicit profiles enable confirmed TX, with Chargeur CD disabled. The board
 wiring and 16 MiB flash/4 MiB PSRAM configuration are unchanged; these profiles
 do not establish support for other flash capacities or board pinouts.
 
@@ -468,7 +470,7 @@ LittleFS image, erase operation, OTA partition or repartitioning is included.
 
 The validator checks image/segment bounds, ESP checksum and appended SHA-256,
 chip ID, SDK revision range, app descriptor/version and ELF digest, flash size,
-app offset, unchanged partition layout, and listen-only/CD-disabled settings.
+app offset, unchanged partition layout, disabled second controller, and confirmed-TX/cache-safe requirements for normal CAN operation.
 The schema-1 index contains `profiles`, each with `id`, `version`, `chip_family`,
 `supported_revisions`, `flash_bytes`, `app_offset`, `app_partition_size`,
 `partition_table_sha256`, `image_size`, `image_sha256`, `app_elf_sha256`, `asset`.

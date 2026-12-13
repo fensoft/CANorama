@@ -10,10 +10,13 @@
 namespace canbridge {
 // Place in internal DRAM: ISR callbacks run during LittleFS flash writes.
 class EspCanBackend final : public CanBackend {
-  // The v0.x snapshot reports TX completion but not success vs error/abort.
-  // Never claim a confirmed write on a public API that cannot establish it.
-  static constexpr bool TxConfirmationSupported =
-      CONFIG_ESP32C5_REV_MIN_FULL >= 100;
+  // The legacy SDK needs the project-owned result backport. Generic completion
+  // alone is never confirmation; unsupported builds stay listen-only.
+#if CONFIG_ESP32C5_REV_MIN_FULL >= 100 || defined(RT3_TWAI_HAS_TX_SUCCESS_RESULT)
+  static constexpr bool TxConfirmationSupported = true;
+#else
+  static constexpr bool TxConfirmationSupported = false;
+#endif
   struct Channel {
     EspCanBackend *owner = nullptr;
     uint8_t bus = 0;

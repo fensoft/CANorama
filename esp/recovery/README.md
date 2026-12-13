@@ -120,3 +120,47 @@ This verifies the application fixes, not a permanent vendor-kernel repair.
 
 Final-image passive beacon check also passed: three USB beacons at 2004 ms
 intervals, zero application TX bytes, then normal Android ownership restored.
+
+### Previous local plugin-removal patch (2026-12-13)
+
+Before the single-bus update, the physical rev0.1 application was the local version 1.1.0 patch from
+`../dist/firmware-local-1.1.0-plugin-lifecycle`, not the original GitHub 1.1.0
+image. Its ELF identity is
+`efbd6ab4491ef930622354a74a268a22a0a7a5ca6e9b161d700e54539bd529ce`;
+application image SHA256 is
+`fd2a37b71bc8f3c28108952798dc6962de221524c8b5841c44aaa4089b449bbf`.
+Pinned C5BL1 app-only END/boot verification and unchanged protected prefix passed;
+30 seconds Connected/DBC-current observation passed. Frozen loaders are unchanged.
+Both profiles compiled; v1.x remains compile/image-validated only.
+
+Physical CDCEmu deletion was acknowledged only after storage cleanup; subsequent
+hello/ready reported plugin_count=0, size=0, enabled=false and emissions=0 after
+connection/process recreation. Android's removal marker and matching confirmed
+generation persisted, preventing reinstallation. No physical plugin Run or CAN
+TX was performed: at that point the backend was nonwritable and the UI explained this.
+Cached reference-note SHA256 values stayed unchanged while the details dialog
+displayed translated generated labels and dynamic 0x4A8 warnings.
+
+### Latest local single-CAN patch (2026-12-14)
+
+The physical rev0.1 gateway `6055f9fc7458` now runs local version 1.1.0 from
+`../dist/firmware-local-1.1.0-single-can-tx`, not the original GitHub release.
+Application ELF SHA256:
+`2115893933fe1d50fd6e70d2d5319b7e00c35e00539135a41b3be91571da05f7`.
+Application image SHA256:
+`318401f0e0aee773cd84d19fe73cd78f7373fde4e9086f390159edee30a1129f`.
+Pinned C5BL1 app-only END/boot identity verification passed. Protected prefix
+remained `24c1440cf6e2e52623d116c079c9f42e73dd8ed950757b8e00a1d8c6b20a134f`;
+loader/table/NVS/PHY/LittleFS were not updated. Connected/current firmware/DBC
+health remained stable for 30 seconds with no error or boot/session change.
+
+Owner confirms one physical CAN bus. CDCEmu now routes every input/output to bus 0,
+GPIO4/5 at 125000 bit/s; the second controller is disabled. Normal CAN is enabled
+with the [pinned result backport](../compat/c5-v01/esp_driver_twai/README.rt3.md).
+Both silicon profiles compile; the four legacy ISR entry points and both adapter
+callbacks were verified in IRAM, and the backend object in internal DRAM.
+
+Updated development APK installed in-place on K706 and emulator, with no embedded
+firmware. CDCEmu explicitly installed and left stopped; physical UI shows enabled
+Run and no read-only warning. No physical Run was pressed and real CAN transmission
+has not been validated; normal controller operation may acknowledge received CAN.

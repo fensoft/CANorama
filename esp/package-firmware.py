@@ -90,8 +90,17 @@ def describe(build, profile):
     require((int(description['min_rev']), int(description['max_rev'])) == (minimum, maximum),
             'Project revision metadata differs')
     config = (build / 'sdkconfig').read_text()
-    for setting in ('CONFIG_CAN_LISTEN_ONLY=y', 'CONFIG_CAN_CD_TX_GPIO=-1', 'CONFIG_CAN_CD_RX_GPIO=-1'):
-        require(setting in config.splitlines(), 'Shipping profile must be listen-only with CD disabled')
+    settings=set(config.splitlines())
+    passive='CONFIG_CAN_LISTEN_ONLY=y' in settings
+    if not passive:
+        require('CONFIG_CAN_LISTEN_ONLY=n' in settings or '# CONFIG_CAN_LISTEN_ONLY is not set' in settings,
+                'Explicit CAN operating mode required')
+        require('CONFIG_CAN_TX_CONFIRMATION=y' in settings and 'CONFIG_TWAI_ISR_CACHE_SAFE=y' in settings,
+                'Transmitting CAN profile requires confirmed cache-safe TX')
+        if profile=='c5-v0.1':
+            require('CONFIG_RT3_TWAI_CONFIRMED_TX=y' in settings, 'Legacy TX requires the pinned result backport')
+    for setting in ('CONFIG_CAN_CD_TX_GPIO=-1', 'CONFIG_CAN_CD_RX_GPIO=-1'):
+        require(setting in settings, 'Shipping single-bus profile must keep the second controller disabled')
     files = json.loads((build / 'flasher_args.json').read_text())['flash_files']
     recovery=files.get('0x20000')=='RT3_CAN_bridge.bin'
     app_offset,app_size,table_offset,expected = (0x20000,0x1e0000,0x10000,RECOVERY_PARTITIONS) if recovery else (APP_OFFSET,APP_SIZE,0x8000,PARTITIONS)

@@ -1,5 +1,40 @@
 # Instructions for future sessions — CAN bridge
 
+## Latest single-bus decision (2026-12-14)
+
+- Owner confirms one physical CAN bus. Production CDCEmu inputs and outputs use
+  bus 0; GPIO4/TX, GPIO5/RX, 125000 bit/s unchanged. Controller 1 remains disabled.
+  Do not rewrite wire bus labels, historical frames or generic dual-bus fixtures.
+- Explicit profiles now permit normal CAN only with reliable TX confirmation.
+  Legacy v0.1 uses the project-owned pinned driver override in `compat/c5-v01`:
+  only final buffer-0 TOK=4 is success. Modern SDK uses its native result.
+  No generic TX_DONE success, retries, loopback, UI writability bypass or SDK edits.
+  This supersedes older passive-only shipping restrictions below, not the generic
+  unsupported-driver listen-only fallback. Verify ISR code is actually in IRAM.
+- Install the profile stopped; never start physical plugin emissions as a test.
+  Preserve the permanent loader, table, NVS, PHY and LittleFS on app-only updates.
+- Deployed rev0.1 local 1.1.0 ELF is now
+  `2115893933fe1d50fd6e70d2d5319b7e00c35e00539135a41b3be91571da05f7`.
+  Bundle `dist/firmware-local-1.1.0-single-can-tx`; app-only verification and 30s
+  health passed. Latest APK `android/app/build/single-can-run` installed on K706.
+  CDCEmu installed/stopped, physical Run enabled; actual emissions untested.
+
+## Latest plugin removal decision (2026-12-13)
+
+- Android Stop now means `plugin_delete`: remove LittleFS definition and unload
+  runtime, retaining Android's shipped catalogue. Durable per-ID removal intent
+  prevents reconnect from reinstalling it. The explicit Installer button restores
+  it without running, including on readonly CAN; UI Run is a separate action.
+- `plugin_delete` unloads runtime before persistence, attempts both index/file
+  cleanup, returns an error on partial failure, and retries orphan/dirty-index
+  cleanup even if the runtime ID disappeared. Never ACK a failed unlink.
+- Optional `plugin_info.can_write` is strictly boolean and advisory for UI;
+  gateway `plugin_run` still enforces writability. Do not bypass listen-only,
+  change backend to simulation, or enable TX to make CDCEmu appear to run.
+- Physical read-only CDCEmu log showed `CAN non inscriptible : execution refusee`.
+  English Run was incorrectly translated as Throw. Reference detail localization
+  must format generated/cached labels at display time, not rewrite notes or DBCs.
+
 These instructions apply to the ESP/Windows project in this directory. The core
 is shared by both platforms; the Android client is in the neighboring directory.
 Keep this file current when the architecture or commands change.

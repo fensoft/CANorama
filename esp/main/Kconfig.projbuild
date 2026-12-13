@@ -3,12 +3,18 @@ menu "CAN bridge"
         bool
         default y
         select TWAI_ISR_CACHE_SAFE
+    config RT3_TWAI_CONFIRMED_TX
+        bool
+    config CAN_TX_CONFIRMATION
+        bool
+        default y if ESP32C5_REV_MIN_FULL >= 100 || RT3_TWAI_CONFIRMED_TX
     config CAN_LISTEN_ONLY
-        bool "Physical CAN listen-only (no transmit and no acknowledgments)" if ESP32C5_REV_MIN_FULL >= 100
+        bool "Physical CAN listen-only (no transmit and no acknowledgments)" if CAN_TX_CONFIRMATION
         default y
         help
-            ESP32-C5 v0.x stays listen-only: its supported SDK snapshot does not
-            expose confirmed TX success (completion can also mean failure).
+            Disable only with a driver exposing confirmed TX success. The legacy
+            profile uses the project-owned completion-result backport; unsupported
+            direct SDK builds remain passive in the adapter.
     config CAN_CONFORT_TX_GPIO
         int "Confort CAN TX GPIO (-1 disables this bus)"
         range -1 28

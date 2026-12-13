@@ -69,13 +69,14 @@ $defaults=(Join-Path $project 'sdkconfig.defaults')+';'+$profileDefaults
 Push-Location $project
 $idfAction=if($AppOnly){'app'}else{'build'}
 $versionArgs=if($Version){@('-D',('PROJECT_VER='+$Version))}else{@()}
+$profileArgs=@('-D',('RT3_C5_LEGACY_PROFILE='+$(if($legacySdk){'ON'}else{'OFF'})))
 try {
   if($KeepDependencyFiles){
-    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs reconfigure
+    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs @profileArgs reconfigure
     if($LASTEXITCODE -ne 0){throw 'ESP configuration failed'}
     $ninjaAction=if($AppOnly){'app'}else{'all'}
     & ninja -C $BuildDirectory -d keepdepfile $ninjaAction
-  }else{& $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs $idfAction}
+  }else{& $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs @profileArgs $idfAction}
   if($LASTEXITCODE -ne 0){throw 'ESP build failed'}
   if($AppOnly){
     # Validate the permanent loader for both silicon SDKs too, but never put it
@@ -87,4 +88,9 @@ try {
   if($LASTEXITCODE -ne 0){throw 'ESP storage stack budget failed'}
   & $python "$project/tests/check_miniz_symbols.py" --elf "$BuildDirectory/RT3_CAN_bridge.elf"
   if($LASTEXITCODE -ne 0){throw 'Bundled miniz linked against an incompatible ROM ABI'}
+  if($legacySdk){
+    $twaiObjdump=(Get-Command riscv32-esp-elf-objdump.exe -ErrorAction Stop).Source
+    & $python "$project/compat/c5-v01/esp_driver_twai/tests/check_iram.py" "$BuildDirectory/RT3_CAN_bridge.elf" $twaiObjdump
+    if($LASTEXITCODE -ne 0){throw 'Legacy TWAI ISR is not cache-safe in the actual ELF'}
+  }
 } finally {Pop-Location}

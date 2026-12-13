@@ -31,6 +31,9 @@ jobs:
           /tmp/c5-recovery-tests
           c++ -std=c++17 -O1 -UNDEBUG -Wall -Wextra -Werror esp/tests/usb_beacon_tests.cpp -o /tmp/c5-usb-beacon-tests
           /tmp/c5-usb-beacon-tests
+          cc -std=c11 -O1 -Wall -Wextra -Werror esp/tests/twai_tx_result_tests.c -o /tmp/can-tx-result-tests
+          /tmp/can-tx-result-tests
+          python3 android/app/tests/test-cdcemu-single-bus.py
   firmware:
     needs: recovery
     runs-on: windows-2022
