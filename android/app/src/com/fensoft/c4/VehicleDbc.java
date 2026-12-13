@@ -79,7 +79,7 @@ public final class VehicleDbc {
         addButton(activity,parent,I18n.t("Choisir mon véhicule"),()->choose(activity,refresh),!busy);
         addButton(activity,parent,I18n.t("Utiliser la DBC confort embarquée"),()->select(activity,"","","DBC confort embarquée",refresh,true),!busy);
         addButton(activity,parent,I18n.t("Détails de la référence"),()->{
-            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.file.getName().equals("embedded-v1.dbc")||current.file.getName().startsWith("bridge-")?I18n.t(current.label):current.label).setMessage(I18n.message(current.details)+I18n.t("\n\nRéférence de décodage à valider sur le véhicule.")).setPositiveButton(I18n.t("Fermer"),null).show();
+            Active current=active;if(current!=null)new AlertDialog.Builder(activity).setTitle(current.file.getName().equals("embedded-v1.dbc")||current.file.getName().startsWith("bridge-")?I18n.t(current.label):current.label).setMessage(ReferenceDetails.format(current.details,(source,args)->I18n.t(source,args))+I18n.t("\n\nRéférence de décodage à valider sur le véhicule.")).setPositiveButton(I18n.t("Fermer"),null).show();
         },active!=null);
     }
     public void exportSettings(Activity activity,LinearLayout parent){
