@@ -830,6 +830,19 @@ int main() {
     auto before = b.status().text("latest");
     b.tick(2000000);
     check(b.status().text("latest") != before, "autonomous simulated traffic");
+    check(!b.status().has("firmware") && !b.status().boolean("firmware_update"),
+          "native bridge never advertises ESP firmware updating");
+    Json firmware;
+    firmware.put("chip_family", "esp32c5");
+    firmware.put("revision", 102);
+    b.setFirmwareInfo(firmware);
+    check(Json(b.status().get("firmware")).integer("revision") == 102,
+          "adapter firmware identity appears in status");
+    Session identitySession;
+    Json identityHello(b.command(identitySession, R"({"type":"hello","version":1})"));
+    check(identityHello.boolean("firmware_update") &&
+              Json(identityHello.get("firmware")).text("chip_family") == "esp32c5",
+          "adapter firmware identity appears in hello");
     checkPlugins();
     checkPluginCollection();
     checkPluginLogs();

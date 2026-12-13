@@ -2,6 +2,14 @@
 #include "driver/gpio.h"
 #include "driver/usb_serial_jtag.h"
 #include "esp_event.h"
+#include "esp_app_desc.h"
+#include "esp_chip_info.h"
+#include "esp_flash.h"
+#include "esp_flash_encrypt.h"
+#include "esp_mac.h"
+#include "esp_ota_ops.h"
+#include "esp_secure_boot.h"
+#include "sha256.hpp"
 #include "esp_heap_caps.h"
 #include "esp_http_server.h"
 #include "esp_littlefs.h"
@@ -10,6 +18,7 @@
 #include "esp_psram.h"
 #include "esp_random.h"
 #include "esp_timer.h"
+#include "esp_system.h"
 #include "esp_wifi.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
@@ -26,6 +35,49 @@ using namespace canbridge;
 namespace {
 const char *Tag = "can-bridge";
 std::unique_ptr<Bridge> engine;
+Json firmwareIdentity() {
+  Json info;
+  esp_chip_info_t chip{};
+  esp_chip_info(&chip);
+  uint32_t flashBytes = 0;
+  ESP_ERROR_CHECK(esp_flash_get_size(nullptr, &flashBytes));
+  const auto *partition = esp_ota_get_running_partition();
+  const auto *app = esp_app_get_description();
+  info.put("chip_family", "esp32c5");
+  info.put("reset_reason", int(esp_reset_reason()));
+  PanicSnapshot crash;
+  if (readPanicSnapshot(crash)) {
+    Json p;
+    p.put("pc", size_t(crash.pc));p.put("exception", size_t(crash.exception));
+    p.put("cause", size_t(crash.cause));p.put("badaddr", size_t(crash.badaddr));
+    p.put("ra", size_t(crash.ra));p.put("sp", size_t(crash.sp));p.put("fp", size_t(crash.fp));
+    p.put("reason_address", size_t(crash.reason));p.put("description_address", size_t(crash.description));
+    info.put("last_panic", p);
+  }
+  info.put("revision", int(chip.revision));
+  info.put("flash_bytes", size_t(flashBytes));
+  info.put("app_offset", size_t(partition->address));
+  info.put("app_partition_size", size_t(partition->size));
+  info.put("recovery_loader", CONFIG_PARTITION_TABLE_OFFSET == 0x10000 ? 1 : 0);
+  info.put("version", app->version);
+  char elf[65];
+  for (size_t i = 0; i < 32; ++i)
+    snprintf(elf + i * 2, 3, "%02x", app->app_elf_sha256[i]);
+  info.put("app_elf_sha256", elf);
+  std::array<uint8_t, 0x1000> table;
+  ESP_ERROR_CHECK(esp_flash_read(nullptr, table.data(), CONFIG_PARTITION_TABLE_OFFSET, table.size()));
+  Sha256 digest;
+  digest.update(table.data(), table.size());
+  info.put("partition_table_sha256", digest.finish());
+  info.put("secure_boot", esp_secure_boot_enabled());
+  info.put("flash_encryption", esp_flash_encryption_enabled());
+  uint8_t mac[6];
+  ESP_ERROR_CHECK(esp_read_mac(mac, ESP_MAC_BASE));
+  char device[18];
+  snprintf(device, sizeof(device), "%02x:%02x:%02x:%02x:%02x:%02x", mac[0], mac[1], mac[2], mac[3], mac[4], mac[5]);
+  info.put("device_id", device);
+  return info;
+}
 SemaphoreHandle_t mutex;
 std::atomic<bool> ready{false};
 bool filesystemReady = false;
@@ -100,7 +152,17 @@ void usbTask(void *) {
       for (auto &line : lines.feed(std::string(in, size_t(n)))) {
         bool newHello = false;
         try {
-          newHello = Json(line).text("type") == "hello";
+          Json message(line);
+          newHello = message.text("type") == "hello";
+          if (message.text("type") == "recovery_enter" && session.connected &&
+              CONFIG_PARTITION_TABLE_OFFSET == 0x10000) {
+            // USB-only explicit maintenance request. Reboot enters the permanent
+            // loader before any CAN/DBC/plugin task can run again.
+            const char response[] = "\n{\"type\":\"ack\",\"rid\":\"recovery\",\"state\":\"rebooting\"}\n";
+            usb_serial_jtag_write_bytes(response, sizeof(response)-1, pdMS_TO_TICKS(200));
+            usb_serial_jtag_wait_tx_done(pdMS_TO_TICKS(200));
+            esp_restart();
+          }
         } catch (...) {
         }
         std::string answer;
@@ -367,6 +429,7 @@ extern "C" void app_main() {
   initialFreeSpiram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   size_t capacity = (initialFreeSpiram / 2) / sizeof(Frame);
   Frame *memory = nullptr;
+  engine->setFirmwareInfo(firmwareIdentity());
   if (capacity)
     memory = static_cast<Frame *>(heap_caps_malloc(
         capacity * sizeof(Frame), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));

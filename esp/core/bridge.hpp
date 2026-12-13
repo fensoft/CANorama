@@ -92,6 +92,7 @@ class Bridge {
   CaptureJournal captures_;
   bool autonomousCapture_ = false, usbHost_ = false;
   std::string boot_;
+  Json firmwareInfo_;
   Frame *ring_ = nullptr;
   size_t capacity_ = 0, count_ = 0;
   uint64_t latest_ = 0, now_ = 0;
@@ -147,6 +148,7 @@ public:
     return count_ ? latest_ - count_ + 1 : latest_ + 1;
   }
   void setGpio(std::function<bool(uint8_t)> f) { gpio_ = std::move(f); }
+  void setFirmwareInfo(const Json &info) { firmwareInfo_ = info; }
   void tick(uint64_t now);
   void receive(Frame);
   bool setHardwareBackend(CanBackend &);

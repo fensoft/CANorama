@@ -529,6 +529,10 @@ void Bridge::tick(uint64_t now) {
 Json Bridge::hello(const char *type) const {
   Json j;
   j.put("type", type);
+  if (firmwareInfo_.has("chip_family")) {
+    j.put("firmware", firmwareInfo_);
+    j.put("firmware_update", true);
+  }
   j.put("version", 1);
   j.put("boot", boot_);
   j.put("clock_us", std::to_string(now_));

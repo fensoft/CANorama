@@ -1,4 +1,4 @@
-param([string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:', [switch]$AppOnly, [switch]$KeepDependencyFiles)
+param([ValidateSet('c5-v0.1','c5-v1.x')][string]$Profile='c5-v0.1', [string]$SdkPath='', [string]$BuildDirectory='', [string]$ShortDrive='R:', [switch]$AppOnly, [switch]$KeepDependencyFiles, [ValidatePattern('^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')][string]$Version='')
 $ErrorActionPreference='Stop'
 $project=$PSScriptRoot
 $workspace=Split-Path $project -Parent
@@ -9,9 +9,10 @@ $env:PIP_DISABLE_PIP_VERSION_CHECK='1'
 $env:PIP_NO_INPUT='1'
 $env:PIP_DEFAULT_TIMEOUT='20'
 $env:PIP_RETRIES='1'
-if(!$SdkPath){$SdkPath=Join-Path $workspace 'tools/esp-idf-c5-v01'}
+if(!$SdkPath){$SdkPath=Join-Path $workspace $(if($Profile -eq 'c5-v0.1'){'tools/esp-idf-c5-v01'}else{'tools/esp-idf'})}
 if(!(Test-Path "$SdkPath/tools/idf.py")){throw 'SDK ESP32-C5 v0.1 absent : restaurer le snapshot d930a386 (voir README), ou fournir -SdkPath.'}
 $legacySdk=(Get-Content "$SdkPath/components/esp_hw_support/port/esp32c5/Kconfig.hw_support" -Raw) -match 'config ESP32C5_REV_MIN_1\s'
+if($legacySdk -ne ($Profile -eq 'c5-v0.1')){throw 'SDK silicon revision support does not match -Profile; never lower SDK revision checks.'}
 if($legacySdk){
   # Online 5.5 constraints now target v1.x esptool. This isolated environment
   # uses requirements-idf-v01.txt, not those changed online constraints.
@@ -19,7 +20,11 @@ if($legacySdk){
   # Never inherit a modern exported IDF environment for this silicon profile.
   $env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif-c5-v01'
   $env:IDF_PYTHON_ENV_PATH=Join-Path $env:IDF_TOOLS_PATH 'python_env/idf5.5_py3.10_env'
-}elseif(!$env:IDF_TOOLS_PATH -and (Test-Path (Join-Path $workspace 'tools/espressif'))){$env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif'}
+}else{
+  $env:IDF_TOOLS_PATH=Join-Path $workspace 'tools/espressif'
+  $env:IDF_PYTHON_ENV_PATH=Join-Path $env:IDF_TOOLS_PATH 'python_env/idf5.5_py3.10_env'
+  Remove-Item Env:IDF_PYTHON_CHECK_CONSTRAINTS -ErrorAction SilentlyContinue
+}
 $env:IDF_PATH=$SdkPath
 $python=$env:IDF_PYTHON_ENV_PATH
 if($python){$python=Join-Path $python 'Scripts/python.exe'}else{
@@ -57,15 +62,29 @@ if($env:OS -eq 'Windows_NT' -and $SdkPath.StartsWith($workspace,[StringCompariso
   $env:IDF_PATH=$SdkPath
   Write-Host "SDK via $ShortDrive pour les chemins GCC longs (mapping local réutilisable)."
 }
-if(!$BuildDirectory){$BuildDirectory=Join-Path $project $(if($legacySdk){'build-idf-v01'}else{'build-idf'})}
+if(!$BuildDirectory){$BuildDirectory=Join-Path $project $(if($legacySdk){'build-idf-v01'}else{'build-idf-v1'})}
+$env:CCACHE_DIR=Join-Path $BuildDirectory 'ccache'
+$profileDefaults=Join-Path $project ('sdkconfig.'+$Profile)
+$defaults=(Join-Path $project 'sdkconfig.defaults')+';'+$profileDefaults
 Push-Location $project
 $idfAction=if($AppOnly){'app'}else{'build'}
+$versionArgs=if($Version){@('-D',('PROJECT_VER='+$Version))}else{@()}
 try {
   if($KeepDependencyFiles){
-    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory reconfigure
+    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs reconfigure
     if($LASTEXITCODE -ne 0){throw 'ESP configuration failed'}
     $ninjaAction=if($AppOnly){'app'}else{'all'}
     & ninja -C $BuildDirectory -d keepdepfile $ninjaAction
-  }else{& $python "$SdkPath/tools/idf.py" -B $BuildDirectory $idfAction}
+  }else{& $python "$SdkPath/tools/idf.py" -B $BuildDirectory -D "SDKCONFIG_DEFAULTS=$defaults" @versionArgs $idfAction}
   if($LASTEXITCODE -ne 0){throw 'ESP build failed'}
+  if($AppOnly){
+    # Validate the permanent loader for both silicon SDKs too, but never put it
+    # into application update bundles or produce a LittleFS image in this mode.
+    & $python "$SdkPath/tools/idf.py" -B $BuildDirectory bootloader
+    if($LASTEXITCODE -ne 0){throw 'Permanent recovery loader build failed'}
+  }
+  & $python "$project/tests/check_storage_stack.py" --build-dir $BuildDirectory
+  if($LASTEXITCODE -ne 0){throw 'ESP storage stack budget failed'}
+  & $python "$project/tests/check_miniz_symbols.py" --elf "$BuildDirectory/RT3_CAN_bridge.elf"
+  if($LASTEXITCODE -ne 0){throw 'Bundled miniz linked against an incompatible ROM ABI'}
 } finally {Pop-Location}
