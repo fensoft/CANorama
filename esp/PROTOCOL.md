@@ -1,5 +1,11 @@
 # CAN bridge protocol v1
 
+Permanent C5BL1 USB recovery is a separate pre-application protocol; see
+[recovery protocol and layout](recovery/README.md). USB application command
+`{"type":"recovery_enter","version":1,"rid":"recovery"}` requests a reboot
+into that loader when a CAN session exists. It does not write flash and is not
+implemented by TCP or portable simulation.
+
 TCP Windows default :29500; ESP USB Serial/JTAG. UTF-8 JSON objects terminated
 by LF; maximum 2048 bytes excluding LF. CRLF accepted. No console logs on USB.
 All requests use `type`; commands use a string `rid` echoed by `ack` or `error`
@@ -17,6 +23,24 @@ library or plugin emissions remain TX. A client cannot spoof physical RX using
 a `direction` field. Existing historical records are not relabeled.
 
 ## Connection and replay
+
+Before a CAN session exists, the ESP application emits a USB-only presence
+line on its first eligible task iteration and every 2000 ms, independently of
+host detection: `{"type":"usb_beacon","version":1,"uptime_ms":"2000","phase":"starting","host_detected":false,"reset_reason":1}`.
+`uptime_ms` is an unsigned decimal string in milliseconds; `phase` is `starting`
+until application initialization completes, then `ready`. Boolean `host_detected`
+reports the SDK's USB host detection result for diagnostics only; `false` never
+suppresses an emission attempt. `reset_reason` is a small integer from the
+ESP-IDF reset-reason enum for diagnostics, not a firmware identity or proof that
+a panic belongs to the current session. This is a bounded,
+best-effort diagnostic, not a hello, CAN-ready event, heartbeat, or firmware
+identity. It causes no CAN transmission or filesystem write. Slow/unread hosts
+do not accumulate an unbounded queue or catch-up burst. Beacons stop after a
+successful session hello and resume after disconnect. A partially transmitted
+beacon is completed before the hello reply; USB clients tolerate valid late
+beacons too. TCP does not accept or emit this message. Android shows detected
+presence before hello, but retains the original 15-second handshake deadline
+and enables neither session commands nor firmware updates on presence alone.
 
 Client first sends `{"type":"hello","version":1,"boot":"","after":"0"}`.
 For reconnect, supply last boot and last contiguous sequence consumed.
@@ -388,3 +412,26 @@ Errors use HTTP 400 validation, 409 unavailable/state, 500 storage.
 
 Web DBC codec runs in browser; raw CAN core/transport never depend on a DBC.
 HTTP defaults :8888 on Windows, :80 on ESP AP. Only one Android TCP client.
+
+## ESP firmware identity (additive)
+
+ESP hello/status add `firmware_update:true` and a `firmware` object. Windows
+omits both: TCP simulation is not an ESP firmware-update transport. Identity is
+injected by the ESP adapter, not synthesized by the portable core:
+
+- `chip_family`: `esp32c5`; `revision`: major*100+minor (1, 100, 102 are the known
+  automatic-update allowlist, not a range).
+- `flash_bytes`: detected physical flash capacity; `app_offset` and
+  `app_partition_size`: the actual running application partition.
+- `version`: ESP app descriptor project version; `app_elf_sha256`: 64 lowercase
+  hex characters from its complete descriptor ELF digest.
+- `partition_table_sha256`: SHA-256 of the entire 0x1000-byte sector at 0x8000,
+  including its 0xff padding, matching the packaged build-table digest.
+- `secure_boot`, `flash_encryption`: actual device security booleans.
+- `device_id`: stable six-byte base MAC rendered as lowercase colon-separated hex.
+
+This is read-only metadata; there is no remote write, OTA, erase, repartition or
+firmware upload command on this JSON protocol. Android's separately implemented
+USB ROM update path must validate a signed-APK manifest and device/layout/security
+identity before any app-only write. The existing NVS and 14 MiB LittleFS remain
+outside the application update range.

@@ -25,6 +25,7 @@
 #include "freertos/task.h"
 #include "nvs_flash.h"
 #include "physical_can.hpp"
+#include "usb_presence_beacon.hpp"
 #include "panic_snapshot.hpp"
 #include "soc/uart_pins.h"
 #include <algorithm>
@@ -34,7 +35,6 @@
 using namespace canbridge;
 namespace {
 const char *Tag = "can-bridge";
-std::unique_ptr<Bridge> engine;
 Json firmwareIdentity() {
   Json info;
   esp_chip_info_t chip{};
@@ -78,6 +78,7 @@ Json firmwareIdentity() {
   info.put("device_id", device);
   return info;
 }
+std::unique_ptr<Bridge> engine;
 SemaphoreHandle_t mutex;
 std::atomic<bool> ready{false};
 bool filesystemReady = false;
@@ -138,13 +139,27 @@ bool outputKeys(uint8_t mask) {
   return true;
 }
 void usbTask(void *) {
-  while (!ready.load())
-    vTaskDelay(pdMS_TO_TICKS(10));
   Session session;
   LineFramer lines;
   std::string pending;
+  UsbPresenceBeacon beacon{int(esp_reset_reason())};
   uint64_t lastInput = 0;
   for (;;) {
+    const bool initialized = ready.load();
+    beacon.tick(uint64_t(esp_timer_get_time()) / 1000,
+                usb_serial_jtag_is_connected(), session.connected, initialized,
+                pending.empty());
+    if (!beacon.pending().empty()) {
+      int written = usb_serial_jtag_write_bytes(
+          beacon.pending().data(), beacon.pending().size(), 0);
+      if (written > 0) beacon.consume(size_t(written));
+    }
+    // Network startup/ring initialization may still be running. Do not touch
+    // the engine or consume the client's hello until its state is published.
+    if (!initialized) {
+      vTaskDelay(pdMS_TO_TICKS(10));
+      continue;
+    }
     char in[512];
     int n = usb_serial_jtag_read_bytes(in, sizeof(in), pdMS_TO_TICKS(5));
     if (n > 0) {
@@ -171,6 +186,7 @@ void usbTask(void *) {
           if (newHello) {
             engine->disconnect(session);
             pending.clear();
+            beacon.beforeHello();
           }
           answer = engine->command(session, line);
         }
@@ -195,7 +211,7 @@ void usbTask(void *) {
       for (auto &line : events)
         pending += line + "\n";
     }
-    if (!pending.empty()) {
+    if (beacon.pending().empty() && !pending.empty()) {
       int written = usb_serial_jtag_write_bytes(
           pending.data(), std::min(pending.size(), size_t(1024)), 0);
       if (written > 0)
@@ -413,23 +429,23 @@ extern "C" void app_main() {
                 static_cast<unsigned long>(esp_random()),
                 static_cast<unsigned long>(esp_random()));
   engine.reset(new Bridge("/storage", boot));
+  engine->setFirmwareInfo(firmwareIdentity());
   engine->enableAutonomousCapture();
   engine->setGpio(outputKeys);
   usb_serial_jtag_driver_config_t usb{};
   usb.tx_buffer_size = 8192;
   usb.rx_buffer_size = 4096;
   ESP_ERROR_CHECK(usb_serial_jtag_driver_install(&usb));
-  startNetwork();
   if (xTaskCreate(usbTask, "can-usb", 12288, nullptr, 5, nullptr) != pdPASS) {
     ESP_LOGE(Tag, "Tache USB indisponible");
     return;
   }
+  startNetwork();
   // All persistent services, driver queues and task stacks exist before this
   // sample.
   initialFreeSpiram = heap_caps_get_free_size(MALLOC_CAP_SPIRAM);
   size_t capacity = (initialFreeSpiram / 2) / sizeof(Frame);
   Frame *memory = nullptr;
-  engine->setFirmwareInfo(firmwareIdentity());
   if (capacity)
     memory = static_cast<Frame *>(heap_caps_malloc(
         capacity * sizeof(Frame), MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
